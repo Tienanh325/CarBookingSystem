@@ -1,6 +1,7 @@
 import type { Request, Response } from "express";
 import { asyncHandler } from "../../utils/async-handler";
-import { ok } from "../../utils/response";
+import { created, ok } from "../../utils/response";
+import * as rentalService from "../rentals/rental.service";
 import * as service from "./admin.service";
 import { financeCsvReport } from "./finance-report.service";
 
@@ -17,6 +18,25 @@ export const updateUserStatus = asyncHandler(async (req: Request, res: Response)
     ok(
       await service.updateUserStatus(req.params.id as string, req.body.status, req.auth!.userId),
       "Cap nhat trang thai user thanh cong"
+    )
+  );
+});
+
+export const listOwners = asyncHandler(async (req: Request, res: Response) => {
+  res.json(ok(await service.listOwners(req.query as never)));
+});
+
+export const approveOwner = asyncHandler(async (req: Request, res: Response) => {
+  res.json(
+    ok(await service.approveOwner(req.params.id as string, req.auth!.userId), "Duyet chu xe thanh cong")
+  );
+});
+
+export const rejectOwner = asyncHandler(async (req: Request, res: Response) => {
+  res.json(
+    ok(
+      await service.rejectOwner(req.params.id as string, req.body.reason, req.auth!.userId),
+      "Tu choi chu xe"
     )
   );
 });
@@ -44,19 +64,115 @@ export const rejectDriver = asyncHandler(async (req: Request, res: Response) => 
   );
 });
 
-export const listRides = asyncHandler(async (req: Request, res: Response) => {
-  res.json(ok(await service.listRides(req.query as never)));
+export const listVehicleTypes = asyncHandler(async (_req: Request, res: Response) => {
+  res.json(ok(await service.listAllVehicleTypes()));
 });
 
-export const getRide = asyncHandler(async (req: Request, res: Response) => {
-  res.json(ok(await service.getRide(req.params.id as string)));
+export const createVehicleType = asyncHandler(async (req: Request, res: Response) => {
+  res
+    .status(201)
+    .json(created(await service.createVehicleType(req.body, req.auth!.userId), "Tao loai xe thanh cong"));
 });
 
-export const cancelRide = asyncHandler(async (req: Request, res: Response) => {
+export const updateVehicleType = asyncHandler(async (req: Request, res: Response) => {
   res.json(
     ok(
-      await service.cancelRide(req.params.id as string, req.body.reason, req.auth!.userId),
-      "Admin da huy chuyen"
+      await service.updateVehicleType(req.params.id as string, req.body, req.auth!.userId),
+      "Cap nhat loai xe thanh cong"
+    )
+  );
+});
+
+export const createPlatformVehicle = asyncHandler(async (req: Request, res: Response) => {
+  res
+    .status(201)
+    .json(
+      created(
+        await service.createPlatformVehicle(req.body, req.auth!.userId),
+        "Them xe doi cong ty thanh cong"
+      )
+    );
+});
+
+export const updatePlatformVehicle = asyncHandler(async (req: Request, res: Response) => {
+  res.json(
+    ok(
+      await service.updatePlatformVehicle(req.params.id as string, req.body, req.auth!.userId),
+      "Cap nhat xe thanh cong"
+    )
+  );
+});
+
+export const listRentals = asyncHandler(async (req: Request, res: Response) => {
+  res.json(ok(await service.listRentals(req.query as never)));
+});
+
+export const getRental = asyncHandler(async (req: Request, res: Response) => {
+  res.json(ok(await service.getRental(req.params.id as string)));
+});
+
+export const assignDriver = asyncHandler(async (req: Request, res: Response) => {
+  res.json(
+    ok(
+      await service.assignDriverToRental(req.params.id as string, req.body.driverId, req.auth!.userId),
+      "Gan tai xe thanh cong"
+    )
+  );
+});
+
+export const checkInRental = asyncHandler(async (req: Request, res: Response) => {
+  res.json(
+    ok(
+      await rentalService.submitCheckIn(req.params.id as string, req.auth!.userId, "STAFF", req.body),
+      "Dieu hanh da lap bien ban Check-in"
+    )
+  );
+});
+
+export const checkOutRental = asyncHandler(async (req: Request, res: Response) => {
+  res.json(
+    ok(
+      await rentalService.submitCheckOut(req.params.id as string, req.auth!.userId, "STAFF", req.body),
+      "Dieu hanh da lap bien ban Check-out"
+    )
+  );
+});
+
+export const resolveDispute = asyncHandler(async (req: Request, res: Response) => {
+  res.json(
+    ok(
+      await service.resolveRentalDispute(req.params.id as string, req.auth!.userId, req.body),
+      "Da phan xu tranh chap & quyet toan"
+    )
+  );
+});
+
+export const cancelRental = asyncHandler(async (req: Request, res: Response) => {
+  res.json(
+    ok(
+      await service.cancelRental(req.params.id as string, req.body.reason, req.auth!.userId),
+      "Admin da huy don thue"
+    )
+  );
+});
+
+export const listExpenses = asyncHandler(async (req: Request, res: Response) => {
+  res.json(ok(await service.listOperatingExpenses(req.query as never)));
+});
+
+export const createExpense = asyncHandler(async (req: Request, res: Response) => {
+  res
+    .status(201)
+    .json(
+      created(await service.createOperatingExpense(req.body, req.auth!.userId), "Ghi nhan chi phi thanh cong")
+    );
+});
+
+export const deleteExpense = asyncHandler(async (req: Request, res: Response) => {
+  res.json(
+    ok(
+      await service.deleteOperatingExpense(req.params.id as string, req.auth!.userId),
+      "Xoa chi phi thanh cong"
     )
   );
 });

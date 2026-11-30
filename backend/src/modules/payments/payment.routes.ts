@@ -10,14 +10,14 @@ export const paymentRouter = Router();
 // Public endpoint authenticated with an HMAC signature in the request body.
 paymentRouter.post("/vietqr/ipn", validate({ body: vietQrWebhookSchema }), controller.vietQrWebhook);
 paymentRouter.get(
-  "/rides/:id",
+  "/rentals/:id",
   requireAuth,
   authorize(ROLES.CUSTOMER, ROLES.ADMIN),
   validate({ params: paymentParamSchema }),
-  controller.getRidePayment
+  controller.getRentalPayment
 );
 paymentRouter.post(
-  "/rides/:id/refunds",
+  "/rentals/:id/refunds",
   requireAuth,
   authorize(ROLES.CUSTOMER),
   validate({ params: paymentParamSchema, body: createRefundSchema }),

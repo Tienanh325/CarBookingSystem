@@ -3,10 +3,10 @@ self.addEventListener("push", (event) => {
   try {
     payload = event.data ? event.data.json() : {};
   } catch {
-    payload = { title: "GoRide", body: event.data?.text() ?? "Bạn có thông báo mới" };
+    payload = { title: "GoRent", body: event.data?.text() ?? "Bạn có thông báo mới" };
   }
   event.waitUntil(
-    self.registration.showNotification(payload.title ?? "GoRide", {
+    self.registration.showNotification(payload.title ?? "GoRent", {
       body: payload.body ?? "Bạn có thông báo mới",
       data: payload.data ?? {}
     })

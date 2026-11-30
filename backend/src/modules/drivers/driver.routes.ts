@@ -1,82 +1,77 @@
 import { Router } from "express";
 import { authorize, requireAuth } from "../../middlewares/auth.middleware";
 import { validate } from "../../middlewares/validate.middleware";
+import { asyncHandler } from "../../utils/async-handler";
+import { ok } from "../../utils/response";
 import { ROLES } from "../../utils/roles";
+import { checkInPayloadSchema, checkOutPayloadSchema } from "../rentals/rental.schemas";
+import * as walletController from "../wallets/wallet.controller";
+import { createWithdrawalSchema } from "../wallets/wallet.schemas";
+import { assetIdSchema, documentUploadUrlSchema } from "./driver-assets.schemas";
+import * as assets from "./driver-assets.service";
 import * as controller from "./driver.controller";
 import {
-  driverCancelRideSchema,
   registerDriverSchema,
-  rideParamSchema,
-  startRideSchema,
+  rentalParamSchema,
   updateDriverSchema,
   updateLocationSchema
 } from "./driver.schemas";
-import * as walletController from "../wallets/wallet.controller";
-import { createWithdrawalSchema } from "../wallets/wallet.schemas";
-import {
-  assetIdSchema,
-  documentUploadSchema,
-  vehicleSchema,
-  vehicleUpdateSchema
-} from "./driver-assets.schemas";
 
 export const driverRouter = Router();
 
 driverRouter.use(requireAuth);
-
-driverRouter.post("/register", validate({ body: registerDriverSchema }), controller.registerDriver);
+driverRouter.post("/register", validate({ body: registerDriverSchema }), controller.register);
 
 driverRouter.use(authorize(ROLES.DRIVER, ROLES.ADMIN));
-
 driverRouter.get("/me", controller.getMe);
 driverRouter.patch("/me", validate({ body: updateDriverSchema }), controller.updateMe);
 driverRouter.post("/me/online", controller.goOnline);
 driverRouter.post("/me/offline", controller.goOffline);
 driverRouter.post("/me/location", validate({ body: updateLocationSchema }), controller.updateLocation);
-driverRouter.get("/me/ride-requests", controller.listRideRequests);
-driverRouter.get("/me/earnings", controller.getEarnings);
-driverRouter.get("/me/wallet", walletController.getDriverWallet);
-driverRouter.get("/me/vehicles", controller.listVehicles);
-driverRouter.post("/me/vehicles", validate({ body: vehicleSchema }), controller.createVehicle);
-driverRouter.patch(
-  "/me/vehicles/:id",
-  validate({ params: assetIdSchema, body: vehicleUpdateSchema }),
-  controller.updateVehicle
+driverRouter.get(
+  "/me/documents",
+  asyncHandler(async (req, res) => res.json(ok(await assets.listDocuments(req.auth!.userId))))
 );
-driverRouter.delete("/me/vehicles/:id", validate({ params: assetIdSchema }), controller.deleteVehicle);
-driverRouter.get("/me/documents", controller.listDocuments);
 driverRouter.post(
   "/me/documents/upload-url",
-  validate({ body: documentUploadSchema }),
-  controller.createDocumentUpload
+  validate({ body: documentUploadUrlSchema }),
+  asyncHandler(async (req, res) =>
+    res.status(201).json(ok(await assets.createDocumentUpload(req.auth!.userId, req.body)))
+  )
 );
 driverRouter.get(
   "/me/documents/:id/download-url",
   validate({ params: assetIdSchema }),
-  controller.documentDownload
+  asyncHandler(async (req, res) =>
+    res.json(ok(await assets.documentDownload(req.auth!.userId, req.params.id as string)))
+  )
 );
+
+driverRouter.get("/me/assignments", controller.listAssignments);
+driverRouter.post(
+  "/rentals/:id/accept",
+  validate({ params: rentalParamSchema }),
+  controller.acceptAssignment
+);
+driverRouter.post(
+  "/rentals/:id/heading",
+  validate({ params: rentalParamSchema }),
+  controller.headingToHandover
+);
+driverRouter.post(
+  "/rentals/:id/check-in",
+  validate({ params: rentalParamSchema, body: checkInPayloadSchema }),
+  controller.checkIn
+);
+driverRouter.post(
+  "/rentals/:id/check-out",
+  validate({ params: rentalParamSchema, body: checkOutPayloadSchema }),
+  controller.checkOut
+);
+driverRouter.get("/me/earnings", controller.getEarnings);
+driverRouter.get("/me/wallet", walletController.getDriverWallet);
 driverRouter.post(
   "/me/withdrawals",
   validate({ body: createWithdrawalSchema }),
   walletController.createWithdrawal
-);
-
-driverRouter.post("/rides/:id/accept", validate({ params: rideParamSchema }), controller.acceptRide);
-driverRouter.post("/rides/:id/reject", validate({ params: rideParamSchema }), controller.rejectRide);
-driverRouter.post(
-  "/rides/:id/heading",
-  validate({ params: rideParamSchema }),
-  controller.markHeadingToPickup
-);
-driverRouter.post("/rides/:id/arrived", validate({ params: rideParamSchema }), controller.markArrived);
-driverRouter.post(
-  "/rides/:id/start",
-  validate({ params: rideParamSchema, body: startRideSchema }),
-  controller.startRide
-);
-driverRouter.post("/rides/:id/complete", validate({ params: rideParamSchema }), controller.completeRide);
-driverRouter.post(
-  "/rides/:id/cancel",
-  validate({ params: rideParamSchema, body: driverCancelRideSchema }),
-  controller.cancelRide
 );

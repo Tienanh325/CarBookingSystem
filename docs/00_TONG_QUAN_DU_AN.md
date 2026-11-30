@@ -1,49 +1,39 @@
-# Tong quan du an: He thong dat xe online
+# Tổng quan dự án: Hệ thống Cho thuê Xe Trực tuyến Hợp nhất (GoRent)
 
-## 1. Gioi thieu
+## 1. Giới thiệu
 
-Du an xay dung he thong dat xe online tuong tu XanhSM, cho phep khach hang dat xe theo thoi gian thuc, tai xe nhan chuyen, admin quan ly van hanh, doanh thu, khuyen mai, khieu nai va chat luong dich vu.
+Dự án xây dựng **Hệ thống Cho thuê Xe Trực tuyến Hợp nhất 3-trong-1 (GoRent)** — nâng cấp và chuyển đổi kiến trúc từ nền tảng đặt xe `GoRide` sang hệ thống cho thuê nhiều loại xe (xe máy, ô tô 4 chỗ, 7 chỗ, SUV/MPV, xe điện, bán tải…) với độ linh hoạt cao, kết hợp trọn vẹn 3 mô hình vận hành trong một hệ thống duy nhất:
 
-He thong du kien gom 4 nhom san pham:
+1. **Đội xe doanh nghiệp B2C (`PLATFORM`)**: Công ty trực tiếp sở hữu và vận hành đội xe, theo dõi doanh thu và chi phí bảo dưỡng/vận hành từng xe.
+2. **Sàn kết nối Chủ xe đối tác P2P (`PARTNER`, kiểu Mioto)**: Chủ xe cá nhân hoặc nhà xe đăng ký xe lên sàn, quản lý lịch trống, duyệt/giao xe và hưởng doanh thu qua ví đối tác sau khi trừ hoa hồng và thuế khấu trừ hộ.
+3. **Thuê xe Hybrid (`SELF_DRIVE` & `WITH_DRIVER`)**: Trên cùng một nền tảng, khách có thể chọn **thuê tự lái** (yêu cầu KYC CCCD/GPLX, đặt cọc thế chấp, biên bản Check-in/Check-out) hoặc **thuê có tài xế** (kèm đơn giá tài xế theo giờ/ngày, điều phối tài xế theo lịch và theo dõi hành trình), đồng thời linh hoạt hình thức **nhận tại điểm (`SELF_PICKUP`)** hoặc **giao xe tận nơi (`DELIVERY`)** và **thuê theo giờ / theo ngày / nhiều ngày**.
 
-- Admin Web: quan tri toan bo he thong.
-- User Web: dat xe, theo doi chuyen di, quan ly tai khoan cho khach hang tren trinh duyet.
-- Mobile App: ung dung cho khach hang va tai xe.
-- Backend/API: xu ly nghiep vu, du lieu, thanh toan, dinh vi, thong bao.
+Hệ thống giữ nguyên và tái sử dụng các module hạ tầng dùng chung đã kiểm chứng của project cũ: **Auth/JWT/Sessions**, **RBAC Permission Matrix**, **Sổ cái Ví 4 bucket**, **VietQR & Đối soát IPN HMAC**, **Hoàn tiền/Rút tiền**, **Khuyến mãi**, **Thông báo/Web Push**, **An toàn SOS/Chat**, **Ticket hỗ trợ**, **Object Storage S3** và **Audit Log**.
 
-## 2. Muc tieu san pham
+## 2. Mục tiêu sản phẩm
 
-- Cho phep khach hang dat xe nhanh, minh bach gia va theo doi tai xe theo thoi gian thuc.
-- Cho phep tai xe nhan, thuc hien, hoan thanh hoac huy chuyen theo quy trinh ro rang.
-- Cho phep admin quan ly nguoi dung, tai xe, xe, chuyen di, thanh toan, khuyen mai va bao cao.
-- Dam bao he thong co the mo rong, bao mat va de nang cap trong cac giai doan tiep theo.
+- Cho phép khách hàng tìm kiếm xe khả dụng theo **khoảng thời gian thực `[pickupAt, returnAt]`**, khu vực, loại xe và hình thức thuê (**tự lái / có tài xế**), đảm bảo **không bao giờ đặt trùng lịch**.
+- Minh bạch hoàn toàn **cơ cấu giá, tiền đặt cọc, thuế GTGT (VAT) và các khoản phát sinh** (vượt km, trả muộn, nhiên liệu/pin, hư hỏng, cầu đường/phạt nguội).
+- Cung cấp quy trình **bàn giao & thu hồi xe chuẩn hóa (Check-in / Check-out)** kèm ảnh hiện trạng 4 góc, chỉ số ODO, mức nhiên liệu/pin và giải quyết tranh chấp cọc.
+- Tách bạch chuẩn kế toán giữa **GMV**, **Tiền cọc giữ hộ**, **Doanh thu Sàn**, **Nghĩa vụ Thuế** và **Chi phí vận hành đội xe/trợ giá** để tính đúng lợi nhuận thực.
 
-## 3. Pham vi Bước 01 den Bước 06
+## 3. Phạm vi tài liệu theo quy trình chuẩn Đồ án
 
-Tai lieu nay hoan thien 6 buoc dau cua quy trinh phat trien:
+Bộ tài liệu phân tích và thiết kế chuẩn gồm:
 
-1. Phan tich yeu cau.
-2. Xac dinh Actor va Use Case.
-3. Thiet ke User Flow.
-4. Thiet ke Wireframe/UI UX.
-5. Thiet ke Database.
-6. Thiet ke API/Backend.
+1. [01_PHAN_TICH_YEU_CAU.md](01_PHAN_TICH_YEU_CAU.md): Yêu cầu chức năng, phi chức năng, quy tắc nghiệp vụ hợp nhất 3-trong-1.
+2. [02_ACTOR_USE_CASE.md](02_ACTOR_USE_CASE.md): Tác nhân hệ thống (Customer, Owner, Driver, Staff/Admin), Use Case và ma trận phân quyền RBAC.
+3. [03_USER_FLOW.md](03_USER_FLOW.md): Luồng đặt thuê xe, kiểm tra trùng lịch, thanh toán/cọc, Check-in/Check-out, gia hạn, hủy đơn và quyết toán.
+4. [04_WIREFRAME_UI_UX.md](04_WIREFRAME_UI_UX.md): Thiết kế khung màn hình và luồng điều hướng cho 4 không gian làm việc.
+5. [05_DATABASE_DESIGN.md](05_DATABASE_DESIGN.md): Thiết kế cơ sở dữ liệu MySQL/Prisma, quan hệ bảng, index và máy trạng thái.
+6. [06_API_BACKEND_DESIGN.md](06_API_BACKEND_DESIGN.md): Kiến trúc module backend, danh sách API REST, sự kiện Realtime và chiến lược giữ lại các module dùng chung.
+7. [07_UI_DESIGN_SPEC.md](07_UI_DESIGN_SPEC.md): Design system, hợp đồng màn hình và tiêu chí nghiệm thu UI.
+8. [09_TAI_CHINH_THUE_CHI_PHI.md](09_TAI_CHINH_THUE_CHI_PHI.md): Đặc tả chuyên sâu về công thức doanh thu, tiền cọc, thuế GTGT/khấu trừ hộ, chi phí phát sinh và chi phí vận hành.
 
-## 4. Gia dinh nghiep vu
+## 4. Giả định nghiệp vụ cốt lõi
 
-- Khach hang co the dang ky/dang nhap bang so dien thoai.
-- He thong su dung ban do de tim diem don, diem den va tinh khoang cach.
-- Gia cuoc duoc tinh dua tren loai xe, khoang cach, thoi gian, phu phi va khuyen mai.
-- Tai xe can duoc xac minh ho so truoc khi hoat dong.
-- Chuyen di co cac trang thai ro rang tu luc tao den khi hoan thanh/huy.
-- Admin co quyen giam sat va can thiep khi co su co.
-
-## 5. Cau truc tai lieu
-
-- `01_PHAN_TICH_YEU_CAU.md`: yeu cau chuc nang, phi chuc nang, quy tac nghiep vu.
-- `02_ACTOR_USE_CASE.md`: actor, use case, phan quyen.
-- `03_USER_FLOW.md`: luong nguoi dung, tai xe, admin.
-- `04_WIREFRAME_UI_UX.md`: cau truc man hinh va dinh huong UI/UX.
-- `05_DATABASE_DESIGN.md`: thiet ke bang, quan he va trang thai du lieu.
-- `06_API_BACKEND_DESIGN.md`: module backend, API, bao mat va xu ly realtime.
-
+- Một tài khoản `User` có thể mang nhiều vai trò đồng thời thông qua `user_roles` (ví dụ vừa là `CUSTOMER` đi thuê xe, vừa là `OWNER` cho thuê xe, vừa có thể là `DRIVER`).
+- Mọi xe cho thuê đều được gắn `VehicleType` (xe máy, ô tô 4 chỗ, 7 chỗ, SUV, xe điện…) và cấu hình `ownershipType` (`PLATFORM` | `PARTNER`), `supportedModes` (`SELF_DRIVE` | `WITH_DRIVER` | `BOTH`).
+- Khách thuê **tự lái** bắt buộc có hồ sơ KYC (CCCD + GPLX phù hợp hạng xe) được duyệt trước khi nhận xe.
+- Giá dịch vụ, chính sách thuế và phụ phí được lưu thành **snapshot** tại thời điểm tạo đơn (`pricingSnapshot`, `taxSnapshot`) để đảm bảo tính nhất quán khi quyết toán sau khi trả xe.
+- Mọi thay đổi số dư ví, tiền cọc, nghĩa vụ thuế và chi phí phát sinh đều hạch toán bằng giao dịch nguyên tử (`$transaction`) và ghi `audit_logs`.

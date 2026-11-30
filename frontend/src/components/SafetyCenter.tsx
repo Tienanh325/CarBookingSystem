@@ -12,7 +12,7 @@ import {
 import { useState, type FormEvent } from "react";
 import { apiRequest, mutate } from "../services/api";
 import { useLive, useResource } from "../services/live";
-import type { Ride } from "../types";
+import { terminal, type RentalBooking } from "../types";
 
 type Contact = { id: string; name: string; relationship?: string; phone: string; isPrimary: boolean };
 type Ticket = { id: string; ticketNo: string; subject: string; status: string; priority: string };
@@ -21,12 +21,19 @@ type Message = { id: string; body: string; createdAt: string; sender: { id: stri
 export function SafetyCenter() {
   const { auth, version } = useLive();
   const roles = auth?.user.roles ?? [];
-  const scope = roles.includes("CUSTOMER") ? "customer" : roles.includes("DRIVER") ? "driver" : null;
-  const current = useResource<Ride>(scope ? `/rides/current?as=${scope}` : null);
+  const scope = roles.includes("CUSTOMER")
+    ? "customer"
+    : roles.includes("OWNER")
+      ? "owner"
+      : roles.includes("DRIVER")
+        ? "driver"
+        : null;
+  const rentals = useResource<RentalBooking[]>(scope ? `/rentals?as=${scope}` : null);
+  const activeRental = rentals.data?.find((r) => !terminal(r.status)) ?? rentals.data?.[0] ?? null;
   const contacts = useResource<Contact[]>(scope ? "/safety/emergency-contacts" : null);
   const tickets = useResource<{ items: Ticket[] }>(scope ? "/support/tickets?limit=10" : null);
   const messages = useResource<Message[]>(
-    current.data?.id ? `/safety/rides/${current.data.id}/messages` : null
+    activeRental?.id ? `/safety/rentals/${activeRental.id}/messages` : null
   );
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -56,25 +63,25 @@ export function SafetyCenter() {
     await run(
       () =>
         mutate("/safety/sos", {
-          rideId: current.data?.id,
+          rentalId: activeRental?.id,
           lat: position?.coords.latitude,
           lng: position?.coords.longitude,
-          message: "Yêu cầu hỗ trợ khẩn cấp từ ứng dụng"
+          message: "Yêu cầu hỗ trợ khẩn cấp từ GoRent"
         }),
-      "Đã gửi SOS đến đội vận hành."
+      "Đã gửi cảnh báo SOS đến đội vận hành."
     );
   }
 
-  async function shareRide() {
-    if (!current.data) return;
+  async function shareRental() {
+    if (!activeRental) return;
     setBusy(true);
     try {
-      const result = await mutate<{ token: string }>(`/safety/rides/${current.data.id}/share`, {
-        expiresInHours: 8
+      const result = await mutate<{ token: string }>(`/safety/rentals/${activeRental.id}/share`, {
+        expiresInHours: 12
       });
       const url = `${window.location.origin}/share/${result.token}`;
-      await navigator.clipboard.writeText(url);
-      setFeedback("Đã sao chép link theo dõi chuyến (hiệu lực 8 giờ). ");
+      await navigator.clipboard?.writeText(url).catch(() => {});
+      setFeedback(`Đã tạo link theo dõi (${activeRental.bookingCode}): ${url}`);
     } catch (error) {
       setFeedback((error as Error).message);
     } finally {
@@ -83,12 +90,12 @@ export function SafetyCenter() {
   }
 
   async function showMaskedContact() {
-    if (!current.data) return;
+    if (!activeRental) return;
     await run(async () => {
       const contact = await apiRequest<{ displayName: string; maskedNumber: string }>(
-        `/safety/rides/${current.data!.id}/contact`
+        `/safety/rentals/${activeRental.id}/contact`
       );
-      setFeedback(`${contact.displayName}: ${contact.maskedNumber} (số trung gian, không lộ số thật)`);
+      setFeedback(`${contact.displayName}: ${contact.maskedNumber} (số tổng đài bảo mật)`);
     }, "");
   }
 
@@ -108,17 +115,17 @@ export function SafetyCenter() {
     const values = Object.fromEntries(new FormData(form));
     void run(
       () =>
-        mutate("/support/tickets", { ...values, rideId: current.data?.id || undefined, priority: "HIGH" }),
+        mutate("/support/tickets", { ...values, rentalId: activeRental?.id || undefined, priority: "HIGH" }),
       "Đã tạo ticket hỗ trợ."
     ).then(() => form.reset());
   }
 
   function sendMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!current.data) return;
+    if (!activeRental) return;
     const form = event.currentTarget;
     const body = String(new FormData(form).get("body") ?? "");
-    void run(() => mutate(`/safety/rides/${current.data!.id}/messages`, { body }), "").then(() =>
+    void run(() => mutate(`/safety/rentals/${activeRental.id}/messages`, { body }), "").then(() =>
       form.reset()
     );
   }
@@ -130,36 +137,60 @@ export function SafetyCenter() {
         type="button"
         onClick={() => setOpen(true)}
         title="An toàn và hỗ trợ"
+        aria-label="An toàn và hỗ trợ"
       >
         <ShieldAlert size={19} />
       </button>
       {open && (
-        <div className="safety-backdrop" role="dialog" aria-modal="true" aria-label="An toàn và hỗ trợ">
+        <div
+          className="safety-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="An toàn và hỗ trợ"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setOpen(false);
+          }}
+        >
           <section className="safety-panel">
             <header>
               <div>
-                <ShieldAlert size={22} />
-                <strong>An toàn & hỗ trợ</strong>
+                <ShieldAlert size={22} color="var(--danger)" />
+                <strong>Trung tâm An toàn & Hỗ trợ</strong>
               </div>
-              <button className="icon-button" onClick={() => setOpen(false)}>
+              <button className="icon-button" type="button" aria-label="Đóng" onClick={() => setOpen(false)}>
                 <X size={18} />
               </button>
             </header>
             <div className="safety-actions">
-              <button className="danger-button" disabled={busy} onClick={() => void sos()}>
-                <ShieldAlert size={18} /> Gửi SOS
+              <button
+                className="danger-button compact"
+                type="button"
+                disabled={busy}
+                onClick={() => void sos()}
+              >
+                <ShieldAlert size={16} /> Gửi SOS khẩn cấp
               </button>
-              <button disabled={!current.data || busy} onClick={() => void shareRide()}>
-                <Share2 size={18} /> Chia sẻ chuyến
+              <button
+                className="secondary-button compact"
+                type="button"
+                disabled={!activeRental || busy}
+                onClick={() => void shareRental()}
+              >
+                <Share2 size={16} /> Chia sẻ hành trình
               </button>
-              <button disabled={!current.data || busy} onClick={() => void showMaskedContact()}>
-                <PhoneCall size={18} /> Liên hệ đã che số
+              <button
+                className="secondary-button compact"
+                type="button"
+                disabled={!activeRental || busy}
+                onClick={() => void showMaskedContact()}
+              >
+                <PhoneCall size={16} /> Liên hệ che số
               </button>
             </div>
             {feedback && <p className="safety-feedback">{feedback}</p>}
             <details open>
               <summary>
-                <UserRoundPlus size={17} /> Liên hệ khẩn cấp
+                <UserRoundPlus size={17} /> Liên hệ khẩn cấp ({contacts.data?.length ?? 0})
               </summary>
               <div className="compact-list">
                 {contacts.data?.map((contact) => (
@@ -167,11 +198,13 @@ export function SafetyCenter() {
                     <span>
                       <strong>{contact.name}</strong>
                       <small>
-                        {contact.relationship} · {contact.phone}
+                        {contact.relationship || "Người thân"} · {contact.phone}
                       </small>
                     </span>
                     <button
                       className="icon-button"
+                      type="button"
+                      aria-label={`Xóa ${contact.name}`}
                       onClick={() =>
                         void run(
                           () => mutate(`/safety/emergency-contacts/${contact.id}`, {}, "DELETE"),
@@ -183,21 +216,27 @@ export function SafetyCenter() {
                     </button>
                   </div>
                 ))}
+                {!contacts.data?.length && <p className="empty-copy">Chưa có liên hệ khẩn cấp.</p>}
               </div>
               <form className="compact-form" onSubmit={addContact}>
                 <input name="name" placeholder="Tên liên hệ" required minLength={2} />
-                <input name="relationship" placeholder="Quan hệ" />
-                <input name="phone" placeholder="Số điện thoại" required minLength={9} />
-                <label>
-                  <input name="isPrimary" type="checkbox" /> Liên hệ chính
+                <div className="coordinate-fields">
+                  <input name="relationship" placeholder="Quan hệ (Gia đình/Bạn)" />
+                  <input name="phone" placeholder="Số điện thoại" required minLength={9} />
+                </div>
+                <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+                  <input name="isPrimary" type="checkbox" style={{ width: 16, height: 16 }} /> Đặt làm liên hệ
+                  chính
                 </label>
-                <button disabled={busy}>Thêm</button>
+                <button className="primary-button compact" disabled={busy}>
+                  Thêm liên hệ
+                </button>
               </form>
             </details>
-            {current.data && (
+            {activeRental && (
               <details open>
                 <summary>
-                  <MessageCircle size={17} /> Chat chuyến hiện tại
+                  <MessageCircle size={17} /> Trao đổi đơn {activeRental.bookingCode}
                 </summary>
                 <div className="chat-list">
                   {messages.data?.map((message) => (
@@ -206,18 +245,24 @@ export function SafetyCenter() {
                       <span>{message.body}</span>
                     </div>
                   ))}
+                  {!messages.data?.length && <p className="empty-copy">Chưa có tin nhắn trao đổi.</p>}
                 </div>
                 <form className="chat-compose" onSubmit={sendMessage}>
-                  <input name="body" placeholder="Nhắn cho người cùng chuyến" required maxLength={1000} />
-                  <button disabled={busy}>
-                    <Send size={17} />
+                  <input
+                    name="body"
+                    placeholder="Nhắn cho đối tác / tài xế / khách..."
+                    required
+                    maxLength={1000}
+                  />
+                  <button className="primary-button compact" aria-label="Gửi tin nhắn" disabled={busy}>
+                    <Send size={16} />
                   </button>
                 </form>
               </details>
             )}
             <details>
               <summary>
-                <LifeBuoy size={17} /> Ticket hỗ trợ
+                <LifeBuoy size={17} /> Ticket hỗ trợ ({tickets.data?.items.length ?? 0})
               </summary>
               <div className="compact-list">
                 {tickets.data?.items.map((ticket) => (
@@ -234,9 +279,11 @@ export function SafetyCenter() {
                 ))}
               </div>
               <form className="compact-form" onSubmit={createTicket}>
-                <input name="subject" placeholder="Chủ đề" required minLength={3} />
-                <textarea name="description" placeholder="Mô tả vấn đề" required minLength={5} />
-                <button disabled={busy}>Gửi ticket</button>
+                <input name="subject" placeholder="Chủ đề cần hỗ trợ" required minLength={3} />
+                <textarea name="description" placeholder="Mô tả chi tiết vấn đề..." required minLength={5} />
+                <button className="primary-button compact" disabled={busy}>
+                  Gửi ticket hỗ trợ
+                </button>
               </form>
             </details>
           </section>

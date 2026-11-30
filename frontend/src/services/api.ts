@@ -1,6 +1,6 @@
 import type { AuthResult } from "../types";
 export const API_URL = import.meta.env.VITE_API_URL ?? "/api";
-const KEY = "goride.session";
+const KEY = "gorent.session";
 export function session(): AuthResult | null {
   try {
     return JSON.parse(sessionStorage.getItem(KEY) ?? "null");
@@ -91,6 +91,6 @@ export async function downloadFile(path: string, retry = true): Promise<{ blob: 
     throw new ApiRequestError(payload?.error?.message ?? "Không thể tải báo cáo", response.status);
   }
   const disposition = response.headers.get("content-disposition") ?? "";
-  const filename = disposition.match(/filename="?([^";]+)"?/i)?.[1] ?? "goride-report.csv";
+  const filename = disposition.match(/filename="?([^";]+)"?/i)?.[1] ?? "gorent-report.csv";
   return { blob: await response.blob(), filename };
 }

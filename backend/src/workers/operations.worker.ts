@@ -5,36 +5,89 @@ import { enqueueOperation, operationsQueue } from "../config/queue";
 import { prisma } from "../config/prisma";
 import { createNotification } from "../modules/notifications/notification.service";
 
-const queueName = "goride-operations";
+const queueName = "gorent-operations";
 
-async function expireDriverDocuments() {
-  const expired = await prisma.driverDocument.findMany({
-    where: { expiresAt: { lt: new Date() }, status: "APPROVED" },
-    include: { driver: { select: { userId: true } } }
-  });
-  if (!expired.length) return { expired: 0 };
+async function expireDocuments() {
+  const now = new Date();
+  const [expiredDrivers, expiredKyc, expiredVehicles] = await Promise.all([
+    prisma.driverDocument.findMany({
+      where: { expiresAt: { lt: now }, status: "APPROVED" },
+      include: { driver: { select: { userId: true } } }
+    }),
+    prisma.customerDocument.findMany({
+      where: { expiresAt: { lt: now }, status: "APPROVED" },
+      select: { id: true, userId: true, type: true }
+    }),
+    prisma.vehicleDocument.findMany({
+      where: { expiresAt: { lt: now }, status: "APPROVED" },
+      include: { vehicle: { include: { owner: { select: { userId: true } } } } }
+    })
+  ]);
 
-  await prisma.driverDocument.updateMany({
-    where: { id: { in: expired.map((document) => document.id) }, status: "APPROVED" },
-    data: { status: "EXPIRED" }
-  });
-  await Promise.all(
-    expired.map((document) =>
-      createNotification({
-        userId: document.driver.userId,
-        title: "Giấy tờ tài xế đã hết hạn",
-        body: `${document.type} đã hết hạn. Vui lòng tải giấy tờ mới.`,
-        push: true
-      })
-    )
-  );
-  return { expired: expired.length };
+  if (expiredDrivers.length) {
+    await prisma.driverDocument.updateMany({
+      where: { id: { in: expiredDrivers.map((d) => d.id) }, status: "APPROVED" },
+      data: { status: "EXPIRED" }
+    });
+    await Promise.all(
+      expiredDrivers.map((doc) =>
+        createNotification({
+          userId: doc.driver.userId,
+          title: "Giấy tờ tài xế đã hết hạn",
+          body: `${doc.type} đã hết hạn. Vui lòng cập nhật giấy tờ mới.`,
+          push: true
+        })
+      )
+    );
+  }
+
+  if (expiredKyc.length) {
+    await prisma.customerDocument.updateMany({
+      where: { id: { in: expiredKyc.map((d) => d.id) }, status: "APPROVED" },
+      data: { status: "EXPIRED" }
+    });
+    await Promise.all(
+      expiredKyc.map((doc) =>
+        createNotification({
+          userId: doc.userId,
+          title: "Hồ sơ KYC đã hết hạn",
+          body: `${doc.type} đã hết hạn. Vui lòng cập nhật trước khi thuê tự lái.`,
+          push: true
+        })
+      )
+    );
+  }
+
+  if (expiredVehicles.length) {
+    await prisma.vehicleDocument.updateMany({
+      where: { id: { in: expiredVehicles.map((d) => d.id) }, status: "APPROVED" },
+      data: { status: "EXPIRED" }
+    });
+    await Promise.all(
+      expiredVehicles
+        .filter((doc) => doc.vehicle.owner?.userId)
+        .map((doc) =>
+          createNotification({
+            userId: doc.vehicle.owner!.userId,
+            title: "Giấy tờ xe đã hết hạn",
+            body: `Xe ${doc.vehicle.plateNumber}: ${doc.type} đã hết hạn.`,
+            push: true
+          })
+        )
+    );
+  }
+
+  return {
+    expiredDrivers: expiredDrivers.length,
+    expiredKyc: expiredKyc.length,
+    expiredVehicles: expiredVehicles.length
+  };
 }
 
 async function processOperation(job: Job) {
   switch (job.name) {
     case "documents.expire":
-      return expireDriverDocuments();
+      return expireDocuments();
     default:
       throw new Error(`Unsupported operations job: ${job.name}`);
   }

@@ -1,17 +1,17 @@
 import { Router } from "express";
-import { authorize, requireAuth } from "../../middlewares/auth.middleware";
+import { authorizePermission, requireAuth } from "../../middlewares/auth.middleware";
 import { validate } from "../../middlewares/validate.middleware";
 import { ROLES } from "../../utils/roles";
 import * as controller from "./pricing.controller";
-import { createPricingRuleSchema, pricingRuleParamSchema, updatePricingRuleSchema } from "./pricing.schemas";
+import { createTaxRuleSchema, pricingRuleParamSchema, updateTaxRuleSchema } from "./pricing.schemas";
 
-export const pricingRouter = Router();
+export const taxRuleRouter = Router();
 
-pricingRouter.use(requireAuth, authorize(ROLES.ADMIN));
-pricingRouter.get("/", controller.listPricingRules);
-pricingRouter.post("/", validate({ body: createPricingRuleSchema }), controller.createPricingRule);
-pricingRouter.patch(
+taxRuleRouter.use(requireAuth, authorizePermission("taxes.manage", ROLES.ADMIN));
+taxRuleRouter.get("/", controller.listTaxRules);
+taxRuleRouter.post("/", validate({ body: createTaxRuleSchema }), controller.createTaxRule);
+taxRuleRouter.patch(
   "/:id",
-  validate({ params: pricingRuleParamSchema, body: updatePricingRuleSchema }),
-  controller.updatePricingRule
+  validate({ params: pricingRuleParamSchema, body: updateTaxRuleSchema }),
+  controller.updateTaxRule
 );

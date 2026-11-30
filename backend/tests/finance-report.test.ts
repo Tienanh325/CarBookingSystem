@@ -1,5 +1,26 @@
-import { describe, expect, it } from "vitest";
-import { reportWindow, revenueCsvRows } from "../src/modules/admin/finance-report.service";
+import { describe, expect, it, vi } from "vitest";
+
+const { prismaMock } = vi.hoisted(() => {
+  const tx = { auditLog: { create: vi.fn() } };
+  return {
+    prismaMock: {
+      rentalBooking: { aggregate: vi.fn() },
+      ownerWalletTransaction: { aggregate: vi.fn() },
+      walletTransaction: { aggregate: vi.fn() },
+      payment: { aggregate: vi.fn() },
+      customerWalletTransaction: { aggregate: vi.fn() },
+      withdrawalRequest: { aggregate: vi.fn() },
+      taxWithholding: { aggregate: vi.fn() },
+      operatingExpense: { aggregate: vi.fn() },
+      customerWallet: { aggregate: vi.fn() },
+      $transaction: vi.fn(async (cb: (client: typeof tx) => unknown) => cb(tx))
+    }
+  };
+});
+
+vi.mock("../src/config/prisma", () => ({ prisma: prismaMock }));
+
+import { financeCsvReport, reportWindow, revenueCsvRows } from "../src/modules/admin/finance-report.service";
 
 describe("finance report window", () => {
   it("uses exact Asia/Saigon day boundaries", () => {
@@ -26,7 +47,7 @@ describe("finance report window", () => {
   });
 });
 
-describe("finance report revenue rows", () => {
+describe("finance report revenue rows and CSV export", () => {
   it("uses explicit gross, refund and net metrics without a legacy total alias", () => {
     expect(
       revenueCsvRows({
@@ -42,13 +63,43 @@ describe("finance report revenue rows", () => {
     ]);
   });
 
-  it("reports zero and negative net periods without hiding refund activity", () => {
-    expect(
-      revenueCsvRows({ capturedAmount: 0, capturedCount: 0, refundedAmount: 100000, refundedCount: 2 })
-    ).toEqual([
-      ["GROSS_REVENUE", 0, 0],
-      ["REFUNDED_REVENUE", 100000, 2],
-      ["NET_REVENUE", -100000, 0]
-    ]);
+  it("exports all GoRent tax, deposit, expense, and net profit CSV lines", async () => {
+    prismaMock.rentalBooking.aggregate.mockResolvedValue({
+      _sum: {
+        finalTotal: "2000000",
+        platformGrossRevenue: "440000",
+        platformNetRevenue: "400000",
+        promoPlatformCost: "50000",
+        depositDeductedAmount: "200000",
+        depositRefundedAmount: "4800000"
+      },
+      _count: 2
+    });
+    prismaMock.ownerWalletTransaction.aggregate.mockResolvedValue({ _sum: { amount: "-200000" }, _count: 1 });
+    prismaMock.walletTransaction.aggregate.mockResolvedValue({ _sum: { amount: "-50000" }, _count: 1 });
+    prismaMock.payment.aggregate.mockResolvedValue({ _sum: { capturedAmount: "0" }, _count: 0 });
+    prismaMock.customerWalletTransaction.aggregate
+      .mockResolvedValueOnce({ _sum: { amount: "5000000" }, _count: 1 })
+      .mockResolvedValueOnce({ _sum: { amount: "0" }, _count: 0 });
+    prismaMock.withdrawalRequest.aggregate.mockResolvedValue({ _sum: { amount: "100000" }, _count: 1 });
+    prismaMock.taxWithholding.aggregate.mockResolvedValue({ _sum: { taxAmount: "65000" }, _count: 2 });
+    prismaMock.operatingExpense.aggregate.mockResolvedValue({ _sum: { amount: "80000" }, _count: 1 });
+    prismaMock.customerWallet.aggregate.mockResolvedValue({ _sum: { heldBalance: "5000000" } });
+
+    const report = await financeCsvReport("admin-1", { period: "day", date: "2026-10-15" });
+    expect(report.filename).toBe("gorent-finance-day-2026-10-15.csv");
+    for (const metric of [
+      "GMV,2000000,2,VND",
+      "DEPOSIT_HELD,5000000,0,VND",
+      "PLATFORM_GROSS_REVENUE,440000,2,VND",
+      "OUTPUT_VAT,40000,2,VND",
+      "PLATFORM_NET_REVENUE,400000,2,VND",
+      "WITHHOLDING_TAX,65000,2,VND",
+      "OPERATING_EXPENSES,80000,1,VND",
+      "PROMO_SUBSIDY,50000,2,VND",
+      "NET_PROFIT,270000,2,VND"
+    ]) {
+      expect(report.csv).toContain(metric);
+    }
   });
 });

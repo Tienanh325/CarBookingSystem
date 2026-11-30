@@ -1,12 +1,12 @@
 import http from "http";
 import { createApp } from "./app";
 import { env } from "./config/env";
-import { prisma } from "./config/prisma";
-import { registerSocketServer } from "./realtime/socket";
-import { startMatchingWorker } from "./modules/matching/matching.service";
-import { startReconciliationWorker } from "./modules/payments/reconciliation.service";
-import { startOperationsWorker } from "./workers/operations.worker";
 import { logger } from "./config/logger";
+import { prisma } from "./config/prisma";
+import { startReconciliationWorker } from "./modules/payments/reconciliation.service";
+import { registerSocketServer } from "./realtime/socket";
+import { startOperationsWorker } from "./workers/operations.worker";
+import { startRentalSchedulerWorker } from "./workers/rental-scheduler.worker";
 
 async function bootstrap() {
   await prisma.$connect();
@@ -14,7 +14,7 @@ async function bootstrap() {
   const server = http.createServer(app);
 
   await registerSocketServer(server);
-  const stopMatchingWorker = startMatchingWorker();
+  const stopSchedulerWorker = startRentalSchedulerWorker();
   const stopReconciliationWorker = startReconciliationWorker();
   const stopOperationsWorker = await startOperationsWorker();
 
@@ -23,7 +23,7 @@ async function bootstrap() {
   });
 
   const shutdown = async () => {
-    stopMatchingWorker();
+    stopSchedulerWorker();
     stopReconciliationWorker();
     await stopOperationsWorker();
     await prisma.$disconnect();

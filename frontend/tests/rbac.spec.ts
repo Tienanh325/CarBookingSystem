@@ -8,12 +8,18 @@ import {
 
 const sections: AdminSection[] = [
   "overview",
-  "rides",
+  "rentals",
+  "fleet",
+  "vehicle-types",
+  "owners",
   "drivers",
-  "pricing",
+  "kyc",
+  "documents",
+  "vehicles",
+  "tax-rules",
   "surcharges",
+  "expenses",
   "promotions",
-  "users",
   "payments",
   "withdrawals",
   "refunds",
@@ -21,26 +27,26 @@ const sections: AdminSection[] = [
   "reports",
   "safety",
   "support",
-  "documents",
-  "vehicles",
+  "users",
   "access",
   "audit"
 ];
 
 const expectedSections: Record<string, AdminSection[]> = {
   ADMIN: sections,
-  OPERATOR: ["overview", "rides", "drivers", "surcharges", "safety", "documents", "vehicles"],
-  SUPPORT: ["rides", "users", "safety", "support", "audit"],
-  ACCOUNTANT: [
+  OPERATOR: [
     "overview",
-    "rides",
-    "payments",
-    "withdrawals",
-    "refunds",
-    "reconciliation",
-    "reports",
-    "audit"
-  ]
+    "rentals",
+    "fleet",
+    "owners",
+    "drivers",
+    "kyc",
+    "documents",
+    "vehicles",
+    "surcharges",
+    "safety"
+  ],
+  SUPPORT: ["rentals", "kyc", "safety", "support", "users", "audit"]
 };
 
 for (const [role, expected] of Object.entries(expectedSections)) {
@@ -50,19 +56,19 @@ for (const [role, expected] of Object.entries(expectedSections)) {
   });
 }
 
-test("customer and driver roles do not unlock the operations portal", () => {
+test("customer, owner, and driver roles do not unlock the operations portal", () => {
   expect(canAccessOperationsPortal(["CUSTOMER"])).toBe(false);
+  expect(canAccessOperationsPortal(["OWNER"])).toBe(false);
   expect(canAccessOperationsPortal(["DRIVER"])).toBe(false);
 });
 
 test("privileged controls match backend mutation permissions", () => {
-  expect(canPerformAdminAction(["ADMIN"], "cancelRide")).toBe(true);
-  expect(canPerformAdminAction(["OPERATOR"], "cancelRide")).toBe(true);
-  expect(canPerformAdminAction(["SUPPORT"], "cancelRide")).toBe(false);
-  expect(canPerformAdminAction(["ACCOUNTANT"], "cancelRide")).toBe(false);
+  expect(canPerformAdminAction(["ADMIN"], "manageRentals")).toBe(true);
+  expect(canPerformAdminAction(["OPERATOR"], "manageRentals")).toBe(true);
+  expect(canPerformAdminAction(["SUPPORT"], "manageRentals")).toBe(false);
 
   for (const action of ["manageDrivers", "manageUsers", "manageSurchargeRules"] as const) {
     expect(canPerformAdminAction(["ADMIN"], action)).toBe(true);
-    expect(canPerformAdminAction(["OPERATOR", "SUPPORT", "ACCOUNTANT"], action)).toBe(false);
+    expect(canPerformAdminAction(["OPERATOR", "SUPPORT"], action)).toBe(false);
   }
 });

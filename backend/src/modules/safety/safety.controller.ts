@@ -21,12 +21,12 @@ export const listSos = asyncHandler(async (req: Request, res: Response) =>
 export const updateSos = asyncHandler(async (req: Request, res: Response) =>
   res.json(ok(await service.updateSosStatus(req.params.id as string, req.body.status, req.auth!.userId)))
 );
-export const shareRide = asyncHandler(async (req: Request, res: Response) =>
+export const shareRental = asyncHandler(async (req: Request, res: Response) =>
   res
     .status(201)
     .json(
       created(
-        await service.createRideShare(
+        await service.createRentalShare(
           req.params.id as string,
           req.auth!.userId,
           req.auth!.roles,
@@ -35,18 +35,18 @@ export const shareRide = asyncHandler(async (req: Request, res: Response) =>
       )
     )
 );
-export const sharedRide = asyncHandler(async (req: Request, res: Response) =>
-  res.json(ok(await service.getSharedRide(req.params.token as string)))
+export const sharedRental = asyncHandler(async (req: Request, res: Response) =>
+  res.json(ok(await service.getSharedRental(req.params.token as string)))
 );
 export const messages = asyncHandler(async (req: Request, res: Response) =>
-  res.json(ok(await service.listRideMessages(req.params.id as string, req.auth!.userId, req.auth!.roles)))
+  res.json(ok(await service.listRentalMessages(req.params.id as string, req.auth!.userId, req.auth!.roles)))
 );
 export const sendMessage = asyncHandler(async (req: Request, res: Response) =>
   res
     .status(201)
     .json(
       created(
-        await service.sendRideMessage(
+        await service.sendRentalMessage(
           req.params.id as string,
           req.auth!.userId,
           req.auth!.roles,
@@ -56,5 +56,5 @@ export const sendMessage = asyncHandler(async (req: Request, res: Response) =>
     )
 );
 export const contact = asyncHandler(async (req: Request, res: Response) =>
-  res.json(ok(await service.rideContact(req.params.id as string, req.auth!.userId, req.auth!.roles)))
+  res.json(ok(await service.rentalContact(req.params.id as string, req.auth!.userId, req.auth!.roles)))
 );

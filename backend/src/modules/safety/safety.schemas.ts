@@ -11,7 +11,7 @@ export const emergencyContactSchema = z.object({
 });
 
 export const sosSchema = z.object({
-  rideId: z.string().uuid().optional(),
+  rentalId: z.string().uuid().optional(),
   lat: z.number().min(-90).max(90).optional(),
   lng: z.number().min(-180).max(180).optional(),
   message: z.string().trim().max(500).optional()
@@ -21,10 +21,10 @@ export const sosStatusSchema = z.object({
   status: z.enum(["ACKNOWLEDGED", "RESOLVED"])
 });
 
-export const rideMessageSchema = z.object({ body: z.string().trim().min(1).max(1000) });
+export const rentalMessageSchema = z.object({ body: z.string().trim().min(1).max(1000) });
 
-export const shareRideSchema = z.object({
-  expiresInHours: z.number().int().min(1).max(48).default(8)
+export const shareRentalSchema = z.object({
+  expiresInHours: z.number().int().min(1).max(168).default(24)
 });
 
 export const safetyListSchema = z.object({

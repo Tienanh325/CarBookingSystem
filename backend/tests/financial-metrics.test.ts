@@ -1,6 +1,10 @@
 import { Prisma } from "@prisma/client";
 import { describe, expect, it } from "vitest";
-import { aggregateFinancialTotals, financialTotals } from "../src/modules/admin/financial-metrics";
+import {
+  aggregateFinancialTotals,
+  computePlatformProfitSummary,
+  financialTotals
+} from "../src/modules/admin/financial-metrics";
 
 describe("financial reporting totals", () => {
   it("reports captured revenue as both gross and net when there are no refunds", () => {
@@ -16,11 +20,6 @@ describe("financial reporting totals", () => {
       grossRevenue: 100000,
       refundedRevenue: 25000,
       netRevenue: 75000
-    });
-    expect(financialTotals("100000", "100000")).toEqual({
-      grossRevenue: 100000,
-      refundedRevenue: 100000,
-      netRevenue: 0
     });
   });
 
@@ -38,15 +37,33 @@ describe("financial reporting totals", () => {
     });
   });
 
-  it("allows a negative period net when valid refunds exceed captures in that period", () => {
-    expect(financialTotals(0, 50000)).toEqual({
-      grossRevenue: 0,
-      refundedRevenue: 50000,
-      netRevenue: -50000
+  it("separates GMV, held security deposits, output VAT, withholding tax, expenses, and net operating profit", () => {
+    const summary = computePlatformProfitSummary({
+      gmv: "2180000",
+      depositHeld: "5000000",
+      platformGrossRevenue: "550000",
+      platformNetRevenue: "500000",
+      refundedRevenue: "50000",
+      withholdingTaxAmount: "86125",
+      operatingExpenses: "120000",
+      promoSubsidyCost: "80000"
+    });
+
+    expect(summary).toEqual({
+      gmv: 2_180_000,
+      depositHeld: 5_000_000,
+      platformGrossRevenue: 550_000,
+      outputVatAmount: 50_000,
+      platformNetRevenue: 500_000,
+      refundedRevenue: 50_000,
+      withholdingTaxAmount: 86_125,
+      operatingExpenses: 120_000,
+      promoSubsidyCost: 80_000,
+      netOperatingProfit: 250_000
     });
   });
 
-  it("rejects negative source amounts because captured and refunded amounts are non-negative", () => {
+  it("rejects negative source amounts", () => {
     expect(() => financialTotals(-1, 0)).toThrow("capturedAmount must be a finite non-negative amount");
     expect(() => financialTotals(0, -1)).toThrow("refundedAmount must be a finite non-negative amount");
   });

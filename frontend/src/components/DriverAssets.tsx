@@ -1,51 +1,25 @@
-import { FileUp, Plus } from "lucide-react";
+import { CheckCircle2, FileUp } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { mutate } from "../services/api";
 import { useResource } from "../services/live";
-import type { VehicleType } from "../types";
+import { labels } from "../types";
+import { Feedback } from "./LiveUI";
+import { StatusBadge, statusTone } from "./StatusBadge";
 
-type Vehicle = {
-  id: string;
-  plateNumber: string;
-  brand?: string;
-  model?: string;
-  color?: string;
-  registrationStatus: string;
-  isActive: boolean;
-  vehicleType: VehicleType;
-};
-type Document = {
+type DocumentItem = {
   id: string;
   type: string;
-  originalName?: string;
+  originalName?: string | null;
   status: string;
-  expiresAt?: string;
-  rejectionReason?: string;
+  expiresAt?: string | null;
+  rejectionReason?: string | null;
 };
 
 export function DriverAssets() {
-  const vehicles = useResource<Vehicle[]>("/drivers/me/vehicles");
-  const documents = useResource<Document[]>("/drivers/me/documents");
-  const types = useResource<VehicleType[]>("/vehicle-types");
+  const documents = useResource<DocumentItem[]>("/drivers/me/documents");
   const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-
-  async function addVehicle(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setBusy(true);
-    const form = event.currentTarget;
-    try {
-      const values = Object.fromEntries(new FormData(form));
-      await mutate("/drivers/me/vehicles", { ...values, isActive: false });
-      form.reset();
-      setMessage("Đã gửi phương tiện để duyệt.");
-      await vehicles.reload();
-    } catch (error) {
-      setMessage((error as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function upload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -54,94 +28,88 @@ export function DriverAssets() {
     const file = data.get("file") as File;
     if (!file?.size) return;
     setBusy(true);
+    setError("");
+    setMessage("");
     try {
-      const result = await mutate<{ uploadUrl: string }>("/drivers/me/documents/upload-url", {
+      const result = await mutate<{ uploadUrl: string | null }>("/drivers/me/documents/upload-url", {
         type: data.get("type"),
         fileName: file.name,
         mimeType: file.type,
         fileSize: file.size,
         ...(data.get("expiresAt") ? { expiresAt: new Date(String(data.get("expiresAt"))).toISOString() } : {})
       });
-      const response = await fetch(result.uploadUrl, {
-        method: "PUT",
-        headers: { "Content-Type": file.type },
-        body: file
-      });
-      if (!response.ok) throw new Error("Upload object storage thất bại");
+      if (result.uploadUrl) {
+        const response = await fetch(result.uploadUrl, {
+          method: "PUT",
+          headers: { "Content-Type": file.type },
+          body: file
+        });
+        if (!response.ok) throw new Error("Upload object storage thất bại");
+      }
       form.reset();
-      setMessage("Upload thành công, tài liệu đang chờ duyệt.");
+      setMessage("Đã tải lên hồ sơ tài xế, đang chờ quản trị viên duyệt.");
       await documents.reload();
-    } catch (error) {
-      setMessage((error as Error).message);
+    } catch (err) {
+      setError((err as Error).message);
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <section className="driver-assets">
-      <h2>Phương tiện & giấy tờ</h2>
-      {message && <p className="safety-feedback">{message}</p>}
-      <div className="asset-grid">
-        <div>
-          <h3>Phương tiện</h3>
-          {vehicles.data?.map((item) => (
-            <div className="history-row" key={item.id}>
-              <strong>
-                {item.plateNumber} · {item.vehicleType.name}
-              </strong>
-              <span>
-                {item.registrationStatus}
-                {item.isActive ? " · đang dùng" : ""}
-              </span>
-            </div>
-          ))}
-          <form className="compact-form" onSubmit={addVehicle}>
-            <select name="vehicleTypeId" required>
-              {types.data?.map((type) => (
-                <option key={type.id} value={type.id}>
-                  {type.name}
-                </option>
-              ))}
-            </select>
-            <input name="plateNumber" placeholder="Biển số" required minLength={5} />
-            <input name="brand" placeholder="Hãng xe" />
-            <input name="model" placeholder="Dòng xe" />
-            <input name="color" placeholder="Màu" />
-            <button disabled={busy}>
-              <Plus size={16} /> Thêm xe
-            </button>
-          </form>
-        </div>
-        <div>
-          <h3>Giấy tờ</h3>
-          {documents.data?.map((item) => (
-            <div className="history-row" key={item.id}>
-              <strong>
-                {item.type} · {item.originalName}
-              </strong>
-              <span>
-                {item.status}
-                {item.expiresAt ? ` · hết hạn ${new Date(item.expiresAt).toLocaleDateString("vi-VN")}` : ""}
-              </span>
-              {item.rejectionReason && <small>{item.rejectionReason}</small>}
-            </div>
-          ))}
-          <form className="compact-form" onSubmit={upload}>
-            <select name="type">
-              <option value="DRIVER_LICENSE">Giấy phép lái xe</option>
-              <option value="IDENTITY">CCCD</option>
-              <option value="VEHICLE_REGISTRATION">Đăng ký xe</option>
-              <option value="INSURANCE">Bảo hiểm</option>
-            </select>
-            <input name="file" type="file" accept="image/jpeg,image/png,application/pdf" required />
-            <input name="expiresAt" type="date" />
-            <button disabled={busy}>
-              <FileUp size={16} /> Upload
-            </button>
-          </form>
-        </div>
+    <section className="surface-card" style={{ display: "grid", gap: 14 }}>
+      <div>
+        <span className="eyebrow">Pháp lý & Giấy phép</span>
+        <h2 style={{ fontSize: 18, fontWeight: 750, marginTop: 2 }}>Hồ sơ & Bằng lái tài xế</h2>
       </div>
+      {message && (
+        <p className="inline-success" style={{ margin: 0 }}>
+          <CheckCircle2 size={16} /> {message}
+        </p>
+      )}
+      <Feedback error={error || documents.error} loading={documents.loading && !documents.data} />
+      <div className="history-list">
+        {documents.data?.map((item) => (
+          <div className="history-row" key={item.id}>
+            <div className="history-row-top">
+              <strong>{labels[item.type] ?? item.type}</strong>
+              <StatusBadge tone={statusTone(item.status)}>{labels[item.status] ?? item.status}</StatusBadge>
+            </div>
+            <span>
+              {item.originalName || "Tệp đính kèm"}
+              {item.expiresAt ? ` · Hết hạn ${new Date(item.expiresAt).toLocaleDateString("vi-VN")}` : ""}
+            </span>
+            {item.rejectionReason && <small className="danger-text">{item.rejectionReason}</small>}
+          </div>
+        ))}
+        {!documents.loading && !documents.data?.length && (
+          <p className="empty-copy">Chưa có giấy tờ nào được tải lên.</p>
+        )}
+      </div>
+      <form className="live-form" onSubmit={upload} style={{ margin: 0 }}>
+        <label>
+          Loại hồ sơ
+          <select name="type">
+            <option value="DRIVER_LICENSE">Giấy phép lái xe (B2/C/D)</option>
+            <option value="IDENTITY">CCCD / CMND</option>
+            <option value="HEALTH_CHECK">Giấy khám sức khỏe</option>
+            <option value="CRIMINAL_RECORD">Lý lịch tư pháp</option>
+          </select>
+        </label>
+        <div className="coordinate-fields">
+          <label>
+            Tệp đính kèm (JPG/PNG/PDF)
+            <input name="file" type="file" accept="image/jpeg,image/png,application/pdf" required />
+          </label>
+          <label>
+            Ngày hết hạn (nếu có)
+            <input name="expiresAt" type="date" />
+          </label>
+        </div>
+        <button className="primary-button" disabled={busy}>
+          <FileUp size={16} /> Tải giấy tờ lên
+        </button>
+      </form>
     </section>
   );
 }

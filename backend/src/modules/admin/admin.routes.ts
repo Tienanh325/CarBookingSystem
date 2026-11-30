@@ -1,24 +1,39 @@
 import { Router } from "express";
 import { authorizePermission, requireAuth } from "../../middlewares/auth.middleware";
 import { validate } from "../../middlewares/validate.middleware";
-import { ROLES } from "../../utils/roles";
 import { asyncHandler } from "../../utils/async-handler";
 import { ok } from "../../utils/response";
-import * as controller from "./admin.controller";
+import { ROLES } from "../../utils/roles";
 import {
-  adminCancelRideSchema,
-  financeReportSchema,
-  idParamSchema,
-  listQuerySchema,
-  rejectDriverSchema,
-  updateUserStatusSchema
-} from "./admin.schemas";
+  assetIdSchema,
+  assetListSchema,
+  reviewDocumentSchema,
+  reviewVehicleSchema
+} from "../drivers/driver-assets.schemas";
+import * as driverAssets from "../drivers/driver-assets.service";
+import { reviewCustomerDocumentSchema } from "../kyc/kyc.schemas";
+import * as kycService from "../kyc/kyc.service";
+import { createVehicleSchema, updateVehicleSchema } from "../owners/owner.schemas";
+import * as paymentController from "../payments/payment.controller";
+import {
+  reconciliationListSchema,
+  reconciliationRunListSchema,
+  resolveReconciliationSchema
+} from "../payments/payment.schemas";
 import * as promotionController from "../promotions/promotion.controller";
 import {
   createPromotionSchema,
   promotionParamSchema,
   updatePromotionSchema
 } from "../promotions/promotion.schemas";
+import { checkInPayloadSchema, checkOutPayloadSchema } from "../rentals/rental.schemas";
+import * as supportController from "../support/support.controller";
+import {
+  ticketListSchema,
+  ticketMessageSchema,
+  ticketParamSchema,
+  updateTicketSchema
+} from "../support/support.schemas";
 import * as walletController from "../wallets/wallet.controller";
 import {
   refundListSchema,
@@ -28,28 +43,22 @@ import {
   withdrawalListSchema,
   withdrawalParamSchema
 } from "../wallets/wallet.schemas";
-import * as paymentController from "../payments/payment.controller";
-import {
-  reconciliationListSchema,
-  reconciliationRunListSchema,
-  resolveReconciliationSchema
-} from "../payments/payment.schemas";
-import * as supportController from "../support/support.controller";
-import {
-  ticketListSchema,
-  ticketMessageSchema,
-  ticketParamSchema,
-  updateTicketSchema
-} from "../support/support.schemas";
-import * as driverAssets from "../drivers/driver-assets.service";
-import {
-  assetIdSchema,
-  assetListSchema,
-  reviewDocumentSchema,
-  reviewVehicleSchema
-} from "../drivers/driver-assets.schemas";
-import * as accessService from "./access.service";
 import { auditListSchema, roleParamSchema, rolePermissionsSchema, userRolesSchema } from "./access.schemas";
+import * as accessService from "./access.service";
+import * as controller from "./admin.controller";
+import {
+  assignDriverSchema,
+  createOperatingExpenseSchema,
+  createVehicleTypeSchema,
+  expenseListQuerySchema,
+  financeReportSchema,
+  idParamSchema,
+  listQuerySchema,
+  rejectReasonSchema,
+  resolveDisputeSchema,
+  updateUserStatusSchema,
+  updateVehicleTypeSchema
+} from "./admin.schemas";
 
 export const adminRouter = Router();
 
@@ -57,7 +66,7 @@ adminRouter.use(requireAuth);
 
 adminRouter.get(
   "/dashboard",
-  authorizePermission("dashboard.view", ROLES.ADMIN, ROLES.OPERATOR, ROLES.ACCOUNTANT),
+  authorizePermission("dashboard.view", ROLES.ADMIN, ROLES.OPERATOR),
   controller.dashboard
 );
 
@@ -107,9 +116,28 @@ adminRouter.put(
 );
 adminRouter.get(
   "/audit-logs",
-  authorizePermission("audit.view", ROLES.ADMIN, ROLES.SUPPORT, ROLES.ACCOUNTANT),
+  authorizePermission("audit.view", ROLES.ADMIN, ROLES.SUPPORT),
   validate({ query: auditListSchema }),
   asyncHandler(async (req, res) => res.json(ok(await accessService.listAuditLogs(req.query as never))))
+);
+
+adminRouter.get(
+  "/owners",
+  authorizePermission("owners.view", ROLES.ADMIN, ROLES.OPERATOR),
+  validate({ query: listQuerySchema }),
+  controller.listOwners
+);
+adminRouter.post(
+  "/owners/:id/approve",
+  authorizePermission("owners.review", ROLES.ADMIN),
+  validate({ params: idParamSchema }),
+  controller.approveOwner
+);
+adminRouter.post(
+  "/owners/:id/reject",
+  authorizePermission("owners.review", ROLES.ADMIN),
+  validate({ params: idParamSchema, body: rejectReasonSchema }),
+  controller.rejectOwner
 );
 
 adminRouter.get(
@@ -129,6 +157,37 @@ adminRouter.post(
   authorizePermission("drivers.review", ROLES.ADMIN),
   validate({ params: idParamSchema }),
   controller.approveDriver
+);
+adminRouter.post(
+  "/drivers/:id/reject",
+  authorizePermission("drivers.review", ROLES.ADMIN),
+  validate({ params: idParamSchema, body: rejectReasonSchema }),
+  controller.rejectDriver
+);
+
+adminRouter.get(
+  "/kyc",
+  authorizePermission("kyc.view", ROLES.ADMIN, ROLES.OPERATOR, ROLES.SUPPORT),
+  validate({ query: assetListSchema }),
+  asyncHandler(async (req, res) => res.json(ok(await kycService.listAllCustomerKyc(req.query as never))))
+);
+adminRouter.get(
+  "/kyc/:id/download-url",
+  authorizePermission("kyc.view", ROLES.ADMIN, ROLES.OPERATOR, ROLES.SUPPORT),
+  validate({ params: assetIdSchema }),
+  asyncHandler(async (req, res) =>
+    res.json(
+      ok(await kycService.getCustomerDocumentDownloadUrl(req.params.id as string, req.auth!.userId, true))
+    )
+  )
+);
+adminRouter.patch(
+  "/kyc/:id/review",
+  authorizePermission("kyc.review", ROLES.ADMIN, ROLES.OPERATOR, ROLES.SUPPORT),
+  validate({ params: assetIdSchema, body: reviewCustomerDocumentSchema }),
+  asyncHandler(async (req, res) =>
+    res.json(ok(await kycService.reviewCustomerKyc(req.params.id as string, req.auth!.userId, req.body)))
+  )
 );
 
 adminRouter.get(
@@ -155,6 +214,25 @@ adminRouter.patch(
     res.json(ok(await driverAssets.reviewDocument(req.params.id as string, req.auth!.userId, req.body)))
   )
 );
+
+adminRouter.get(
+  "/vehicle-types",
+  authorizePermission("vehicles.view", ROLES.ADMIN, ROLES.OPERATOR),
+  controller.listVehicleTypes
+);
+adminRouter.post(
+  "/vehicle-types",
+  authorizePermission("pricing.manage", ROLES.ADMIN),
+  validate({ body: createVehicleTypeSchema }),
+  controller.createVehicleType
+);
+adminRouter.patch(
+  "/vehicle-types/:id",
+  authorizePermission("pricing.manage", ROLES.ADMIN),
+  validate({ params: idParamSchema, body: updateVehicleTypeSchema }),
+  controller.updateVehicleType
+);
+
 adminRouter.get(
   "/vehicles",
   authorizePermission("vehicles.view", ROLES.ADMIN, ROLES.OPERATOR),
@@ -163,13 +241,105 @@ adminRouter.get(
     res.json(ok(await driverAssets.listAllAssets("vehicles", req.query as never)))
   )
 );
+adminRouter.post(
+  "/vehicles",
+  authorizePermission("vehicles.review", ROLES.ADMIN),
+  validate({ body: createVehicleSchema }),
+  controller.createPlatformVehicle
+);
+adminRouter.patch(
+  "/vehicles/:id",
+  authorizePermission("vehicles.review", ROLES.ADMIN),
+  validate({ params: idParamSchema, body: updateVehicleSchema }),
+  controller.updatePlatformVehicle
+);
 adminRouter.patch(
   "/vehicles/:id/review",
-  authorizePermission("vehicles.review", ROLES.ADMIN),
+  authorizePermission("vehicles.review", ROLES.ADMIN, ROLES.OPERATOR),
   validate({ params: assetIdSchema, body: reviewVehicleSchema }),
   asyncHandler(async (req, res) =>
     res.json(ok(await driverAssets.reviewVehicle(req.params.id as string, req.body.status)))
   )
+);
+adminRouter.get(
+  "/vehicle-documents",
+  authorizePermission("documents.view", ROLES.ADMIN, ROLES.OPERATOR),
+  validate({ query: assetListSchema }),
+  asyncHandler(async (req, res) =>
+    res.json(ok(await driverAssets.listAllAssets("vehicle-documents", req.query as never)))
+  )
+);
+adminRouter.patch(
+  "/vehicle-documents/:id/review",
+  authorizePermission("documents.review", ROLES.ADMIN, ROLES.OPERATOR),
+  validate({ params: assetIdSchema, body: reviewDocumentSchema }),
+  asyncHandler(async (req, res) =>
+    res.json(
+      ok(await driverAssets.reviewVehicleDocument(req.params.id as string, req.auth!.userId, req.body))
+    )
+  )
+);
+
+adminRouter.get(
+  "/rentals",
+  authorizePermission("rentals.view", ROLES.ADMIN, ROLES.OPERATOR, ROLES.SUPPORT),
+  validate({ query: listQuerySchema }),
+  controller.listRentals
+);
+adminRouter.get(
+  "/rentals/:id",
+  authorizePermission("rentals.view", ROLES.ADMIN, ROLES.OPERATOR, ROLES.SUPPORT),
+  validate({ params: idParamSchema }),
+  controller.getRental
+);
+adminRouter.post(
+  "/rentals/:id/assign-driver",
+  authorizePermission("rentals.manage", ROLES.ADMIN, ROLES.OPERATOR),
+  validate({ params: idParamSchema, body: assignDriverSchema }),
+  controller.assignDriver
+);
+adminRouter.post(
+  "/rentals/:id/check-in",
+  authorizePermission("rentals.manage", ROLES.ADMIN, ROLES.OPERATOR),
+  validate({ params: idParamSchema, body: checkInPayloadSchema }),
+  controller.checkInRental
+);
+adminRouter.post(
+  "/rentals/:id/check-out",
+  authorizePermission("rentals.manage", ROLES.ADMIN, ROLES.OPERATOR),
+  validate({ params: idParamSchema, body: checkOutPayloadSchema }),
+  controller.checkOutRental
+);
+adminRouter.post(
+  "/rentals/:id/resolve-dispute",
+  authorizePermission("rentals.manage", ROLES.ADMIN, ROLES.OPERATOR),
+  validate({ params: idParamSchema, body: resolveDisputeSchema }),
+  controller.resolveDispute
+);
+adminRouter.post(
+  "/rentals/:id/cancel",
+  authorizePermission("rentals.manage", ROLES.ADMIN, ROLES.OPERATOR),
+  validate({ params: idParamSchema, body: rejectReasonSchema }),
+  controller.cancelRental
+);
+
+adminRouter.get(
+  "/expenses",
+  authorizePermission("expenses.manage", ROLES.ADMIN),
+  validate({ query: expenseListQuerySchema }),
+  controller.listExpenses
+);
+adminRouter.post(
+  "/expenses",
+  authorizePermission("expenses.manage", ROLES.ADMIN),
+  validate({ body: createOperatingExpenseSchema }),
+  controller.createExpense
+);
+adminRouter.delete(
+  "/expenses/:id",
+  authorizePermission("expenses.manage", ROLES.ADMIN),
+  validate({ params: idParamSchema }),
+  controller.deleteExpense
 );
 
 adminRouter.get(
@@ -196,108 +366,83 @@ adminRouter.post(
   validate({ params: ticketParamSchema, body: ticketMessageSchema }),
   supportController.message
 );
-adminRouter.post(
-  "/drivers/:id/reject",
-  authorizePermission("drivers.review", ROLES.ADMIN),
-  validate({ params: idParamSchema, body: rejectDriverSchema }),
-  controller.rejectDriver
-);
-
-adminRouter.get(
-  "/rides",
-  authorizePermission("rides.view", ROLES.ADMIN, ROLES.OPERATOR, ROLES.SUPPORT, ROLES.ACCOUNTANT),
-  validate({ query: listQuerySchema }),
-  controller.listRides
-);
-adminRouter.get(
-  "/rides/:id",
-  authorizePermission("rides.view", ROLES.ADMIN, ROLES.OPERATOR, ROLES.SUPPORT, ROLES.ACCOUNTANT),
-  validate({ params: idParamSchema }),
-  controller.getRide
-);
-adminRouter.post(
-  "/rides/:id/cancel",
-  authorizePermission("rides.manage", ROLES.ADMIN, ROLES.OPERATOR),
-  validate({ params: idParamSchema, body: adminCancelRideSchema }),
-  controller.cancelRide
-);
 
 adminRouter.get(
   "/payments",
-  authorizePermission("finance.view", ROLES.ADMIN, ROLES.ACCOUNTANT),
+  authorizePermission("finance.view", ROLES.ADMIN),
   validate({ query: listQuerySchema }),
   controller.listPayments
 );
 adminRouter.get(
   "/reports/revenue",
-  authorizePermission("finance.view", ROLES.ADMIN, ROLES.ACCOUNTANT),
+  authorizePermission("finance.view", ROLES.ADMIN),
   controller.revenueReport
 );
 adminRouter.get(
   "/reports/finance.csv",
-  authorizePermission("finance.view", ROLES.ADMIN, ROLES.ACCOUNTANT),
+  authorizePermission("finance.view", ROLES.ADMIN),
   validate({ query: financeReportSchema }),
   controller.financeCsvReportDownload
 );
 
 adminRouter.post(
   "/reconciliation/run",
-  authorizePermission("finance.manage", ROLES.ADMIN, ROLES.ACCOUNTANT),
+  authorizePermission("finance.manage", ROLES.ADMIN),
   paymentController.runReconciliation
 );
 adminRouter.get(
   "/reconciliation/runs",
-  authorizePermission("finance.view", ROLES.ADMIN, ROLES.ACCOUNTANT),
+  authorizePermission("finance.view", ROLES.ADMIN),
   validate({ query: reconciliationRunListSchema }),
   paymentController.listReconciliationRuns
 );
 adminRouter.get(
   "/reconciliation/items",
-  authorizePermission("finance.view", ROLES.ADMIN, ROLES.ACCOUNTANT),
+  authorizePermission("finance.view", ROLES.ADMIN),
   validate({ query: reconciliationListSchema }),
   paymentController.listReconciliationItems
 );
 adminRouter.post(
   "/reconciliation/items/:id/resolve",
-  authorizePermission("finance.manage", ROLES.ADMIN, ROLES.ACCOUNTANT),
+  authorizePermission("finance.manage", ROLES.ADMIN),
   validate({ params: idParamSchema, body: resolveReconciliationSchema }),
   paymentController.resolveReconciliationItem
 );
 
 adminRouter.get(
   "/withdrawals",
-  authorizePermission("finance.view", ROLES.ADMIN, ROLES.ACCOUNTANT),
+  authorizePermission("finance.view", ROLES.ADMIN),
   validate({ query: withdrawalListSchema }),
   walletController.listWithdrawals
 );
 adminRouter.post(
   "/withdrawals/:id/approve",
-  authorizePermission("finance.manage", ROLES.ADMIN, ROLES.ACCOUNTANT),
+  authorizePermission("finance.manage", ROLES.ADMIN),
   validate({ params: withdrawalParamSchema }),
   walletController.approveWithdrawal
 );
 adminRouter.post(
   "/withdrawals/:id/reject",
-  authorizePermission("finance.manage", ROLES.ADMIN, ROLES.ACCOUNTANT),
+  authorizePermission("finance.manage", ROLES.ADMIN),
   validate({ params: withdrawalParamSchema, body: rejectWithdrawalSchema }),
   walletController.rejectWithdrawal
 );
 
 adminRouter.get(
   "/refunds",
-  authorizePermission("finance.view", ROLES.ADMIN, ROLES.ACCOUNTANT),
+  authorizePermission("finance.view", ROLES.ADMIN),
   validate({ query: refundListSchema }),
   walletController.listRefunds
 );
 adminRouter.post(
   "/refunds/:id/approve",
-  authorizePermission("finance.manage", ROLES.ADMIN, ROLES.ACCOUNTANT),
+  authorizePermission("finance.manage", ROLES.ADMIN),
   validate({ params: refundParamSchema }),
   walletController.approveRefund
 );
 adminRouter.post(
   "/refunds/:id/reject",
-  authorizePermission("finance.manage", ROLES.ADMIN, ROLES.ACCOUNTANT),
+  authorizePermission("finance.manage", ROLES.ADMIN),
   validate({ params: refundParamSchema, body: rejectRefundSchema }),
   walletController.rejectRefund
 );

@@ -3,21 +3,27 @@ import { ApiError } from "../../utils/api-error";
 
 export const permissionCatalog = [
   ["dashboard.view", "Xem dashboard"],
-  ["rides.view", "Xem chuyến"],
-  ["rides.manage", "Quản lý chuyến"],
+  ["rentals.view", "Xem đơn thuê xe"],
+  ["rentals.manage", "Điều phối & xử lý đơn thuê"],
+  ["owners.view", "Xem chủ xe đối tác"],
+  ["owners.review", "Duyệt chủ xe đối tác"],
   ["drivers.view", "Xem tài xế"],
   ["drivers.review", "Duyệt tài xế"],
+  ["kyc.view", "Xem hồ sơ KYC khách thuê"],
+  ["kyc.review", "Duyệt hồ sơ KYC khách thuê"],
   ["documents.view", "Xem tài liệu"],
   ["documents.review", "Duyệt tài liệu"],
   ["vehicles.view", "Xem phương tiện"],
   ["vehicles.review", "Duyệt phương tiện"],
   ["finance.view", "Xem tài chính"],
   ["finance.manage", "Quản lý tài chính"],
+  ["taxes.manage", "Quản lý cấu hình thuế"],
+  ["expenses.manage", "Quản lý chi phí vận hành"],
   ["support.manage", "Xử lý hỗ trợ"],
   ["safety.manage", "Xử lý SOS"],
   ["users.view", "Xem người dùng"],
   ["users.manage", "Quản lý người dùng"],
-  ["pricing.manage", "Quản lý giá và khuyến mãi"],
+  ["pricing.manage", "Quản lý giá, phụ phí và khuyến mãi"],
   ["access.manage", "Quản lý phân quyền"],
   ["audit.view", "Xem audit log"]
 ] as const;
@@ -30,6 +36,7 @@ export async function listAccessMatrix() {
   );
   return {
     roles: await prisma.role.findMany({
+      where: { name: { not: "ACCOUNTANT" } },
       include: { permissions: { include: { permission: true } } },
       orderBy: { name: "asc" }
     }),

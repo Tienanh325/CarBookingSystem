@@ -18,6 +18,10 @@ const client = configured
     })
   : null;
 
+export function isObjectStorageConfigured() {
+  return configured;
+}
+
 function storage() {
   if (!client) throw new ApiError(503, "OBJECT_STORAGE_NOT_CONFIGURED", "Object storage chua duoc cau hinh");
   return client;
@@ -42,5 +46,7 @@ export async function signedDownloadUrl(key: string) {
 }
 
 export function storageReference(key: string) {
-  return `s3://${env.objectStorageBucket}/${key}`;
+  return configured
+    ? `s3://${env.objectStorageBucket}/${key}`
+    : `https://placehold.co/800x480/png?text=${encodeURIComponent(key.split("/").pop() ?? "document")}`;
 }

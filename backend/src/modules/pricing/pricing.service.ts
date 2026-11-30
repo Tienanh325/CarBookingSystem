@@ -1,134 +1,210 @@
 import { Prisma } from "@prisma/client";
+import { env } from "../../config/env";
+import { getRoadRoute } from "../../integrations/routing.service";
 import { prisma } from "../../config/prisma";
 import { ApiError } from "../../utils/api-error";
-import { calculateFare, calculateSurcharges } from "./pricing.utils";
 import { validatePromotionForFare } from "../promotions/promotion.service";
-import { getRoadRoute } from "../../integrations/routing.service";
-import { env } from "../../config/env";
+import { calculateDurationCharge, calculateRentalQuoteTotals, calculateSurcharges } from "./pricing.utils";
 
-function asNumber(value: unknown) {
-  return Number(value);
+export async function loadActiveTaxConfig(
+  at = new Date(),
+  db: Prisma.TransactionClient = prisma as unknown as Prisma.TransactionClient
+) {
+  const rules = await db.taxRule.findMany({
+    where: {
+      isActive: true,
+      effectiveFrom: { lte: at },
+      OR: [{ effectiveTo: null }, { effectiveTo: { gte: at } }]
+    },
+    orderBy: { effectiveFrom: "desc" }
+  });
+
+  const outputVatRule = rules.find((r) => r.taxType === "OUTPUT_VAT");
+  const partnerVatRule = rules.find((r) => r.taxType === "PARTNER_VAT_WITHHOLD");
+  const partnerPitRule = rules.find((r) => r.taxType === "PARTNER_PIT_WITHHOLD");
+  const driverWithholdRule = rules.find((r) => r.taxType === "DRIVER_WITHHOLDING");
+
+  return {
+    vatRate: outputVatRule ? Number(outputVatRule.rate) : 0.1,
+    taxInclusive: outputVatRule ? outputVatRule.taxInclusive : true,
+    outputVatCode: outputVatRule?.code ?? "VAT_OUTPUT_STD",
+    partnerVatWithholdRate: partnerVatRule ? Number(partnerVatRule.rate) : 0.05,
+    partnerVatRuleCode: partnerVatRule?.code ?? "PARTNER_VAT_INDIVIDUAL",
+    partnerPitWithholdRate: partnerPitRule ? Number(partnerPitRule.rate) : 0.05,
+    partnerPitRuleCode: partnerPitRule?.code ?? "PARTNER_PIT_INDIVIDUAL",
+    driverWithholdingRate: driverWithholdRule ? Number(driverWithholdRule.rate) : 0.045,
+    driverWithholdRuleCode: driverWithholdRule?.code ?? "DRIVER_WITHHOLD_FREELANCE"
+  };
 }
 
-export async function estimateRide(
+export async function estimateRentalQuote(
   input: {
-    pickup: { address: string; lat: number; lng: number };
-    dropoff: { address: string; lat: number; lng: number };
-    stops?: { address: string; lat: number; lng: number; dwellMinutes?: number }[];
-    vehicleTypeId: string;
+    vehicleId: string;
+    pickupAt: Date;
+    returnAt: Date;
+    rentalMode: "SELF_DRIVE" | "WITH_DRIVER";
+    pickupMethod: "SELF_PICKUP" | "DELIVERY";
+    deliveryPoint?: { address: string; lat: number; lng: number };
     promotionCode?: string;
-    scheduledAt?: Date;
+    includeTripInsurance?: boolean;
   },
   userId?: string,
   db: Prisma.TransactionClient = prisma as unknown as Prisma.TransactionClient
 ) {
-  const vehicleType = await db.vehicleType.findUnique({
-    where: { id: input.vehicleTypeId }
-  });
-
-  if (!vehicleType || !vehicleType.isActive) {
-    throw new ApiError(404, "VEHICLE_TYPE_NOT_FOUND", "Khong tim thay loai xe");
+  if (input.returnAt <= input.pickupAt) {
+    throw new ApiError(422, "RENTAL_TIME_INVALID", "Thoi gian tra xe phai sau thoi gian nhan xe");
+  }
+  const durationMin = (input.returnAt.getTime() - input.pickupAt.getTime()) / 60_000;
+  if (durationMin < 60) {
+    throw new ApiError(422, "RENTAL_MIN_DURATION", "Thoi gian thue toi thieu la 1 gio");
   }
 
-  const now = new Date();
-  const pricingRule = await db.pricingRule.findFirst({
-    where: {
-      vehicleTypeId: input.vehicleTypeId,
-      isActive: true,
-      activeFrom: { lte: now },
-      OR: [{ activeTo: null }, { activeTo: { gte: now } }]
-    },
-    orderBy: { activeFrom: "desc" }
+  const vehicle = await db.vehicle.findUnique({
+    where: { id: input.vehicleId },
+    include: { vehicleType: true, owner: true }
   });
+  if (!vehicle || !vehicle.isActive || vehicle.registrationStatus !== "APPROVED") {
+    throw new ApiError(404, "VEHICLE_NOT_FOUND", "Xe khong ton tai hoac chua san sang cho thue");
+  }
+  if (vehicle.supportedModes !== "BOTH" && vehicle.supportedModes !== input.rentalMode) {
+    throw new ApiError(422, "RENTAL_MODE_UNSUPPORTED", "Xe khong ho tro hinh thuc thue da chon");
+  }
+  if (input.pickupMethod === "DELIVERY" && !vehicle.supportsDelivery) {
+    throw new ApiError(422, "DELIVERY_UNSUPPORTED", "Xe nay chi ho tro nhan tai diem co dinh");
+  }
 
-  const stops = input.stops ?? [];
-  const route = await getRoadRoute([input.pickup, ...stops, input.dropoff], input.scheduledAt);
-  const distanceKm = Math.max(1, route.distanceKm);
-  const dwellMinutes = stops.reduce((sum, stop) => sum + (stop.dwellMinutes ?? 5), 0);
-  const durationMin = route.durationMin + dwellMinutes;
-
-  const rule = pricingRule
-    ? {
-        baseFare: asNumber(pricingRule.baseFare),
-        perKmFare: asNumber(pricingRule.perKmFare),
-        perMinuteFare: asNumber(pricingRule.perMinuteFare),
-        minimumFare: asNumber(pricingRule.minimumFare),
-        peakMultiplier: asNumber(pricingRule.peakMultiplier)
-      }
-    : {
-        baseFare: asNumber(vehicleType.baseFare),
-        perKmFare: asNumber(vehicleType.perKmFare),
-        perMinuteFare: asNumber(vehicleType.perMinuteFare),
-        minimumFare: asNumber(vehicleType.baseFare),
-        peakMultiplier: 1
-      };
-
-  const stopFee = Math.round(
-    stops.reduce(
-      (sum, stop) => sum + (stop.dwellMinutes ?? 5) * Number(pricingRule?.waitingFeePerMinute ?? 0),
-      0
-    )
+  const baseBreakdown = calculateDurationCharge(
+    Number(vehicle.hourlyRate),
+    Number(vehicle.dailyRate),
+    input.pickupAt,
+    input.returnAt
   );
-  const fareBeforeSurcharge = calculateFare(rule, distanceKm, route.durationMin) + stopFee;
-  const effectiveAt = input.scheduledAt ?? now;
-  const [surchargeRules, pricingContext] = await Promise.all([
+  const driverBreakdown =
+    input.rentalMode === "WITH_DRIVER"
+      ? calculateDurationCharge(
+          Number(vehicle.driverHourlyRate),
+          Number(vehicle.driverDailyRate),
+          input.pickupAt,
+          input.returnAt
+        )
+      : { ...baseBreakdown, amount: 0 };
+
+  let deliveryDistanceKm = 0;
+  let deliveryFee = 0;
+  if (input.pickupMethod === "DELIVERY" && input.deliveryPoint) {
+    const route = await getRoadRoute(
+      [
+        { lat: Number(vehicle.pickupLat), lng: Number(vehicle.pickupLng) },
+        { lat: input.deliveryPoint.lat, lng: input.deliveryPoint.lng }
+      ],
+      input.pickupAt
+    );
+    deliveryDistanceKm = Number(route.distanceKm.toFixed(2));
+    deliveryFee = Math.round(deliveryDistanceKm * Number(vehicle.deliveryFeePerKm));
+  }
+
+  const [surchargeRules, pricingContext, taxConfig] = await Promise.all([
     db.surchargeRule.findMany({
       where: {
         isActive: true,
-        OR: [{ vehicleTypeId: null }, { vehicleTypeId: input.vehicleTypeId }],
-        activeFrom: { lte: effectiveAt },
-        AND: [{ OR: [{ activeTo: null }, { activeTo: { gte: effectiveAt } }] }]
+        OR: [{ vehicleTypeId: null }, { vehicleTypeId: vehicle.vehicleTypeId }],
+        activeFrom: { lte: input.returnAt },
+        AND: [{ OR: [{ activeTo: null }, { activeTo: { gte: input.pickupAt } }] }]
       }
     }),
-    db.pricingContext.findUnique({ where: { id: "GLOBAL" } })
+    db.pricingContext.findUnique({ where: { id: "GLOBAL" } }),
+    loadActiveTaxConfig(input.pickupAt, db)
   ]);
+
   const surcharge = calculateSurcharges(
-    fareBeforeSurcharge,
+    baseBreakdown.amount,
     surchargeRules.map((item) => ({
       ...item,
       multiplier: Number(item.multiplier),
       fixedAmount: Number(item.fixedAmount)
     })),
-    { at: effectiveAt, weatherCondition: pricingContext?.weatherCondition ?? "NORMAL" }
+    {
+      at: input.pickupAt,
+      endAt: input.returnAt,
+      weatherCondition: pricingContext?.weatherCondition ?? "NORMAL"
+    }
   );
-  const estimatedFare = fareBeforeSurcharge + surcharge.amount;
-  let discount = 0;
-  let promotionId: string | undefined;
-  let finalFare = estimatedFare;
 
+  const platformServiceFee =
+    vehicle.ownershipType === "PARTNER" ? Math.round(baseBreakdown.amount * env.platformServiceFeeRate) : 0;
+  const tripInsuranceFee =
+    input.includeTripInsurance && input.rentalMode === "SELF_DRIVE" ? baseBreakdown.billableDays * 60_000 : 0;
+
+  const grossBeforeDiscount =
+    baseBreakdown.amount +
+    surcharge.amount +
+    driverBreakdown.amount +
+    deliveryFee +
+    platformServiceFee +
+    tripInsuranceFee;
+
+  let discountAmount = 0;
+  let promotionId: string | undefined;
+  let platformShareRate = 1;
   if (input.promotionCode) {
-    const promotion = await validatePromotionForFare(input.promotionCode, estimatedFare, userId, db);
-    discount = promotion.discount;
-    promotionId = promotion.promotion.id;
-    finalFare = promotion.finalFare;
+    const promo = await validatePromotionForFare(input.promotionCode, grossBeforeDiscount, userId, db);
+    discountAmount = promo.discount;
+    promotionId = promo.promotion.id;
+    platformShareRate = promo.platformShareRate;
   }
 
+  const totals = calculateRentalQuoteTotals({
+    baseRentalFee: baseBreakdown.amount,
+    surchargeAmount: surcharge.amount,
+    driverFee: driverBreakdown.amount,
+    deliveryFee,
+    platformServiceFee,
+    tripInsuranceFee,
+    discountAmount,
+    platformShareRate,
+    vatRate: taxConfig.vatRate,
+    taxInclusive: taxConfig.taxInclusive,
+    bookingDepositRate: Number(vehicle.bookingDepositRate),
+    securityDepositAmount: Number(vehicle.securityDepositAmount),
+    rentalMode: input.rentalMode
+  });
+
+  const allowedKm = vehicle.dailyKmLimit ? vehicle.dailyKmLimit * baseBreakdown.billableDays : null;
+
   return {
-    vehicleType,
-    distanceKm: Number(distanceKm.toFixed(2)),
-    durationMin,
-    estimatedFare,
-    discount,
-    finalFare,
-    promotionId,
-    stopFee,
-    pricingSnapshot: {
-      baseFare: rule.baseFare,
-      perKmFare: rule.perKmFare,
-      perMinuteFare: rule.perMinuteFare,
-      minimumFare: rule.minimumFare,
-      peakMultiplier: rule.peakMultiplier,
-      waitingFeePerMinute: Number(pricingRule?.waitingFeePerMinute ?? 0),
-      waitingGraceMinutes: env.waitingGraceMinutes
+    vehicle,
+    duration: {
+      totalHours: baseBreakdown.totalHours,
+      fullDays: baseBreakdown.fullDays,
+      remainingHours: baseBreakdown.remainingHours,
+      billableDays: baseBreakdown.billableDays
     },
-    fareBeforeSurcharge,
+    allowedKm,
+    deliveryDistanceKm,
+    baseRentalFee: baseBreakdown.amount,
     surchargeAmount: surcharge.amount,
     surchargeBreakdown: surcharge.applied,
+    driverFee: driverBreakdown.amount,
+    deliveryFee,
+    platformServiceFee,
+    tripInsuranceFee,
+    promotionId,
+    ...totals,
     weatherCondition: pricingContext?.weatherCondition ?? "NORMAL",
-    routeGeometry: route.geometry,
-    routeProvider: route.provider,
-    trafficAware: route.trafficAware,
-    legs: route.legs
+    pricingSnapshot: {
+      hourlyRate: Number(vehicle.hourlyRate),
+      dailyRate: Number(vehicle.dailyRate),
+      driverHourlyRate: Number(vehicle.driverHourlyRate),
+      driverDailyRate: Number(vehicle.driverDailyRate),
+      dailyKmLimit: vehicle.dailyKmLimit,
+      overageFeePerKm: Number(vehicle.overageFeePerKm),
+      lateFeePerHour: Number(vehicle.lateFeePerHour),
+      deliveryFeePerKm: Number(vehicle.deliveryFeePerKm),
+      bookingDepositRate: Number(vehicle.bookingDepositRate),
+      securityDepositAmount: Number(vehicle.securityDepositAmount),
+      lateGraceMinutes: env.lateReturnGraceMinutes
+    },
+    taxSnapshot: taxConfig
   };
 }
 
@@ -156,39 +232,14 @@ export async function updateWeatherCondition(weatherCondition: "NORMAL" | "RAIN"
   });
 }
 
-export async function listPricingRules() {
-  return prisma.pricingRule.findMany({
-    include: { vehicleType: true },
-    orderBy: { createdAt: "desc" }
-  });
+export async function listTaxRules() {
+  return prisma.taxRule.findMany({ orderBy: { createdAt: "desc" } });
 }
 
-export async function createPricingRule(input: {
-  vehicleTypeId: string;
-  baseFare: number;
-  perKmFare: number;
-  perMinuteFare: number;
-  minimumFare: number;
-  waitingFeePerMinute?: number;
-  peakMultiplier?: number;
-  activeFrom?: Date;
-  activeTo?: Date | null;
-  isActive?: boolean;
-}) {
-  return prisma.pricingRule.create({
-    data: {
-      ...input,
-      waitingFeePerMinute: input.waitingFeePerMinute ?? 0,
-      peakMultiplier: input.peakMultiplier ?? 1,
-      activeFrom: input.activeFrom ?? new Date(),
-      isActive: input.isActive ?? true
-    }
-  });
+export async function createTaxRule(input: Prisma.TaxRuleUncheckedCreateInput) {
+  return prisma.taxRule.create({ data: input });
 }
 
-export async function updatePricingRule(id: string, input: Parameters<typeof createPricingRule>[0]) {
-  return prisma.pricingRule.update({
-    where: { id },
-    data: input
-  });
+export async function updateTaxRule(id: string, input: Prisma.TaxRuleUncheckedUpdateInput) {
+  return prisma.taxRule.update({ where: { id }, data: input });
 }

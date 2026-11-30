@@ -1,37 +1,23 @@
 import { z } from "zod";
 
-export const pointSchema = z.object({
-  address: z.string().min(5),
-  lat: z.number().min(-90).max(90),
-  lng: z.number().min(-180).max(180)
-});
-
-export const estimateSchema = z.object({
-  pickup: pointSchema,
-  dropoff: pointSchema,
-  stops: z
-    .array(pointSchema.extend({ dwellMinutes: z.number().int().min(1).max(30).default(5) }))
-    .max(2)
-    .default([]),
-  vehicleTypeId: z.string().uuid(),
-  promotionCode: z.string().trim().min(1).optional(),
-  scheduledAt: z.coerce.date().optional()
-});
-
-export const createPricingRuleSchema = z.object({
-  vehicleTypeId: z.string().uuid(),
-  baseFare: z.number().min(0),
-  perKmFare: z.number().min(0),
-  perMinuteFare: z.number().min(0),
-  minimumFare: z.number().min(0),
-  waitingFeePerMinute: z.number().min(0).optional(),
-  peakMultiplier: z.number().min(1).optional(),
-  activeFrom: z.coerce.date().optional(),
-  activeTo: z.coerce.date().nullable().optional(),
+export const createTaxRuleSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .min(2)
+    .max(60)
+    .transform((v) => v.toUpperCase()),
+  name: z.string().trim().min(2).max(150),
+  taxType: z.enum(["OUTPUT_VAT", "PARTNER_VAT_WITHHOLD", "PARTNER_PIT_WITHHOLD", "DRIVER_WITHHOLDING"]),
+  rate: z.number().min(0).max(0.5),
+  appliesTo: z.string().trim().min(2).max(80),
+  taxInclusive: z.boolean().default(true),
+  effectiveFrom: z.coerce.date().optional(),
+  effectiveTo: z.coerce.date().nullable().optional(),
   isActive: z.boolean().optional()
 });
 
-export const updatePricingRuleSchema = createPricingRuleSchema.partial();
+export const updateTaxRuleSchema = createTaxRuleSchema.partial();
 
 export const pricingRuleParamSchema = z.object({
   id: z.string().uuid()
@@ -42,7 +28,7 @@ const minuteOfDaySchema = z.number().int().min(0).max(1439);
 const surchargeRuleFields = z.object({
   vehicleTypeId: z.string().uuid().nullable().optional(),
   name: z.string().trim().min(2).max(100),
-  type: z.enum(["PEAK_HOUR", "LATE_NIGHT", "WEATHER", "CUSTOM"]),
+  type: z.enum(["WEEKEND", "HOLIDAY", "OUT_OF_HOURS", "PEAK_HOUR", "LATE_NIGHT", "WEATHER", "CUSTOM"]),
   multiplier: z.number().min(1).max(5),
   fixedAmount: z.number().int().min(0).max(10_000_000),
   startMinute: minuteOfDaySchema.nullable().optional(),

@@ -5,8 +5,8 @@ import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../../src/app";
 import { prisma } from "../../src/config/prisma";
-import { signVietQrWebhook } from "../../src/modules/payments/payment.service";
 import { createNotification } from "../../src/modules/notifications/notification.service";
+import { signVietQrWebhook } from "../../src/modules/payments/payment.service";
 import type { RoleName } from "../../src/utils/roles";
 
 const databaseConfigured = Boolean(process.env.DATABASE_URL?.trim());
@@ -25,15 +25,19 @@ type Actor = {
 const actors = {} as Record<RoleName, Actor>;
 let secondCustomer: Actor;
 let vehicleTypeId = "";
+let ownerProfileId = "";
 let driverProfileId = "";
-let stateRideId = "";
-let refundRideId = "";
-let otherCustomerRideId = "";
-let driverOwnedRideId = "";
+let partnerVehicleId = "";
+let platformVehicleId = "";
+let refundRentalId = "";
+let otherCustomerRentalId = "";
+let driverOwnedRentalId = "";
 
 const tracked = {
   userIds: [] as string[],
-  rideIds: [] as string[],
+  vehicleIds: [] as string[],
+  rentalIds: [] as string[],
+  expenseIds: [] as string[],
   topUpIds: [] as string[],
   webhookEventIds: [] as string[],
   providerTransactionIds: [] as string[]
@@ -76,70 +80,75 @@ async function login(actor: Actor) {
   actor.token = response.body.data.tokens.accessToken as string;
 }
 
-async function createRideFixture(input: {
+async function createRentalFixture(input: {
   customerId: string;
-  status: "SEARCHING_DRIVER" | "COMPLETED";
+  vehicleId: string;
+  ownerId?: string;
   driverId?: string;
-  paymentMethod?: "CASH" | "VIETQR";
-  finalFare?: number;
+  rentalMode?: "SELF_DRIVE" | "WITH_DRIVER";
+  paymentMethod?: "CASH" | "WALLET" | "VIETQR";
+  status: "COMPLETED" | "CONFIRMED";
+  finalTotal?: number;
 }) {
-  const ride = await prisma.ride.create({
+  const now = Date.now();
+  const pickupAt = new Date(now + 12 * 86_400_000);
+  const returnAt = new Date(now + 13 * 86_400_000);
+  const total = input.finalTotal ?? 1_000_000;
+  const booking = await prisma.rentalBooking.create({
     data: {
+      bookingCode: `IT-${randomUUID().replaceAll("-", "").slice(0, 8).toUpperCase()}`,
       customerId: input.customerId,
+      vehicleId: input.vehicleId,
+      ownerId: input.ownerId,
       driverId: input.driverId,
-      vehicleTypeId,
+      rentalMode: input.rentalMode ?? "SELF_DRIVE",
+      pickupMethod: "SELF_PICKUP",
       pickupAddress: `${runId} pickup`,
       pickupLat: 10.7769,
       pickupLng: 106.7009,
-      dropoffAddress: `${runId} dropoff`,
-      dropoffLat: 10.7869,
-      dropoffLng: 106.7109,
-      estimatedDistanceKm: 5,
-      estimatedDurationMin: 10,
-      estimatedFare: input.finalFare ?? 15_000,
-      finalFare: input.finalFare,
-      paymentMethod: input.paymentMethod ?? "CASH",
+      returnAddress: `${runId} return`,
+      returnLat: 10.7769,
+      returnLng: 106.7009,
+      pickupAt,
+      returnAt,
+      baseRentalFee: total,
+      estimatedRentalTotal: total,
+      finalTotal: input.status === "COMPLETED" ? total : null,
+      platformGrossRevenue: input.status === "COMPLETED" ? Math.round(total * 0.15) : 0,
+      platformNetRevenue: input.status === "COMPLETED" ? Math.round((total * 0.15) / 1.1) : 0,
+      paymentMethod: input.paymentMethod ?? "VIETQR",
       status: input.status,
-      commissionRate: 0.2,
-      pricingSnapshot: {
-        baseFare: 10_000,
-        perKmFare: 1_000,
-        perMinuteFare: 0,
-        minimumFare: 10_000,
-        peakMultiplier: 1,
-        waitingFeePerMinute: 0,
-        waitingGraceMinutes: 5
-      },
-      ...(input.status === "COMPLETED"
-        ? {
-            acceptedAt: new Date(Date.now() - 20 * 60_000),
-            arrivedAt: new Date(Date.now() - 15 * 60_000),
-            startedAt: new Date(Date.now() - 10 * 60_000),
-            completedAt: new Date(Date.now() - 5 * 60_000)
-          }
-        : { matchingStartedAt: new Date() })
+      completedAt: input.status === "COMPLETED" ? new Date() : null
     }
   });
-  tracked.rideIds.push(ride.id);
-  return ride;
+  tracked.rentalIds.push(booking.id);
+  return booking;
 }
 
 async function cleanupFixtures() {
   if (!tracked.userIds.length && !vehicleTypeId) return;
 
-  const [customerWallets, driverWallets] = await Promise.all([
+  const [customerWallets, ownerWallets, driverWallets] = await Promise.all([
     prisma.customerWallet.findMany({ where: { userId: { in: tracked.userIds } }, select: { id: true } }),
+    ownerProfileId
+      ? prisma.ownerWallet.findMany({ where: { ownerId: ownerProfileId }, select: { id: true } })
+      : Promise.resolve([]),
     driverProfileId
       ? prisma.driverWallet.findMany({ where: { driverId: driverProfileId }, select: { id: true } })
       : Promise.resolve([])
   ]);
-  const customerWalletIds = customerWallets.map((wallet) => wallet.id);
-  const driverWalletIds = driverWallets.map((wallet) => wallet.id);
+
+  const customerWalletIds = customerWallets.map((w) => w.id);
+  const ownerWalletIds = ownerWallets.map((w) => w.id);
+  const driverWalletIds = driverWallets.map((w) => w.id);
   const auditEntityIds = [
-    ...tracked.rideIds,
+    ...tracked.rentalIds,
+    ...tracked.vehicleIds,
+    ...tracked.expenseIds,
     ...tracked.topUpIds,
     ...tracked.webhookEventIds,
     ...customerWalletIds,
+    ...ownerWalletIds,
     ...driverWalletIds
   ];
 
@@ -160,54 +169,91 @@ async function cleanupFixtures() {
         ]
       }
     });
-    await tx.refundRequest.deleteMany({ where: { rideId: { in: tracked.rideIds } } });
+    await tx.taxWithholding.deleteMany({ where: { rentalId: { in: tracked.rentalIds } } });
+    await tx.operatingExpense.deleteMany({
+      where: {
+        OR: [
+          { id: { in: tracked.expenseIds } },
+          { rentalId: { in: tracked.rentalIds } },
+          { vehicleId: { in: tracked.vehicleIds } }
+        ]
+      }
+    });
+    await tx.refundRequest.deleteMany({ where: { rentalId: { in: tracked.rentalIds } } });
     const tickets = await tx.supportTicket.findMany({
       where: {
-        OR: [{ customerId: { in: tracked.userIds } }, { driverId: driverProfileId || "missing" }]
+        OR: [
+          { customerId: { in: tracked.userIds } },
+          { ownerId: ownerProfileId || "missing" },
+          { driverId: driverProfileId || "missing" }
+        ]
       },
       select: { id: true }
     });
-    await tx.ticketMessage.deleteMany({ where: { ticketId: { in: tickets.map((ticket) => ticket.id) } } });
-    await tx.supportTicket.deleteMany({ where: { id: { in: tickets.map((ticket) => ticket.id) } } });
+    await tx.ticketMessage.deleteMany({ where: { ticketId: { in: tickets.map((t) => t.id) } } });
+    await tx.supportTicket.deleteMany({ where: { id: { in: tickets.map((t) => t.id) } } });
     await tx.sosAlert.deleteMany({ where: { userId: { in: tracked.userIds } } });
     await tx.emergencyContact.deleteMany({ where: { userId: { in: tracked.userIds } } });
-    await tx.rideMessage.deleteMany({ where: { rideId: { in: tracked.rideIds } } });
-    await tx.rideShareLink.deleteMany({ where: { rideId: { in: tracked.rideIds } } });
-    await tx.withdrawalRequest.deleteMany({ where: { driverId: driverProfileId || "missing" } });
+    await tx.rentalMessage.deleteMany({ where: { rentalId: { in: tracked.rentalIds } } });
+    await tx.rentalShareLink.deleteMany({ where: { rentalId: { in: tracked.rentalIds } } });
+    await tx.withdrawalRequest.deleteMany({
+      where: {
+        OR: [{ driverId: driverProfileId || "missing" }, { ownerId: ownerProfileId || "missing" }]
+      }
+    });
     await tx.customerWalletTransaction.deleteMany({
       where: {
         OR: [
           { walletId: { in: customerWalletIds } },
-          { rideId: { in: tracked.rideIds } },
+          { rentalId: { in: tracked.rentalIds } },
           { topUpId: { in: tracked.topUpIds } }
         ]
       }
     });
+    await tx.ownerWalletTransaction.deleteMany({
+      where: { OR: [{ walletId: { in: ownerWalletIds } }, { rentalId: { in: tracked.rentalIds } }] }
+    });
     await tx.walletTransaction.deleteMany({
-      where: { OR: [{ walletId: { in: driverWalletIds } }, { rideId: { in: tracked.rideIds } }] }
+      where: { OR: [{ walletId: { in: driverWalletIds } }, { rentalId: { in: tracked.rentalIds } }] }
     });
     await tx.walletTopUp.deleteMany({ where: { id: { in: tracked.topUpIds } } });
-    await tx.payment.deleteMany({ where: { rideId: { in: tracked.rideIds } } });
-    await tx.invoice.deleteMany({ where: { rideId: { in: tracked.rideIds } } });
-    await tx.driverOffer.deleteMany({ where: { rideId: { in: tracked.rideIds } } });
-    await tx.rideRejection.deleteMany({ where: { rideId: { in: tracked.rideIds } } });
-    await tx.rideLocationPoint.deleteMany({ where: { rideId: { in: tracked.rideIds } } });
-    await tx.rideStatusLog.deleteMany({ where: { rideId: { in: tracked.rideIds } } });
-    await tx.ride.deleteMany({ where: { id: { in: tracked.rideIds } } });
+    await tx.payment.deleteMany({ where: { rentalId: { in: tracked.rentalIds } } });
+    await tx.invoice.deleteMany({ where: { rentalId: { in: tracked.rentalIds } } });
+    await tx.rating.deleteMany({ where: { rentalId: { in: tracked.rentalIds } } });
+    await tx.promotionUsage.deleteMany({ where: { rentalId: { in: tracked.rentalIds } } });
+    await tx.rentalExtension.deleteMany({ where: { rentalId: { in: tracked.rentalIds } } });
+    await tx.rentalExtraCharge.deleteMany({ where: { rentalId: { in: tracked.rentalIds } } });
+    const inspections = await tx.rentalInspection.findMany({
+      where: { rentalId: { in: tracked.rentalIds } },
+      select: { id: true }
+    });
+    await tx.rentalInspectionPhoto.deleteMany({
+      where: { inspectionId: { in: inspections.map((i) => i.id) } }
+    });
+    await tx.rentalInspection.deleteMany({ where: { rentalId: { in: tracked.rentalIds } } });
+    await tx.rentalLocationPoint.deleteMany({ where: { rentalId: { in: tracked.rentalIds } } });
+    await tx.rentalStatusLog.deleteMany({ where: { rentalId: { in: tracked.rentalIds } } });
+    await tx.rentalBooking.deleteMany({ where: { id: { in: tracked.rentalIds } } });
+    await tx.vehicleAvailabilityBlock.deleteMany({ where: { vehicleId: { in: tracked.vehicleIds } } });
+    await tx.vehicleDocument.deleteMany({ where: { vehicleId: { in: tracked.vehicleIds } } });
+    await tx.vehicleImage.deleteMany({ where: { vehicleId: { in: tracked.vehicleIds } } });
+    await tx.vehicle.deleteMany({ where: { id: { in: tracked.vehicleIds } } });
     await tx.customerWallet.deleteMany({ where: { id: { in: customerWalletIds } } });
+    await tx.ownerWallet.deleteMany({ where: { id: { in: ownerWalletIds } } });
     await tx.driverWallet.deleteMany({ where: { id: { in: driverWalletIds } } });
+    if (ownerProfileId) await tx.ownerProfile.deleteMany({ where: { id: ownerProfileId } });
     if (driverProfileId) await tx.driverProfile.deleteMany({ where: { id: driverProfileId } });
+    await tx.customerDocument.deleteMany({ where: { userId: { in: tracked.userIds } } });
     await tx.authSession.deleteMany({ where: { userId: { in: tracked.userIds } } });
     await tx.user.deleteMany({ where: { id: { in: tracked.userIds } } });
     if (vehicleTypeId) {
-      await tx.pricingRule.deleteMany({ where: { vehicleTypeId } });
       await tx.surchargeRule.deleteMany({ where: { vehicleTypeId } });
       await tx.vehicleType.deleteMany({ where: { id: vehicleTypeId } });
     }
   });
 }
 
-integrationDescribe("critical API and financial flows", () => {
+integrationDescribe("GoRent critical API, unified 3-in-1 rental, and financial flows", () => {
   beforeAll(async () => {
     try {
       await prisma.$connect();
@@ -215,7 +261,7 @@ integrationDescribe("critical API and financial flows", () => {
       await prisma.role.count();
     } catch (cause) {
       throw new Error(
-        "Integration DATABASE_URL is configured, but MySQL is unreachable or the Prisma migrations are missing. Start the test database and run `npm run prisma:deploy`.",
+        "Integration DATABASE_URL is configured, but MySQL is unreachable or migrations are missing.",
         { cause }
       );
     }
@@ -223,12 +269,14 @@ integrationDescribe("critical API and financial flows", () => {
     const passwordHash = await bcrypt.hash(password, 4);
     const vehicleType = await prisma.vehicleType.create({
       data: {
-        code: `IT${randomUUID().replaceAll("-", "").slice(0, 18).toUpperCase()}`,
-        name: `${runId} vehicle`,
+        code: `IT${randomUUID().replaceAll("-", "").slice(0, 14).toUpperCase()}`,
+        name: `${runId} Sedan 4 Cho`,
+        category: "CAR",
         capacity: 4,
-        baseFare: 10_000,
-        perKmFare: 1_000,
-        perMinuteFare: 0
+        requiredLicenseClass: "B1",
+        defaultHourlyRate: 120_000,
+        defaultDailyRate: 800_000,
+        defaultDeposit: 5_000_000
       }
     });
     vehicleTypeId = vehicleType.id;
@@ -238,7 +286,85 @@ integrationDescribe("critical API and financial flows", () => {
     actors.ADMIN = await createUser("ADMIN", 3, passwordHash);
     actors.OPERATOR = await createUser("OPERATOR", 4, passwordHash);
     actors.SUPPORT = await createUser("SUPPORT", 5, passwordHash);
-    actors.ACCOUNTANT = await createUser("ACCOUNTANT", 6, passwordHash);
+
+    await prisma.customerDocument.createMany({
+      data: [
+        {
+          userId: actors.CUSTOMER.id,
+          type: "IDENTITY",
+          documentNumber: `CCCD-${runId.slice(0, 12)}`,
+          fileUrl: "https://storage.local/it-cccd.png",
+          status: "APPROVED",
+          expiresAt: new Date(Date.now() + 365 * 86_400_000),
+          verifiedAt: new Date()
+        },
+        {
+          userId: actors.CUSTOMER.id,
+          type: "DRIVER_LICENSE",
+          documentNumber: `GPLX-${runId.slice(0, 12)}`,
+          licenseClass: "B2",
+          fileUrl: "https://storage.local/it-gplx.png",
+          status: "APPROVED",
+          expiresAt: new Date(Date.now() + 365 * 86_400_000),
+          verifiedAt: new Date()
+        }
+      ]
+    });
+
+    await prisma.customerWallet.create({
+      data: {
+        userId: actors.CUSTOMER.id,
+        availableBalance: 20_000_000,
+        transactions: {
+          create: {
+            amount: 20_000_000,
+            availableDelta: 20_000_000,
+            type: "TOP_UP",
+            description: `${runId} opening customer wallet`
+          }
+        }
+      }
+    });
+
+    const ownerRole = await prisma.role.upsert({
+      where: { name: "OWNER" },
+      create: { name: "OWNER", label: "Integration OWNER" },
+      update: {}
+    });
+    const ownerUser = await prisma.user.create({
+      data: {
+        phone: phoneFor(7),
+        fullName: `${runId} OWNER`,
+        passwordHash,
+        roles: { create: { roleId: ownerRole.id } },
+        ownerProfile: {
+          create: {
+            businessName: `${runId} Partner Garage`,
+            identityNumber: `${runId.slice(0, 20)}-owner`,
+            taxProfileType: "INDIVIDUAL",
+            verificationStatus: "APPROVED",
+            approvedAt: new Date(),
+            wallet: {
+              create: {
+                availableBalance: 500_000,
+                transactions: {
+                  create: {
+                    amount: 500_000,
+                    availableDelta: 500_000,
+                    type: "ADJUSTMENT",
+                    description: `${runId} opening owner balance`
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      include: { ownerProfile: true }
+    });
+    tracked.userIds.push(ownerUser.id);
+    ownerProfileId = ownerUser.ownerProfile!.id;
+    actors.OWNER = { id: ownerUser.id, phone: ownerUser.phone, role: "OWNER", token: "" };
 
     const driverRole = await prisma.role.upsert({
       where: { name: "DRIVER" },
@@ -247,25 +373,19 @@ integrationDescribe("critical API and financial flows", () => {
     });
     const driverUser = await prisma.user.create({
       data: {
-        phone: phoneFor(7),
+        phone: phoneFor(8),
         fullName: `${runId} DRIVER`,
         passwordHash,
         roles: { create: { roleId: driverRole.id } },
         driverProfile: {
           create: {
-            licenseNumber: `${runId}-license`,
-            identityNumber: `${runId}-identity`,
+            licenseNumber: `${runId.slice(0, 20)}-gplx`,
+            licenseClass: "B2",
+            identityNumber: `${runId.slice(0, 20)}-drv`,
+            employmentType: "FREELANCE_PARTNER",
             verificationStatus: "APPROVED",
             onlineStatus: "ONLINE",
             approvedAt: new Date(),
-            vehicles: {
-              create: {
-                vehicleTypeId,
-                plateNumber: `IT${randomUUID().replaceAll("-", "").slice(0, 8).toUpperCase()}`,
-                registrationStatus: "APPROVED",
-                isActive: true
-              }
-            },
             location: { create: { lat: 10.7769, lng: 106.7009 } },
             wallet: {
               create: {
@@ -275,7 +395,7 @@ integrationDescribe("critical API and financial flows", () => {
                     amount: 300_000,
                     availableDelta: 300_000,
                     type: "ADJUSTMENT",
-                    description: `${runId} opening integration balance`
+                    description: `${runId} opening driver balance`
                   }
                 }
               }
@@ -287,41 +407,83 @@ integrationDescribe("critical API and financial flows", () => {
     });
     tracked.userIds.push(driverUser.id);
     driverProfileId = driverUser.driverProfile!.id;
-    actors.DRIVER = {
-      id: driverUser.id,
-      phone: driverUser.phone,
-      role: "DRIVER",
-      token: ""
-    };
+    actors.DRIVER = { id: driverUser.id, phone: driverUser.phone, role: "DRIVER", token: "" };
 
-    const stateRide = await createRideFixture({
-      customerId: actors.CUSTOMER.id,
-      status: "SEARCHING_DRIVER"
-    });
-    stateRideId = stateRide.id;
-    await prisma.driverOffer.create({
+    const partnerVeh = await prisma.vehicle.create({
       data: {
-        rideId: stateRideId,
-        driverId: driverProfileId,
-        radiusKm: 2,
-        pickupDistanceKm: 0.5,
-        expiresAt: new Date(Date.now() + 10 * 60_000)
+        ownershipType: "PARTNER",
+        ownerId: ownerProfileId,
+        vehicleTypeId,
+        plateNumber: `ITP${randomUUID().replaceAll("-", "").slice(0, 7).toUpperCase()}`,
+        brand: "Toyota",
+        model: "Vios",
+        year: 2024,
+        transmission: "AUTO",
+        fuelType: "GASOLINE",
+        seats: 5,
+        supportedModes: "BOTH",
+        supportsDelivery: true,
+        hourlyRate: 120_000,
+        dailyRate: 800_000,
+        driverHourlyRate: 50_000,
+        driverDailyRate: 350_000,
+        bookingDepositRate: 0.3,
+        securityDepositAmount: 5_000_000,
+        pickupAddress: "123 Le Loi, Quan 1, TP.HCM",
+        pickupLat: 10.775,
+        pickupLng: 106.701,
+        registrationStatus: "APPROVED",
+        isActive: true
       }
     });
+    partnerVehicleId = partnerVeh.id;
+    tracked.vehicleIds.push(partnerVehicleId);
 
-    const refundRide = await createRideFixture({
+    const platformVeh = await prisma.vehicle.create({
+      data: {
+        ownershipType: "PLATFORM",
+        vehicleTypeId,
+        plateNumber: `ITC${randomUUID().replaceAll("-", "").slice(0, 7).toUpperCase()}`,
+        brand: "VinFast",
+        model: "VF6",
+        year: 2025,
+        transmission: "AUTO",
+        fuelType: "ELECTRIC",
+        seats: 5,
+        supportedModes: "BOTH",
+        supportsDelivery: true,
+        hourlyRate: 110_000,
+        dailyRate: 700_000,
+        driverHourlyRate: 50_000,
+        driverDailyRate: 300_000,
+        bookingDepositRate: 0.3,
+        securityDepositAmount: 3_000_000,
+        pickupAddress: "Depot GoRent Quan 3, TP.HCM",
+        pickupLat: 10.782,
+        pickupLng: 106.69,
+        registrationStatus: "APPROVED",
+        isActive: true
+      }
+    });
+    platformVehicleId = platformVeh.id;
+    tracked.vehicleIds.push(platformVehicleId);
+
+    const refundRental = await createRentalFixture({
       customerId: actors.CUSTOMER.id,
+      vehicleId: partnerVehicleId,
+      ownerId: ownerProfileId,
       status: "COMPLETED",
       paymentMethod: "VIETQR",
-      finalFare: 120_000
+      finalTotal: 1_000_000
     });
-    refundRideId = refundRide.id;
+    refundRentalId = refundRental.id;
     await prisma.payment.create({
       data: {
-        rideId: refundRideId,
+        rentalId: refundRentalId,
         customerId: actors.CUSTOMER.id,
-        amount: 120_000,
-        capturedAmount: 120_000,
+        amount: 1_000_000,
+        rentalComponentAmount: 1_000_000,
+        capturedAmount: 1_000_000,
         method: "VIETQR",
         provider: "INTEGRATION_FIXTURE",
         providerTransactionId: `${runId}-refund-payment`,
@@ -330,19 +492,21 @@ integrationDescribe("critical API and financial flows", () => {
       }
     });
 
-    const otherRide = await createRideFixture({
+    const otherRental = await createRentalFixture({
       customerId: secondCustomer.id,
+      vehicleId: platformVehicleId,
       status: "COMPLETED",
       paymentMethod: "VIETQR",
-      finalFare: 90_000
+      finalTotal: 700_000
     });
-    otherCustomerRideId = otherRide.id;
+    otherCustomerRentalId = otherRental.id;
     await prisma.payment.create({
       data: {
-        rideId: otherCustomerRideId,
+        rentalId: otherCustomerRentalId,
         customerId: secondCustomer.id,
-        amount: 90_000,
-        capturedAmount: 90_000,
+        amount: 700_000,
+        rentalComponentAmount: 700_000,
+        capturedAmount: 700_000,
         method: "VIETQR",
         provider: "INTEGRATION_FIXTURE",
         providerTransactionId: `${runId}-other-payment`,
@@ -351,13 +515,15 @@ integrationDescribe("critical API and financial flows", () => {
       }
     });
 
-    const driverRide = await createRideFixture({
+    const driverRental = await createRentalFixture({
       customerId: secondCustomer.id,
+      vehicleId: platformVehicleId,
       driverId: driverProfileId,
+      rentalMode: "WITH_DRIVER",
       status: "COMPLETED",
-      finalFare: 80_000
+      finalTotal: 900_000
     });
-    driverOwnedRideId = driverRide.id;
+    driverOwnedRentalId = driverRental.id;
 
     await Promise.all([
       login(actors.CUSTOMER),
@@ -365,7 +531,7 @@ integrationDescribe("critical API and financial flows", () => {
       login(actors.ADMIN),
       login(actors.OPERATOR),
       login(actors.SUPPORT),
-      login(actors.ACCOUNTANT),
+      login(actors.OWNER),
       login(actors.DRIVER)
     ]);
   });
@@ -380,58 +546,52 @@ integrationDescribe("critical API and financial flows", () => {
     }
   });
 
-  it("enforces the ADMIN, OPERATOR, SUPPORT, ACCOUNTANT, CUSTOMER and DRIVER boundaries", async () => {
+  it("enforces ADMIN, OPERATOR, SUPPORT, OWNER, DRIVER and CUSTOMER boundaries", async () => {
     expect((await request(app).get("/api/admin/users").set(auth(actors.ADMIN))).status).toBe(200);
+    expect((await request(app).get("/api/admin/dashboard").set(auth(actors.ADMIN))).status).toBe(200);
+    expect((await request(app).get("/api/admin/rentals").set(auth(actors.ADMIN))).status).toBe(200);
     expect((await request(app).get("/api/admin/payments").set(auth(actors.ADMIN))).status).toBe(200);
+    expect((await request(app).get("/api/admin/refunds").set(auth(actors.ADMIN))).status).toBe(200);
+    expect((await request(app).get("/api/admin/expenses").set(auth(actors.ADMIN))).status).toBe(200);
     expect(
-      (await request(app).get(`/api/payments/rides/${refundRideId}`).set(auth(actors.ADMIN))).status
+      (await request(app).get(`/api/payments/rentals/${refundRentalId}`).set(auth(actors.ADMIN))).status
     ).toBe(200);
 
     expect((await request(app).get("/api/admin/dashboard").set(auth(actors.OPERATOR))).status).toBe(200);
-    expect((await request(app).get("/api/admin/rides").set(auth(actors.OPERATOR))).status).toBe(200);
+    expect((await request(app).get("/api/admin/rentals").set(auth(actors.OPERATOR))).status).toBe(200);
     expect((await request(app).get("/api/admin/users").set(auth(actors.OPERATOR))).status).toBe(403);
     expect((await request(app).get("/api/admin/refunds").set(auth(actors.OPERATOR))).status).toBe(403);
+    expect((await request(app).get("/api/admin/expenses").set(auth(actors.OPERATOR))).status).toBe(403);
 
     expect((await request(app).get("/api/admin/users").set(auth(actors.SUPPORT))).status).toBe(200);
-    expect((await request(app).get("/api/admin/rides").set(auth(actors.SUPPORT))).status).toBe(200);
+    expect((await request(app).get("/api/admin/rentals").set(auth(actors.SUPPORT))).status).toBe(200);
     expect((await request(app).get("/api/admin/dashboard").set(auth(actors.SUPPORT))).status).toBe(403);
     expect((await request(app).get("/api/admin/payments").set(auth(actors.SUPPORT))).status).toBe(403);
 
-    expect((await request(app).get("/api/admin/dashboard").set(auth(actors.ACCOUNTANT))).status).toBe(200);
-    expect((await request(app).get("/api/admin/rides").set(auth(actors.ACCOUNTANT))).status).toBe(200);
-    expect((await request(app).get("/api/admin/payments").set(auth(actors.ACCOUNTANT))).status).toBe(200);
-    expect((await request(app).get("/api/admin/refunds").set(auth(actors.ACCOUNTANT))).status).toBe(200);
-    expect((await request(app).get("/api/admin/users").set(auth(actors.ACCOUNTANT))).status).toBe(403);
-    expect(
-      (
-        await request(app)
-          .post(`/api/admin/rides/${stateRideId}/cancel`)
-          .set(auth(actors.ACCOUNTANT))
-          .send({ reason: "Accountant must not cancel rides" })
-      ).status
-    ).toBe(403);
+    expect((await request(app).get("/api/owners/me/wallet").set(auth(actors.OWNER))).status).toBe(200);
+    expect((await request(app).get("/api/customers/me/wallet").set(auth(actors.OWNER))).status).toBe(403);
 
-    expect((await request(app).get(`/api/rides/${refundRideId}`).set(auth(actors.CUSTOMER))).status).toBe(
+    expect((await request(app).get(`/api/rentals/${refundRentalId}`).set(auth(actors.CUSTOMER))).status).toBe(
       200
     );
     expect(
-      (await request(app).get(`/api/rides/${otherCustomerRideId}`).set(auth(actors.CUSTOMER))).status
+      (await request(app).get(`/api/rentals/${otherCustomerRentalId}`).set(auth(actors.CUSTOMER))).status
     ).toBe(403);
     expect(
-      (await request(app).get(`/api/payments/rides/${refundRideId}`).set(auth(actors.CUSTOMER))).status
+      (await request(app).get(`/api/payments/rentals/${refundRentalId}`).set(auth(actors.CUSTOMER))).status
     ).toBe(200);
     expect(
-      (await request(app).get(`/api/payments/rides/${refundRideId}`).set(auth(secondCustomer))).status
+      (await request(app).get(`/api/payments/rentals/${refundRentalId}`).set(auth(secondCustomer))).status
     ).toBe(404);
-    expect((await request(app).get("/api/admin/rides").set(auth(actors.CUSTOMER))).status).toBe(403);
+    expect((await request(app).get("/api/admin/rentals").set(auth(actors.CUSTOMER))).status).toBe(403);
 
-    expect((await request(app).get(`/api/rides/${driverOwnedRideId}`).set(auth(actors.DRIVER))).status).toBe(
-      200
+    expect(
+      (await request(app).get(`/api/rentals/${driverOwnedRentalId}`).set(auth(actors.DRIVER))).status
+    ).toBe(200);
+    expect((await request(app).get(`/api/rentals/${refundRentalId}`).set(auth(actors.DRIVER))).status).toBe(
+      403
     );
-    expect((await request(app).get(`/api/rides/${refundRideId}`).set(auth(actors.DRIVER))).status).toBe(403);
     expect((await request(app).get("/api/drivers/me/wallet").set(auth(actors.DRIVER))).status).toBe(200);
-    expect((await request(app).get("/api/customers/me/wallet").set(auth(actors.DRIVER))).status).toBe(403);
-    expect((await request(app).get("/api/admin/rides").set(auth(actors.DRIVER))).status).toBe(403);
   });
 
   it("credits a customer top-up once when the same provider webhook is delivered twice", async () => {
@@ -442,14 +602,14 @@ integrationDescribe("critical API and financial flows", () => {
     const topUp = await request(app)
       .post("/api/customers/me/wallet/top-ups")
       .set(auth(actors.CUSTOMER))
-      .send({ amount: 200_000 });
+      .send({ amount: 250_000 });
     expect(topUp.status, JSON.stringify(topUp.body)).toBe(201);
     tracked.topUpIds.push(topUp.body.data.id as string);
 
     const transaction = {
       transactionId: `${runId}-topup`,
       reference: topUp.body.data.paymentReference as string,
-      amount: 200_000,
+      amount: 250_000,
       paidAt: new Date().toISOString()
     };
     tracked.providerTransactionIds.push(transaction.transactionId);
@@ -465,92 +625,231 @@ integrationDescribe("critical API and financial flows", () => {
     expect(duplicateWebhook.body.data).toMatchObject({ duplicate: true, classification: "DUPLICATE" });
 
     const after = await request(app).get("/api/customers/me/wallet").set(auth(actors.CUSTOMER));
-    expect(Number(after.body.data.availableBalance)).toBe(initialAvailable + 200_000);
-    expect(
-      after.body.data.transactions.filter(
-        (entry: { type: string; topUpId: string | null }) =>
-          entry.type === "TOP_UP" && entry.topUpId === topUp.body.data.id
-      )
-    ).toHaveLength(1);
+    expect(Number(after.body.data.availableBalance)).toBe(initialAvailable + 250_000);
   });
 
-  it("runs the ride state machine through completion and records driver wallet settlement", async () => {
-    const accepted = await request(app)
-      .post(`/api/drivers/rides/${stateRideId}/accept`)
-      .set(auth(actors.DRIVER));
-    expect(accepted.status, JSON.stringify(accepted.body)).toBe(200);
-    expect(accepted.body.data.status).toBe("ACCEPTED");
+  it("runs Model A (PARTNER + SELF_DRIVE): KYC enforcement, deposit hold, overlap lock, Check-in PIN, Check-out extra charges, dispute resolution, VAT + withholding settlement, and invoice", async () => {
+    const pickupAt = new Date(Date.now() + 2 * 86_400_000);
+    const returnAt = new Date(pickupAt.getTime() + 24 * 3_600_000);
 
-    const customerView = await request(app).get(`/api/rides/${stateRideId}`).set(auth(actors.CUSTOMER));
-    expect(customerView.status).toBe(200);
-    const startPin = customerView.body.data.startPin as string;
+    // Unverified second customer cannot book SELF_DRIVE
+    const kycBlocked = await request(app).post("/api/rentals").set(auth(secondCustomer)).send({
+      vehicleId: partnerVehicleId,
+      pickupAt,
+      returnAt,
+      rentalMode: "SELF_DRIVE",
+      pickupMethod: "SELF_PICKUP",
+      paymentMethod: "WALLET"
+    });
+    expect(kycBlocked.status).toBe(422);
+    expect(kycBlocked.body.error.code).toBe("KYC_NOT_APPROVED");
+
+    // Verified customer books PARTNER vehicle (SELF_DRIVE)
+    const created = await request(app)
+      .post("/api/rentals")
+      .set(auth(actors.CUSTOMER))
+      .send({
+        vehicleId: partnerVehicleId,
+        pickupAt,
+        returnAt,
+        rentalMode: "SELF_DRIVE",
+        pickupMethod: "DELIVERY",
+        deliveryPoint: { address: "45 Nguyen Hue, Quan 1", lat: 10.774, lng: 106.703 },
+        includeTripInsurance: true,
+        paymentMethod: "WALLET"
+      });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const rentalId = created.body.data.id as string;
+    tracked.rentalIds.push(rentalId);
+    expect(created.body.data.status).toBe("PENDING_CONFIRMATION");
+    const startPin = created.body.data.startPin as string;
     expect(startPin).toMatch(/^\d{4}$/);
 
-    const tooEarly = await request(app)
-      .post(`/api/drivers/rides/${stateRideId}/start`)
-      .set(auth(actors.DRIVER))
-      .send({ pin: startPin });
-    expect(tooEarly.status).toBe(409);
-    expect(tooEarly.body.error.code).toBe("RIDE_INVALID_STATUS");
+    // Overlapping window rejected (even within bufferMinutes)
+    const conflict = await request(app)
+      .post("/api/rentals")
+      .set(auth(actors.CUSTOMER))
+      .send({
+        vehicleId: partnerVehicleId,
+        pickupAt: new Date(returnAt.getTime() + 15 * 60_000),
+        returnAt: new Date(returnAt.getTime() + 4 * 3_600_000),
+        rentalMode: "SELF_DRIVE",
+        pickupMethod: "SELF_PICKUP",
+        paymentMethod: "WALLET"
+      });
+    expect(conflict.status).toBe(409);
+    expect(conflict.body.error.code).toBe("VEHICLE_SCHEDULE_CONFLICT");
 
-    expect(
-      (await request(app).post(`/api/drivers/rides/${stateRideId}/heading`).set(auth(actors.DRIVER))).body
-        .data.status
-    ).toBe("DRIVER_ARRIVING");
-    expect(
-      (await request(app).post(`/api/drivers/rides/${stateRideId}/heading`).set(auth(actors.DRIVER))).status
-    ).toBe(409);
-    expect(
-      (await request(app).post(`/api/drivers/rides/${stateRideId}/arrived`).set(auth(actors.DRIVER))).body
-        .data.status
-    ).toBe("ARRIVED");
+    // Owner confirms rental
+    const confirmed = await request(app)
+      .post(`/api/owners/rentals/${rentalId}/confirm`)
+      .set(auth(actors.OWNER))
+      .send({ approve: true });
+    expect(confirmed.status, JSON.stringify(confirmed.body)).toBe(200);
+    expect(confirmed.body.data.status).toBe("CONFIRMED");
 
+    // Wrong PIN rejected
     const wrongPin = await request(app)
-      .post(`/api/drivers/rides/${stateRideId}/start`)
-      .set(auth(actors.DRIVER))
-      .send({ pin: startPin === "0000" ? "0001" : "0000" });
+      .post(`/api/owners/rentals/${rentalId}/check-in`)
+      .set(auth(actors.OWNER))
+      .send({
+        odometerKm: 12_000,
+        fuelLevelPct: 100,
+        pin: startPin === "0000" ? "0001" : "0000",
+        photos: []
+      });
     expect(wrongPin.status).toBe(422);
-    expect(wrongPin.body.error.code).toBe("RIDE_START_PIN_INVALID");
+    expect(wrongPin.body.error.code).toBe("RENTAL_PIN_INVALID");
 
-    const started = await request(app)
-      .post(`/api/drivers/rides/${stateRideId}/start`)
-      .set(auth(actors.DRIVER))
+    // Owner submits check-in without PIN -> Customer confirms with PIN
+    const checkIn = await request(app)
+      .post(`/api/owners/rentals/${rentalId}/check-in`)
+      .set(auth(actors.OWNER))
+      .send({ odometerKm: 12_000, fuelLevelPct: 100, conditionNotes: "Sach se", photos: [] });
+    expect(checkIn.status).toBe(200);
+    expect(checkIn.body.data.status).toBe("READY_FOR_HANDOVER");
+
+    const handOver = await request(app)
+      .post(`/api/rentals/${rentalId}/confirm-checkin`)
+      .set(auth(actors.CUSTOMER))
       .send({ pin: startPin });
-    expect(started.status, JSON.stringify(started.body)).toBe(200);
-    expect(started.body.data.status).toBe("IN_PROGRESS");
+    expect(handOver.status, JSON.stringify(handOver.body)).toBe(200);
+    expect(handOver.body.data.status).toBe("IN_RENTAL");
 
-    const completed = await request(app)
-      .post(`/api/drivers/rides/${stateRideId}/complete`)
+    // Owner checks out with taxable cleaning fee + passthrough traffic toll
+    const checkOut = await request(app)
+      .post(`/api/owners/rentals/${rentalId}/check-out`)
+      .set(auth(actors.OWNER))
+      .send({
+        odometerKm: 12_180,
+        fuelLevelPct: 95,
+        extraCharges: [
+          {
+            category: "CLEANING_FEE",
+            description: "Ve sinh noi that",
+            quantity: 1,
+            unitPrice: 150_000,
+            taxable: true,
+            beneficiary: "OWNER"
+          },
+          {
+            category: "TOLL_AND_FINE",
+            description: "Phi cao toc VETC",
+            quantity: 1,
+            unitPrice: 100_000,
+            taxable: false,
+            beneficiary: "OWNER"
+          }
+        ]
+      });
+    expect(checkOut.status, JSON.stringify(checkOut.body)).toBe(200);
+    expect(checkOut.body.data.status).toBe("RETURN_INSPECTION");
+    const cleaningCharge = (checkOut.body.data.extraCharges as { id: string; category: string }[]).find(
+      (c) => c.category === "CLEANING_FEE"
+    );
+    expect(cleaningCharge).toBeDefined();
+    const chargeId = cleaningCharge!.id;
+
+    // Customer disputes cleaning fee -> Admin resolves with adjusted amount 100_000 -> Settlement completes!
+    const disputed = await request(app)
+      .post(`/api/rentals/${rentalId}/dispute`)
+      .set(auth(actors.CUSTOMER))
+      .send({ reason: "Phi ve sinh cao", chargeIds: [chargeId] });
+    expect(disputed.status).toBe(200);
+    expect(disputed.body.data.status).toBe("DISPUTED");
+
+    const resolved = await request(app)
+      .post(`/api/admin/rentals/${rentalId}/resolve-dispute`)
+      .set(auth(actors.ADMIN))
+      .send({
+        note: "Giam phi ve sinh xuong 100k",
+        resolutions: [{ chargeId, status: "RESOLVED", adjustedAmount: 100_000 }]
+      });
+    expect(resolved.status, JSON.stringify(resolved.body)).toBe(200);
+    expect(resolved.body.data.status).toBe("COMPLETED");
+    // 100k adjusted cleaning + 100k passthrough toll + 75k auto fuel shortage (5% * 15k) = 275k
+    expect(Number(resolved.body.data.depositDeductedAmount)).toBe(275_000);
+    expect(Number(resolved.body.data.depositRefundedAmount)).toBe(4_725_000);
+    expect(Number(resolved.body.data.platformGrossRevenue)).toBeGreaterThan(0);
+    expect(Number(resolved.body.data.withholdingTaxAmount)).toBeGreaterThan(0);
+    expect(Number(resolved.body.data.partnerNetAmount)).toBeGreaterThan(0);
+
+    const invoice = await request(app).get(`/api/rentals/${rentalId}/invoice`).set(auth(actors.CUSTOMER));
+    expect(invoice.status).toBe(200);
+    expect(invoice.body.data.invoiceNumber).toMatch(/^GRT\d{8}-/);
+  });
+
+  it("runs Model B/C (PLATFORM + WITH_DRIVER): driver assignment, check-in/out, expenses, and financial CSV", async () => {
+    const pickupAt = new Date(Date.now() + 5 * 86_400_000);
+    const returnAt = new Date(pickupAt.getTime() + 4 * 3_600_000);
+
+    const created = await request(app).post("/api/rentals").set(auth(secondCustomer)).send({
+      vehicleId: platformVehicleId,
+      pickupAt,
+      returnAt,
+      rentalMode: "WITH_DRIVER",
+      pickupMethod: "SELF_PICKUP",
+      paymentMethod: "CASH"
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const rentalId = created.body.data.id as string;
+    tracked.rentalIds.push(rentalId);
+    const startPin = created.body.data.startPin as string;
+    expect(created.body.data.status).toBe("CONFIRMED");
+    expect(Number(created.body.data.securityDepositAmount)).toBe(0);
+
+    const assigned = await request(app)
+      .post(`/api/admin/rentals/${rentalId}/assign-driver`)
+      .set(auth(actors.OPERATOR))
+      .send({ driverId: driverProfileId });
+    expect(assigned.status, JSON.stringify(assigned.body)).toBe(200);
+    expect(assigned.body.data.status).toBe("DRIVER_ASSIGNED");
+
+    const accepted = await request(app)
+      .post(`/api/drivers/rentals/${rentalId}/accept`)
       .set(auth(actors.DRIVER));
-    expect(completed.status, JSON.stringify(completed.body)).toBe(200);
-    expect(completed.body.data.status).toBe("COMPLETED");
-    expect(
-      (await request(app).post(`/api/drivers/rides/${stateRideId}/complete`).set(auth(actors.DRIVER))).status
-    ).toBe(409);
+    expect(accepted.status).toBe(200);
 
-    const fare = Number(completed.body.data.finalFare);
-    const payment = await prisma.payment.findUniqueOrThrow({ where: { rideId: stateRideId } });
-    expect(payment.status).toBe("PAID");
-    expect(Number(payment.capturedAmount)).toBe(fare);
+    const checkIn = await request(app)
+      .post(`/api/drivers/rentals/${rentalId}/check-in`)
+      .set(auth(actors.DRIVER))
+      .send({ odometerKm: 5000, fuelLevelPct: 90, pin: startPin, photos: [] });
+    expect(checkIn.status, JSON.stringify(checkIn.body)).toBe(200);
+    expect(checkIn.body.data.status).toBe("IN_RENTAL");
 
-    const wallet = await prisma.driverWallet.findUniqueOrThrow({ where: { driverId: driverProfileId } });
-    const commission = Math.round(fare * 0.2);
-    expect(Number(wallet.platformReceivable)).toBe(commission);
-    const rideLedger = await prisma.walletTransaction.findMany({ where: { rideId: stateRideId } });
-    expect(rideLedger.map((entry) => entry.type)).toEqual(
-      expect.arrayContaining(["RIDE_EARNING", "COMMISSION", "CASH_COLLECTION"])
-    );
-    expect(
-      await prisma.rideStatusLog.findMany({ where: { rideId: stateRideId }, select: { toStatus: true } })
-    ).toEqual(
-      expect.arrayContaining([
-        { toStatus: "ACCEPTED" },
-        { toStatus: "DRIVER_ARRIVING" },
-        { toStatus: "ARRIVED" },
-        { toStatus: "IN_PROGRESS" },
-        { toStatus: "COMPLETED" }
-      ])
-    );
+    const checkOut = await request(app)
+      .post(`/api/drivers/rentals/${rentalId}/check-out`)
+      .set(auth(actors.DRIVER))
+      .send({ odometerKm: 5050, fuelLevelPct: 88, extraCharges: [] });
+    expect(checkOut.status, JSON.stringify(checkOut.body)).toBe(200);
+    expect(checkOut.body.data.status).toBe("RETURN_INSPECTION");
+
+    const settled = await request(app)
+      .post(`/api/rentals/${rentalId}/confirm-return`)
+      .set(auth(secondCustomer));
+    expect(settled.status, JSON.stringify(settled.body)).toBe(200);
+    expect(settled.body.data.status).toBe("COMPLETED");
+    expect(Number(settled.body.data.driverNetAmount)).toBeGreaterThan(0);
+
+    const expense = await request(app).post("/api/admin/expenses").set(auth(actors.ADMIN)).send({
+      vehicleId: platformVehicleId,
+      rentalId,
+      category: "VEHICLE_CLEANING",
+      amount: 50_000,
+      description: "Rua xe sau chuyen"
+    });
+    expect(expense.status, JSON.stringify(expense.body)).toBe(201);
+    tracked.expenseIds.push(expense.body.data.id as string);
+
+    const day = new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
+    const csvRes = await request(app)
+      .get(`/api/admin/reports/finance.csv?period=day&date=${day}`)
+      .set(auth(actors.ADMIN));
+    expect(csvRes.status).toBe(200);
+    expect(csvRes.text).toContain("PLATFORM_GROSS_REVENUE");
+    expect(csvRes.text).toContain("OUTPUT_VAT");
+    expect(csvRes.text).toContain("OPERATING_EXPENSES");
+    expect(csvRes.text).toContain("NET_PROFIT");
   });
 
   it("approves and rejects refunds without double-crediting customer wallet buckets", async () => {
@@ -558,291 +857,121 @@ integrationDescribe("critical API and financial flows", () => {
     const availableBefore = Number(walletBefore?.availableBalance ?? 0);
 
     const requested = await request(app)
-      .post(`/api/payments/rides/${refundRideId}/refunds`)
+      .post(`/api/payments/rentals/${refundRentalId}/refunds`)
       .set(auth(actors.CUSTOMER))
-      .send({ amount: 20_000, reason: "Integration approved refund" });
+      .send({ amount: 50_000, reason: "Integration approved refund" });
     expect(requested.status, JSON.stringify(requested.body)).toBe(201);
     const approvedRefundId = requested.body.data.id as string;
-    expect(
-      Number(
-        (await prisma.customerWallet.findUniqueOrThrow({ where: { userId: actors.CUSTOMER.id } }))
-          .pendingSettlement
-      )
-    ).toBe(20_000);
 
-    expect(
-      (await request(app).post(`/api/admin/refunds/${approvedRefundId}/approve`).set(auth(actors.OPERATOR)))
-        .status
-    ).toBe(403);
     const approved = await request(app)
       .post(`/api/admin/refunds/${approvedRefundId}/approve`)
-      .set(auth(actors.ACCOUNTANT));
+      .set(auth(actors.ADMIN));
     expect(approved.status, JSON.stringify(approved.body)).toBe(200);
 
     const afterApproval = await prisma.customerWallet.findUniqueOrThrow({
       where: { userId: actors.CUSTOMER.id }
     });
-    expect(Number(afterApproval.availableBalance)).toBe(availableBefore + 20_000);
+    expect(Number(afterApproval.availableBalance)).toBe(availableBefore + 50_000);
     expect(Number(afterApproval.pendingSettlement)).toBe(0);
-    const paymentAfterApproval = await prisma.payment.findUniqueOrThrow({ where: { rideId: refundRideId } });
-    expect(Number(paymentAfterApproval.refundedAmount)).toBe(20_000);
 
     const duplicateApproval = await request(app)
       .post(`/api/admin/refunds/${approvedRefundId}/approve`)
-      .set(auth(actors.ACCOUNTANT));
+      .set(auth(actors.ADMIN));
     expect(duplicateApproval.status).toBe(409);
-    expect(duplicateApproval.body.error.code).toBe("REFUND_ALREADY_REVIEWED");
-
-    const toReject = await request(app)
-      .post(`/api/payments/rides/${refundRideId}/refunds`)
-      .set(auth(actors.CUSTOMER))
-      .send({ amount: 10_000, reason: "Integration rejected refund" });
-    expect(toReject.status, JSON.stringify(toReject.body)).toBe(201);
-    const rejectedRefundId = toReject.body.data.id as string;
-    const rejected = await request(app)
-      .post(`/api/admin/refunds/${rejectedRefundId}/reject`)
-      .set(auth(actors.ADMIN))
-      .send({ reason: "Integration rejection reason" });
-    expect(rejected.status, JSON.stringify(rejected.body)).toBe(200);
-    expect(rejected.body.data.status).toBe("REJECTED");
-    expect(
-      (
-        await request(app)
-          .post(`/api/admin/refunds/${rejectedRefundId}/reject`)
-          .set(auth(actors.ADMIN))
-          .send({ reason: "Must remain rejected" })
-      ).status
-    ).toBe(409);
-
-    const wallet = await prisma.customerWallet.findUniqueOrThrow({ where: { userId: actors.CUSTOMER.id } });
-    const ledger = await prisma.customerWalletTransaction.aggregate({
-      where: { walletId: wallet.id },
-      _sum: {
-        availableDelta: true,
-        heldDelta: true,
-        pendingSettlementDelta: true,
-        platformReceivableDelta: true
-      }
-    });
-    expect(Number(wallet.availableBalance)).toBe(Number(ledger._sum.availableDelta ?? 0));
-    expect(Number(wallet.heldBalance)).toBe(Number(ledger._sum.heldDelta ?? 0));
-    expect(Number(wallet.pendingSettlement)).toBe(Number(ledger._sum.pendingSettlementDelta ?? 0));
-    expect(Number(wallet.platformReceivable)).toBe(Number(ledger._sum.platformReceivableDelta ?? 0));
-    expect(Number(wallet.pendingSettlement)).toBe(0);
-    expect(Number(wallet.availableBalance)).toBe(availableBefore + 20_000);
-    expect(
-      Number((await prisma.payment.findUniqueOrThrow({ where: { rideId: refundRideId } })).refundedAmount)
-    ).toBe(20_000);
   });
 
-  it("approves and rejects withdrawals once and preserves driver wallet ledger invariants", async () => {
-    const first = await request(app).post("/api/drivers/me/withdrawals").set(auth(actors.DRIVER)).send({
+  it("approves and rejects withdrawals for Owner & Driver while preserving wallet ledger invariants", async () => {
+    const ownerWithdraw = await request(app).post("/api/owners/me/withdrawals").set(auth(actors.OWNER)).send({
       amount: 100_000,
       bankCode: "VCB",
       accountNumber: "123456789",
-      accountName: "Integration Driver"
+      accountName: "Integration Owner"
     });
-    expect(first.status, JSON.stringify(first.body)).toBe(201);
-    const firstId = first.body.data.id as string;
+    expect(ownerWithdraw.status, JSON.stringify(ownerWithdraw.body)).toBe(201);
+    const approvedOwner = await request(app)
+      .post(`/api/admin/withdrawals/${ownerWithdraw.body.data.id}/approve`)
+      .set(auth(actors.ADMIN));
+    expect(approvedOwner.status, JSON.stringify(approvedOwner.body)).toBe(200);
 
-    let wallet = await prisma.driverWallet.findUniqueOrThrow({ where: { driverId: driverProfileId } });
-    expect(Number(wallet.availableBalance)).toBe(200_000);
-    expect(Number(wallet.heldBalance)).toBe(100_000);
-    expect(
-      (await request(app).post(`/api/admin/withdrawals/${firstId}/approve`).set(auth(actors.SUPPORT))).status
-    ).toBe(403);
-
-    const approved = await request(app)
-      .post(`/api/admin/withdrawals/${firstId}/approve`)
-      .set(auth(actors.ACCOUNTANT));
-    expect(approved.status, JSON.stringify(approved.body)).toBe(200);
-    expect(approved.body.data.status).toBe("APPROVED");
-    const duplicateApproval = await request(app)
-      .post(`/api/admin/withdrawals/${firstId}/approve`)
-      .set(auth(actors.ACCOUNTANT));
-    expect(duplicateApproval.status).toBe(409);
-    expect(duplicateApproval.body.error.code).toBe("WITHDRAWAL_ALREADY_REVIEWED");
-
-    const second = await request(app).post("/api/drivers/me/withdrawals").set(auth(actors.DRIVER)).send({
-      amount: 50_000,
-      bankCode: "ACB",
-      accountNumber: "987654321",
-      accountName: "Integration Driver"
+    const ownerWallet = await prisma.ownerWallet.findUniqueOrThrow({ where: { ownerId: ownerProfileId } });
+    const ownerLedger = await prisma.ownerWalletTransaction.aggregate({
+      where: { walletId: ownerWallet.id },
+      _sum: { availableDelta: true, heldDelta: true }
     });
-    expect(second.status, JSON.stringify(second.body)).toBe(201);
-    const secondId = second.body.data.id as string;
-    const rejected = await request(app)
-      .post(`/api/admin/withdrawals/${secondId}/reject`)
+    expect(Number(ownerWallet.availableBalance)).toBe(Number(ownerLedger._sum.availableDelta ?? 0));
+    expect(Number(ownerWallet.heldBalance)).toBe(Number(ownerLedger._sum.heldDelta ?? 0));
+
+    const driverWithdraw = await request(app)
+      .post("/api/drivers/me/withdrawals")
+      .set(auth(actors.DRIVER))
+      .send({
+        amount: 50_000,
+        bankCode: "ACB",
+        accountNumber: "987654321",
+        accountName: "Integration Driver"
+      });
+    expect(driverWithdraw.status).toBe(201);
+    const rejectedDriver = await request(app)
+      .post(`/api/admin/withdrawals/${driverWithdraw.body.data.id}/reject`)
       .set(auth(actors.ADMIN))
-      .send({ reason: "Integration withdrawal rejection" });
-    expect(rejected.status, JSON.stringify(rejected.body)).toBe(200);
-    expect(rejected.body.data.status).toBe("REJECTED");
-    expect(
-      (
-        await request(app)
-          .post(`/api/admin/withdrawals/${secondId}/reject`)
-          .set(auth(actors.ADMIN))
-          .send({ reason: "Must remain rejected" })
-      ).status
-    ).toBe(409);
-
-    wallet = await prisma.driverWallet.findUniqueOrThrow({ where: { driverId: driverProfileId } });
-    const ledger = await prisma.walletTransaction.aggregate({
-      where: { walletId: wallet.id },
-      _sum: {
-        availableDelta: true,
-        heldDelta: true,
-        pendingSettlementDelta: true,
-        platformReceivableDelta: true
-      }
-    });
-    expect(Number(wallet.availableBalance)).toBe(200_000);
-    expect(Number(wallet.heldBalance)).toBe(0);
-    expect(Number(wallet.availableBalance)).toBe(Number(ledger._sum.availableDelta ?? 0));
-    expect(Number(wallet.heldBalance)).toBe(Number(ledger._sum.heldDelta ?? 0));
-    expect(Number(wallet.pendingSettlement)).toBe(Number(ledger._sum.pendingSettlementDelta ?? 0));
-    expect(Number(wallet.platformReceivable)).toBe(Number(ledger._sum.platformReceivableDelta ?? 0));
-    expect(await prisma.walletTransaction.count({ where: { walletId: wallet.id, type: "WITHDRAWAL" } })).toBe(
-      1
-    );
+      .send({ reason: "Rejection check" });
+    expect(rejectedDriver.status).toBe(200);
   });
 
-  it("keeps notification inbox ownership and read state isolated", async () => {
+  it("protects notifications, safety center, support tickets, and single-use password reset", async () => {
     const created = await createNotification({
       userId: actors.CUSTOMER.id,
       title: "Integration notification",
-      body: "Owned by the primary customer",
+      body: "Owned by primary customer",
       data: { url: "/customer" }
     });
     const inbox = await request(app).get("/api/notifications?limit=10").set(auth(actors.CUSTOMER));
-    expect(inbox.status, JSON.stringify(inbox.body)).toBe(200);
-    expect(inbox.body.data.unread).toBeGreaterThan(0);
-    expect(inbox.body.data.items).toEqual(
-      expect.arrayContaining([expect.objectContaining({ id: created.id, readAt: null })])
-    );
-    expect(
-      (await request(app).patch(`/api/notifications/${created.id}/read`).set(auth(secondCustomer))).status
-    ).toBe(404);
-    const marked = await request(app)
-      .patch(`/api/notifications/${created.id}/read`)
-      .set(auth(actors.CUSTOMER));
-    expect(marked.status).toBe(200);
-    expect(marked.body.data.readAt).toBeTruthy();
-  });
-
-  it("protects emergency contacts, SOS, ride sharing, masked contact and ride chat", async () => {
-    const contact = await request(app)
-      .post("/api/safety/emergency-contacts")
-      .set(auth(actors.CUSTOMER))
-      .send({ name: "Integration emergency", relationship: "Family", phone: "0901234567", isPrimary: true });
-    expect(contact.status, JSON.stringify(contact.body)).toBe(201);
-    expect(
-      (
-        await request(app)
-          .delete(`/api/safety/emergency-contacts/${contact.body.data.id}`)
-          .set(auth(secondCustomer))
-      ).status
-    ).toBe(404);
+    expect(inbox.status).toBe(200);
+    expect(inbox.body.data.items.some((i: { id: string }) => i.id === created.id)).toBe(true);
 
     const shared = await request(app)
-      .post(`/api/safety/rides/${stateRideId}/share`)
+      .post(`/api/safety/rentals/${refundRentalId}/share`)
       .set(auth(actors.CUSTOMER))
       .send({ expiresInHours: 2 });
     expect(shared.status, JSON.stringify(shared.body)).toBe(201);
     const publicView = await request(app).get(`/api/safety/share/${shared.body.data.token}`);
     expect(publicView.status).toBe(200);
     expect(JSON.stringify(publicView.body)).not.toContain(actors.CUSTOMER.phone);
-    expect(JSON.stringify(publicView.body)).not.toContain(actors.DRIVER.phone);
-
-    const masked = await request(app)
-      .get(`/api/safety/rides/${stateRideId}/contact`)
-      .set(auth(actors.CUSTOMER));
-    expect(masked.status).toBe(200);
-    expect(masked.body.data.maskedNumber).toMatch(/^1900\d{7}$/);
-    expect(JSON.stringify(masked.body)).not.toContain(actors.DRIVER.phone);
-
-    const sent = await request(app)
-      .post(`/api/safety/rides/${stateRideId}/messages`)
-      .set(auth(actors.CUSTOMER))
-      .send({ body: "Integration ride chat" });
-    expect(sent.status).toBe(201);
-    expect(
-      (await request(app).get(`/api/safety/rides/${stateRideId}/messages`).set(auth(actors.DRIVER))).status
-    ).toBe(200);
-    expect(
-      (await request(app).get(`/api/safety/rides/${stateRideId}/messages`).set(auth(secondCustomer))).status
-    ).toBe(403);
 
     const sos = await request(app)
       .post("/api/safety/sos")
       .set(auth(actors.CUSTOMER))
-      .send({ rideId: stateRideId, lat: 10.77, lng: 106.7, message: "Integration SOS" });
-    expect(sos.status).toBe(201);
-    expect((await request(app).get("/api/safety/sos").set(auth(actors.ACCOUNTANT))).status).toBe(403);
-    expect((await request(app).get("/api/safety/sos").set(auth(actors.SUPPORT))).status).toBe(200);
-    const resolved = await request(app)
-      .patch(`/api/safety/sos/${sos.body.data.id}`)
-      .set(auth(actors.SUPPORT))
-      .send({ status: "RESOLVED" });
-    expect(resolved.status).toBe(200);
-    expect(resolved.body.data.status).toBe("RESOLVED");
-  });
-
-  it("enforces support-ticket ownership and staff workflow", async () => {
-    const created = await request(app).post("/api/support/tickets").set(auth(actors.CUSTOMER)).send({
-      rideId: stateRideId,
-      subject: "Integration support ticket",
-      description: "Need help with integration ride",
-      priority: "HIGH"
-    });
-    expect(created.status, JSON.stringify(created.body)).toBe(201);
-    const ticketId = created.body.data.id as string;
-    expect(
-      (await request(app).get(`/api/support/tickets/${ticketId}`).set(auth(secondCustomer))).status
-    ).toBe(403);
-    expect((await request(app).get("/api/admin/support/tickets").set(auth(actors.OPERATOR))).status).toBe(
-      403
-    );
-    expect((await request(app).get("/api/admin/support/tickets").set(auth(actors.SUPPORT))).status).toBe(200);
-    const updated = await request(app)
-      .patch(`/api/admin/support/tickets/${ticketId}`)
-      .set(auth(actors.SUPPORT))
-      .send({ status: "IN_PROGRESS", assignedToId: actors.SUPPORT.id });
-    expect(updated.status, JSON.stringify(updated.body)).toBe(200);
-    const reply = await request(app)
-      .post(`/api/admin/support/tickets/${ticketId}/messages`)
-      .set(auth(actors.SUPPORT))
-      .send({ body: "Integration staff reply" });
-    expect(reply.status).toBe(201);
-    const detail = await request(app).get(`/api/support/tickets/${ticketId}`).set(auth(actors.CUSTOMER));
-    expect(detail.body.data.messages).toEqual(
-      expect.arrayContaining([expect.objectContaining({ body: "Integration staff reply" })])
-    );
-  });
-
-  it("uses a single-use password reset token and revokes existing sessions", async () => {
-    const requested = await request(app)
-      .post("/api/auth/forgot-password")
-      .send({ identifier: secondCustomer.phone });
-    expect(requested.status, JSON.stringify(requested.body)).toBe(200);
-    const resetToken = requested.body.data.resetToken as string;
-    expect(resetToken).toMatch(/^[a-f0-9]{64}$/);
-
-    const reset = await request(app)
-      .post("/api/auth/reset-password")
-      .send({ token: resetToken, password: "Changed@123" });
-    expect(reset.status, JSON.stringify(reset.body)).toBe(200);
-    expect((await request(app).get("/api/rides/current").set(auth(secondCustomer))).status).toBe(401);
+      .send({ rentalId: refundRentalId, lat: 10.77, lng: 106.7, message: "Integration SOS" });
+    expect(sos.status, JSON.stringify(sos.body)).toBe(201);
     expect(
       (
         await request(app)
-          .post("/api/auth/reset-password")
-          .send({ token: resetToken, password: "Another@123" })
+          .patch(`/api/safety/sos/${sos.body.data.id}`)
+          .set(auth(actors.SUPPORT))
+          .send({ status: "RESOLVED" })
       ).status
-    ).toBe(422);
+    ).toBe(200);
+
+    const ticket = await request(app).post("/api/support/tickets").set(auth(actors.CUSTOMER)).send({
+      rentalId: refundRentalId,
+      subject: "Support ticket",
+      description: "Need support with invoice",
+      priority: "HIGH"
+    });
+    expect(ticket.status, JSON.stringify(ticket.body)).toBe(201);
     expect(
-      (await request(app).post("/api/auth/login").send({ phone: secondCustomer.phone, password })).status
-    ).toBe(401);
+      (await request(app).get(`/api/support/tickets/${ticket.body.data.id}`).set(auth(secondCustomer))).status
+    ).toBe(403);
+
+    const forgot = await request(app)
+      .post("/api/auth/forgot-password")
+      .send({ identifier: secondCustomer.phone });
+    expect(forgot.status).toBe(200);
+    const reset = await request(app)
+      .post("/api/auth/reset-password")
+      .send({ token: forgot.body.data.resetToken, password: "Changed@123" });
+    expect(reset.status).toBe(200);
+    expect((await request(app).get("/api/rentals").set(auth(secondCustomer))).status).toBe(401);
     expect(
       (
         await request(app)

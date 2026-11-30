@@ -1,8 +1,11 @@
 import {
   Prisma,
+  type PartnerLedgerType,
   type Payment,
   type PaymentMethod,
+  type PaymentPurpose,
   type PaymentStatus,
+  type PayeeType,
   type RefundStatus
 } from "@prisma/client";
 import { env } from "../../config/env";
@@ -32,7 +35,7 @@ async function customerLedger(
   tx: Db,
   input: {
     walletId: string;
-    rideId?: string;
+    rentalId?: string;
     topUpId?: string;
     amount: number;
     availableDelta?: number;
@@ -44,7 +47,7 @@ async function customerLedger(
       | "HOLD"
       | "CAPTURE"
       | "RELEASE"
-      | "RIDE_PAYMENT"
+      | "RENTAL_PAYMENT"
       | "SETTLEMENT"
       | "RECEIVABLE"
       | "REFUND"
@@ -55,8 +58,37 @@ async function customerLedger(
   return tx.customerWalletTransaction.create({
     data: {
       walletId: input.walletId,
-      rideId: input.rideId,
+      rentalId: input.rentalId,
       topUpId: input.topUpId,
+      amount: input.amount,
+      availableDelta: input.availableDelta ?? 0,
+      heldDelta: input.heldDelta ?? 0,
+      pendingSettlementDelta: input.pendingSettlementDelta ?? 0,
+      platformReceivableDelta: input.platformReceivableDelta ?? 0,
+      type: input.type,
+      description: input.description
+    }
+  });
+}
+
+async function ownerLedger(
+  tx: Db,
+  input: {
+    walletId: string;
+    rentalId?: string;
+    amount: number;
+    availableDelta?: number;
+    heldDelta?: number;
+    pendingSettlementDelta?: number;
+    platformReceivableDelta?: number;
+    type: PartnerLedgerType;
+    description: string;
+  }
+) {
+  return tx.ownerWalletTransaction.create({
+    data: {
+      walletId: input.walletId,
+      rentalId: input.rentalId,
       amount: input.amount,
       availableDelta: input.availableDelta ?? 0,
       heldDelta: input.heldDelta ?? 0,
@@ -72,31 +104,20 @@ async function driverLedger(
   tx: Db,
   input: {
     walletId: string;
-    rideId?: string;
+    rentalId?: string;
     amount: number;
     availableDelta?: number;
     heldDelta?: number;
     pendingSettlementDelta?: number;
     platformReceivableDelta?: number;
-    type:
-      | "RIDE_EARNING"
-      | "COMMISSION"
-      | "CASH_COLLECTION"
-      | "HOLD"
-      | "CAPTURE"
-      | "RELEASE"
-      | "SETTLEMENT"
-      | "RECEIVABLE"
-      | "WITHDRAWAL"
-      | "REFUND"
-      | "ADJUSTMENT";
+    type: PartnerLedgerType;
     description: string;
   }
 ) {
   return tx.walletTransaction.create({
     data: {
       walletId: input.walletId,
-      rideId: input.rideId,
+      rentalId: input.rentalId,
       amount: input.amount,
       availableDelta: input.availableDelta ?? 0,
       heldDelta: input.heldDelta ?? 0,
@@ -157,7 +178,11 @@ export async function createTopUp(userId: string, amount: number) {
   return { ...topUp, vietQr: createVietQrDetails(reference, amount, expiresAt) };
 }
 
-export async function holdCustomerWallet(tx: Db, input: { userId: string; rideId: string; amount: number }) {
+export async function holdCustomerWallet(
+  tx: Db,
+  input: { userId: string; rentalId: string; amount: number; description?: string }
+) {
+  if (input.amount <= 0) return;
   const wallet = await tx.customerWallet.upsert({
     where: { userId: input.userId },
     create: { userId: input.userId },
@@ -171,27 +196,27 @@ export async function holdCustomerWallet(tx: Db, input: { userId: string; rideId
     }
   });
   if (!held.count) {
-    throw new ApiError(422, "WALLET_INSUFFICIENT_BALANCE", "So du vi khong du de giu tien chuyen");
+    throw new ApiError(422, "WALLET_INSUFFICIENT_BALANCE", "So du vi khong du de thanh toan & giu coc");
   }
   await customerLedger(tx, {
     walletId: wallet.id,
-    rideId: input.rideId,
+    rentalId: input.rentalId,
     amount: 0,
     availableDelta: -input.amount,
     heldDelta: input.amount,
     type: "HOLD",
-    description: `Hold fare for ride ${input.rideId}`
+    description: input.description ?? `Hold rental & security deposit for ${input.rentalId}`
   });
   await writeFinancialAudit(tx, {
     actorId: input.userId,
     action: "WALLET_FUNDS_HELD",
-    entityType: "RIDE",
-    entityId: input.rideId,
+    entityType: "RENTAL",
+    entityId: input.rentalId,
     metadata: { amount: input.amount, walletId: wallet.id }
   });
 }
 
-async function createRefundRequestTx(
+export async function createRefundRequestTx(
   tx: Db,
   input: { payment: Payment; amount: number; reason: string; requestedById: string }
 ) {
@@ -210,7 +235,7 @@ async function createRefundRequestTx(
   const request = await tx.refundRequest.create({
     data: {
       paymentId: input.payment.id,
-      rideId: input.payment.rideId,
+      rentalId: input.payment.rentalId,
       customerId: input.payment.customerId,
       amount: input.amount,
       reason: input.reason,
@@ -224,11 +249,11 @@ async function createRefundRequestTx(
   });
   await customerLedger(tx, {
     walletId: wallet.id,
-    rideId: input.payment.rideId,
+    rentalId: input.payment.rentalId,
     amount: input.amount,
     pendingSettlementDelta: input.amount,
     type: "SETTLEMENT",
-    description: `Pending refund request ${request.id}`
+    description: `Pending refund/deposit release ${request.id}`
   });
   await tx.payment.update({ where: { id: input.payment.id }, data: { status: "REFUND_PENDING" } });
   await writeFinancialAudit(tx, {
@@ -236,319 +261,61 @@ async function createRefundRequestTx(
     action: "REFUND_REQUESTED",
     entityType: "REFUND_REQUEST",
     entityId: request.id,
-    metadata: { paymentId: input.payment.id, rideId: input.payment.rideId, amount: input.amount }
+    metadata: { paymentId: input.payment.id, rentalId: input.payment.rentalId, amount: input.amount }
   });
   return request;
 }
 
-export async function requestRideRefund(
+export async function requestRentalRefund(
   userId: string,
-  rideId: string,
+  rentalId: string,
   input: { amount: number; reason: string }
 ) {
   return prisma.$transaction(
     async (tx) => {
-      const payment = await tx.payment.findFirst({ where: { rideId, customerId: userId } });
-      if (!payment) throw new ApiError(404, "PAYMENT_NOT_FOUND", "Khong tim thay giao dich");
-      if (!["PAID", "PARTIALLY_PAID", "REFUND_PENDING"].includes(payment.status)) {
-        throw new ApiError(409, "PAYMENT_NOT_REFUNDABLE", "Giao dich chua the hoan tien");
-      }
+      const payment = await tx.payment.findFirst({
+        where: { rentalId, customerId: userId, status: { in: ["PAID", "PARTIALLY_PAID", "REFUND_PENDING"] } },
+        orderBy: { createdAt: "desc" }
+      });
+      if (!payment) throw new ApiError(404, "PAYMENT_NOT_FOUND", "Khong tim thay giao dich hop le");
       return createRefundRequestTx(tx, { payment, ...input, requestedById: userId });
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
   );
 }
 
-export async function refundCustomerWalletRide(tx: Db, rideId: string, actorId?: string) {
-  return settleCancelledRidePayment(tx, rideId, 0, actorId);
-}
-
-export async function settleCancelledRidePayment(
-  tx: Db,
-  rideId: string,
-  cancellationFee: number,
-  actorId?: string
-) {
-  const ride = await tx.ride.findUniqueOrThrow({ where: { id: rideId } });
-  const payment = await tx.payment.findUnique({ where: { rideId } });
-  if (!payment) {
-    if (cancellationFee > 0) {
-      const created = await tx.payment.create({
-        data: {
-          rideId,
-          customerId: ride.customerId,
-          amount: cancellationFee,
-          method: ride.paymentMethod,
-          status: "PENDING"
-        }
-      });
-      await writeFinancialAudit(tx, {
-        actorId: actorId ?? ride.customerId,
-        action: "CANCELLATION_FEE_CREATED",
-        entityType: "PAYMENT",
-        entityId: created.id,
-        metadata: { rideId, amount: cancellationFee }
-      });
-    }
-    return { collected: false, refundRequestId: null, releasedAmount: 0 };
-  }
-
-  if (payment.method === "WALLET" && payment.status === "AUTHORIZED") {
-    const authorized = Number(payment.authorizedAmount || payment.amount);
-    const captured = Math.min(cancellationFee, authorized);
-    const released = authorized - captured;
-    const wallet = await tx.customerWallet.findUniqueOrThrow({ where: { userId: payment.customerId } });
-    await tx.customerWallet.update({
-      where: { id: wallet.id },
-      data: {
-        heldBalance: { decrement: authorized },
-        availableBalance: { increment: released }
-      }
-    });
-    if (captured > 0) {
-      await customerLedger(tx, {
-        walletId: wallet.id,
-        rideId,
-        amount: -captured,
-        heldDelta: -captured,
-        type: "CAPTURE",
-        description: `Capture cancellation fee for ride ${rideId}`
-      });
-    }
-    if (released > 0) {
-      await customerLedger(tx, {
-        walletId: wallet.id,
-        rideId,
-        amount: 0,
-        availableDelta: released,
-        heldDelta: -released,
-        type: "RELEASE",
-        description: `Release unused hold for cancelled ride ${rideId}`
-      });
-    }
-    await tx.payment.update({
-      where: { id: payment.id },
-      data: {
-        amount: cancellationFee,
-        capturedAmount: captured,
-        status: captured > 0 ? "PAID" : "VOIDED",
-        paidAt: captured > 0 ? new Date() : null
-      }
-    });
-    await writeFinancialAudit(tx, {
-      actorId: actorId ?? ride.customerId,
-      action: "WALLET_HOLD_SETTLED_ON_CANCELLATION",
-      entityType: "PAYMENT",
-      entityId: payment.id,
-      metadata: { rideId, captured, released }
-    });
-    return { collected: captured > 0, refundRequestId: null, releasedAmount: released };
-  }
-
-  if (payment.status === "PENDING") {
-    await tx.payment.update({
-      where: { id: payment.id },
-      data: cancellationFee > 0 ? { amount: cancellationFee } : { status: "VOIDED" }
-    });
-    await writeFinancialAudit(tx, {
-      actorId: actorId ?? ride.customerId,
-      action: cancellationFee > 0 ? "CANCELLATION_PAYMENT_ADJUSTED" : "PAYMENT_VOIDED",
-      entityType: "PAYMENT",
-      entityId: payment.id,
-      metadata: { rideId, cancellationFee }
-    });
-    return { collected: false, refundRequestId: null, releasedAmount: 0 };
-  }
-
-  const refundable = Math.max(0, capturedAmount(payment) - cancellationFee);
-  const refund =
-    refundable > 0
-      ? await createRefundRequestTx(tx, {
-          payment,
-          amount: refundable,
-          reason: `Refund after ride cancellation ${rideId}`,
-          requestedById: actorId ?? ride.customerId
-        })
-      : null;
-  return {
-    collected: cancellationFee > 0 && capturedAmount(payment) >= cancellationFee,
-    refundRequestId: refund?.id ?? null,
-    releasedAmount: 0
-  };
-}
-
-export async function reconcileCompletedRidePayment(
+export async function createRentalPayment(
   tx: Db,
   input: {
-    rideId: string;
-    customerId: string;
+    userId: string;
+    rentalId: string;
+    rentalComponentAmount: number;
+    depositHoldAmount: number;
     method: PaymentMethod;
-    finalAmount: number;
-    actorId?: string;
+    purpose?: PaymentPurpose;
   }
 ) {
-  const payment = await tx.payment.findUnique({ where: { rideId: input.rideId } });
-  if (input.method === "CASH") {
-    if (payment) return payment;
-    const created = await tx.payment.create({
-      data: {
-        rideId: input.rideId,
-        customerId: input.customerId,
-        amount: input.finalAmount,
-        capturedAmount: input.finalAmount,
-        method: "CASH",
-        status: "PAID",
-        paidAt: new Date()
-      }
-    });
-    await writeFinancialAudit(tx, {
-      actorId: input.actorId,
-      action: "CASH_PAYMENT_RECORDED",
-      entityType: "PAYMENT",
-      entityId: created.id,
-      metadata: { rideId: input.rideId, amount: input.finalAmount }
-    });
-    return created;
-  }
-  if (!payment) throw new ApiError(409, "PAYMENT_REQUIRED", "Chuyen chua co giao dich thanh toan");
+  const totalAmount = Math.round(input.rentalComponentAmount + input.depositHoldAmount);
+  const purpose = input.purpose ?? "RENTAL_INITIAL";
 
-  if (input.method === "WALLET" && payment.status === "AUTHORIZED") {
-    const wallet = await tx.customerWallet.findUniqueOrThrow({ where: { userId: input.customerId } });
-    const locked = await tx.customerWallet.update({
-      where: { id: wallet.id },
-      data: { updatedAt: new Date() }
-    });
-    const authorized = Number(payment.authorizedAmount || payment.amount);
-    const heldCapture = Math.min(authorized, input.finalAmount);
-    const released = Math.max(0, authorized - heldCapture);
-    const extra = Math.max(0, input.finalAmount - authorized);
-    const availableCapture = Math.min(extra, Number(locked.availableBalance));
-    const receivable = extra - availableCapture;
-
-    await tx.customerWallet.update({
-      where: { id: wallet.id },
-      data: {
-        availableBalance: { increment: released - availableCapture },
-        heldBalance: { decrement: authorized },
-        platformReceivable: { increment: receivable }
-      }
-    });
-    if (heldCapture > 0) {
-      await customerLedger(tx, {
-        walletId: wallet.id,
-        rideId: input.rideId,
-        amount: -heldCapture,
-        heldDelta: -heldCapture,
-        type: "CAPTURE",
-        description: `Capture held fare for ride ${input.rideId}`
-      });
-    }
-    if (released > 0) {
-      await customerLedger(tx, {
-        walletId: wallet.id,
-        rideId: input.rideId,
-        amount: 0,
-        availableDelta: released,
-        heldDelta: -released,
-        type: "RELEASE",
-        description: `Release unused fare hold for ride ${input.rideId}`
-      });
-    }
-    if (availableCapture > 0) {
-      await customerLedger(tx, {
-        walletId: wallet.id,
-        rideId: input.rideId,
-        amount: -availableCapture,
-        availableDelta: -availableCapture,
-        type: "CAPTURE",
-        description: `Capture additional fare for ride ${input.rideId}`
-      });
-    }
-    if (receivable > 0) {
-      await customerLedger(tx, {
-        walletId: wallet.id,
-        rideId: input.rideId,
-        amount: receivable,
-        platformReceivableDelta: receivable,
-        type: "RECEIVABLE",
-        description: `Outstanding final fare for ride ${input.rideId}`
-      });
-    }
-    const captured = heldCapture + availableCapture;
-    const updated = await tx.payment.update({
-      where: { id: payment.id },
-      data: {
-        amount: input.finalAmount,
-        capturedAmount: captured,
-        status: receivable > 0 ? "PARTIALLY_PAID" : "PAID",
-        paidAt: new Date()
-      }
-    });
-    await writeFinancialAudit(tx, {
-      actorId: input.actorId,
-      action: "WALLET_PAYMENT_CAPTURED",
-      entityType: "PAYMENT",
-      entityId: payment.id,
-      metadata: { rideId: input.rideId, authorized, captured, released, receivable }
-    });
-    return updated;
-  }
-
-  if (!["PAID", "PARTIALLY_PAID", "REFUND_PENDING"].includes(payment.status)) {
-    throw new ApiError(409, "PAYMENT_REQUIRED", "Chuyen chua duoc thanh toan");
-  }
-  const paid = capturedAmount(payment);
-  const difference = input.finalAmount - paid;
-  if (difference < 0) {
-    await createRefundRequestTx(tx, {
-      payment,
-      amount: Math.abs(difference),
-      reason: `Final fare lower than prepaid amount for ride ${input.rideId}`,
-      requestedById: input.actorId ?? input.customerId
-    });
-  } else if (difference > 0) {
-    const wallet = await tx.customerWallet.upsert({
-      where: { userId: input.customerId },
-      create: { userId: input.customerId, platformReceivable: difference },
-      update: { platformReceivable: { increment: difference } }
-    });
-    await customerLedger(tx, {
-      walletId: wallet.id,
-      rideId: input.rideId,
-      amount: difference,
-      platformReceivableDelta: difference,
-      type: "RECEIVABLE",
-      description: `Outstanding prepaid fare for ride ${input.rideId}`
-    });
-    await tx.payment.update({
-      where: { id: payment.id },
-      data: { amount: input.finalAmount, status: "PARTIALLY_PAID" }
-    });
-  }
-  await writeFinancialAudit(tx, {
-    actorId: input.actorId,
-    action: "PREPAID_PAYMENT_RECONCILED",
-    entityType: "PAYMENT",
-    entityId: payment.id,
-    metadata: { rideId: input.rideId, paid, finalAmount: input.finalAmount, difference }
-  });
-  return tx.payment.findUniqueOrThrow({ where: { id: payment.id } });
-}
-
-export async function createRidePayment(
-  tx: Db,
-  input: { userId: string; rideId: string; amount: number; method: PaymentMethod }
-) {
   if (input.method === "WALLET") {
-    await holdCustomerWallet(tx, input);
+    await holdCustomerWallet(tx, {
+      userId: input.userId,
+      rentalId: input.rentalId,
+      amount: totalAmount,
+      description: `Hold rental (${input.rentalComponentAmount}) + deposit (${input.depositHoldAmount})`
+    });
     const payment = await tx.payment.create({
       data: {
-        rideId: input.rideId,
+        rentalId: input.rentalId,
         customerId: input.userId,
-        amount: input.amount,
-        authorizedAmount: input.amount,
+        purpose,
+        amount: totalAmount,
+        rentalComponentAmount: input.rentalComponentAmount,
+        depositHoldAmount: input.depositHoldAmount,
+        authorizedAmount: totalAmount,
         method: "WALLET",
-        provider: "GORIDE_WALLET",
+        provider: "GORENT_WALLET",
         status: "AUTHORIZED"
       }
     });
@@ -557,22 +324,27 @@ export async function createRidePayment(
       action: "WALLET_PAYMENT_AUTHORIZED",
       entityType: "PAYMENT",
       entityId: payment.id,
-      metadata: { rideId: input.rideId, amount: input.amount }
+      metadata: { rentalId: input.rentalId, totalAmount, depositHoldAmount: input.depositHoldAmount }
     });
     return payment;
   }
+
   if (input.method === "VIETQR") {
-    const reference = createPaymentReference("RIDE");
-    const expiresAt = new Date(Date.now() + env.vietQrPaymentTtlMinutes * 60_000);
+    const reference = createPaymentReference("RENTAL");
+    const expiresAt = new Date(Date.now() + env.rentalPaymentTtlMinutes * 60_000);
     const payment = await tx.payment.create({
       data: {
-        rideId: input.rideId,
+        rentalId: input.rentalId,
         customerId: input.userId,
-        amount: input.amount,
+        purpose,
+        amount: totalAmount,
+        rentalComponentAmount: input.rentalComponentAmount,
+        depositHoldAmount: input.depositHoldAmount,
         method: "VIETQR",
         provider: "VIETQR",
         paymentReference: reference,
-        expiresAt
+        expiresAt,
+        status: "PENDING"
       }
     });
     await writeFinancialAudit(tx, {
@@ -580,79 +352,524 @@ export async function createRidePayment(
       action: "VIETQR_PAYMENT_CREATED",
       entityType: "PAYMENT",
       entityId: payment.id,
-      metadata: { rideId: input.rideId, amount: input.amount, reference }
+      metadata: { rentalId: input.rentalId, totalAmount, reference }
     });
     return payment;
   }
-  return null;
+
+  // CASH payment: recorded as PENDING until completion or handover
+  const payment = await tx.payment.create({
+    data: {
+      rentalId: input.rentalId,
+      customerId: input.userId,
+      purpose,
+      amount: totalAmount,
+      rentalComponentAmount: input.rentalComponentAmount,
+      depositHoldAmount: input.depositHoldAmount,
+      method: "CASH",
+      status: "PENDING"
+    }
+  });
+  return payment;
 }
 
-export async function settleDriverRide(
+export async function settleCancelledRentalPayment(
+  tx: Db,
+  rentalId: string,
+  cancellationFee: number,
+  actorId?: string
+) {
+  const rental = await tx.rentalBooking.findUniqueOrThrow({ where: { id: rentalId } });
+  const payments = await tx.payment.findMany({ where: { rentalId } });
+  let totalCollected = 0;
+
+  for (const payment of payments) {
+    if (payment.method === "WALLET" && payment.status === "AUTHORIZED") {
+      const authorized = Number(payment.authorizedAmount || payment.amount);
+      const feeToTake = Math.max(0, cancellationFee - totalCollected);
+      const captured = Math.min(feeToTake, authorized);
+      const released = authorized - captured;
+      totalCollected += captured;
+      const wallet = await tx.customerWallet.findUniqueOrThrow({ where: { userId: payment.customerId } });
+      await tx.customerWallet.update({
+        where: { id: wallet.id },
+        data: {
+          heldBalance: { decrement: authorized },
+          availableBalance: { increment: released }
+        }
+      });
+      if (captured > 0) {
+        await customerLedger(tx, {
+          walletId: wallet.id,
+          rentalId,
+          amount: -captured,
+          heldDelta: -captured,
+          type: "CAPTURE",
+          description: `Capture cancellation fee for rental ${rental.bookingCode}`
+        });
+      }
+      if (released > 0) {
+        await customerLedger(tx, {
+          walletId: wallet.id,
+          rentalId,
+          amount: 0,
+          availableDelta: released,
+          heldDelta: -released,
+          type: "RELEASE",
+          description: `Release hold on cancelled rental ${rental.bookingCode}`
+        });
+      }
+      await tx.payment.update({
+        where: { id: payment.id },
+        data: {
+          amount: captured,
+          capturedAmount: captured,
+          status: captured > 0 ? "PAID" : "VOIDED",
+          paidAt: captured > 0 ? new Date() : null
+        }
+      });
+      continue;
+    }
+
+    if (payment.status === "PENDING") {
+      const feeRemaining = Math.max(0, cancellationFee - totalCollected);
+      await tx.payment.update({
+        where: { id: payment.id },
+        data: feeRemaining > 0 ? { amount: feeRemaining } : { status: "VOIDED" }
+      });
+      continue;
+    }
+
+    if (["PAID", "PARTIALLY_PAID"].includes(payment.status)) {
+      const paid = capturedAmount(payment);
+      const feeRemaining = Math.max(0, cancellationFee - totalCollected);
+      const feeKept = Math.min(paid, feeRemaining);
+      totalCollected += feeKept;
+      const refundable = Math.max(0, paid - feeKept);
+      if (refundable > 0) {
+        await createRefundRequestTx(tx, {
+          payment,
+          amount: refundable,
+          reason: `Hoan tien huy don ${rental.bookingCode}`,
+          requestedById: actorId ?? rental.customerId
+        });
+      }
+    }
+  }
+
+  await writeFinancialAudit(tx, {
+    actorId: actorId ?? rental.customerId,
+    action: "RENTAL_CANCEL_PAYMENT_SETTLED",
+    entityType: "RENTAL",
+    entityId: rentalId,
+    metadata: { cancellationFee, totalCollected }
+  });
+  return { collected: totalCollected >= cancellationFee, totalCollected };
+}
+
+export async function reconcileCompletedRentalSettlement(
   tx: Db,
   input: {
-    rideId: string;
-    driverId: string;
-    grossFare: number;
-    paymentMethod: PaymentMethod;
-    commissionRate: number;
+    rentalId: string;
+    customerId: string;
+    finalTotal: number;
+    depositRefundedAmount: number;
     actorId?: string;
   }
 ) {
-  const commission = Math.round(input.grossFare * input.commissionRate);
-  const netEarning = input.grossFare - commission;
+  const payments = await tx.payment.findMany({
+    where: { rentalId: input.rentalId, status: { not: "VOIDED" } },
+    orderBy: { createdAt: "asc" }
+  });
+  const primary = payments[0];
+  if (!primary) {
+    return tx.payment.create({
+      data: {
+        rentalId: input.rentalId,
+        customerId: input.customerId,
+        amount: input.finalTotal,
+        rentalComponentAmount: input.finalTotal,
+        capturedAmount: input.finalTotal,
+        method: "CASH",
+        status: "PAID",
+        paidAt: new Date()
+      }
+    });
+  }
+
+  if (primary.method === "CASH") {
+    await tx.payment.update({
+      where: { id: primary.id },
+      data: {
+        amount: input.finalTotal,
+        rentalComponentAmount: input.finalTotal,
+        depositHoldAmount: 0,
+        capturedAmount: input.finalTotal,
+        status: "PAID",
+        paidAt: new Date()
+      }
+    });
+    return primary;
+  }
+
+  if (primary.method === "WALLET") {
+    const authorizedPayments = payments.filter((p) => p.method === "WALLET" && p.status === "AUTHORIZED");
+    const totalAuthorized = authorizedPayments.reduce(
+      (sum, p) => sum + Number(p.authorizedAmount || p.amount),
+      0
+    );
+    const alreadyCaptured = payments
+      .filter((p) => p.status === "PAID" || p.status === "PARTIALLY_PAID")
+      .reduce((sum, p) => sum + capturedAmount(p), 0);
+
+    const remainingOwed = Math.max(0, input.finalTotal - alreadyCaptured);
+    const heldCapture = Math.min(totalAuthorized, remainingOwed);
+    const released = Math.max(0, totalAuthorized - heldCapture);
+    const extraNeeded = Math.max(0, remainingOwed - heldCapture);
+
+    const wallet = await tx.customerWallet.upsert({
+      where: { userId: input.customerId },
+      create: { userId: input.customerId },
+      update: { updatedAt: new Date() }
+    });
+    const availableCapture = Math.min(extraNeeded, Number(wallet.availableBalance));
+    const receivable = extraNeeded - availableCapture;
+
+    if (totalAuthorized > 0 || availableCapture > 0 || receivable > 0) {
+      await tx.customerWallet.update({
+        where: { id: wallet.id },
+        data: {
+          availableBalance: { increment: released - availableCapture },
+          heldBalance: { decrement: totalAuthorized },
+          platformReceivable: { increment: receivable }
+        }
+      });
+    }
+    if (heldCapture > 0) {
+      await customerLedger(tx, {
+        walletId: wallet.id,
+        rentalId: input.rentalId,
+        amount: -heldCapture,
+        heldDelta: -heldCapture,
+        type: "CAPTURE",
+        description: `Capture rental & extra charges for ${input.rentalId}`
+      });
+    }
+    if (released > 0) {
+      await customerLedger(tx, {
+        walletId: wallet.id,
+        rentalId: input.rentalId,
+        amount: 0,
+        availableDelta: released,
+        heldDelta: -released,
+        type: "RELEASE",
+        description: `Release unused deposit hold for ${input.rentalId}`
+      });
+    }
+    if (availableCapture > 0) {
+      await customerLedger(tx, {
+        walletId: wallet.id,
+        rentalId: input.rentalId,
+        amount: -availableCapture,
+        availableDelta: -availableCapture,
+        type: "CAPTURE",
+        description: `Capture additional checkout charges for ${input.rentalId}`
+      });
+    }
+    if (receivable > 0) {
+      await customerLedger(tx, {
+        walletId: wallet.id,
+        rentalId: input.rentalId,
+        amount: receivable,
+        platformReceivableDelta: receivable,
+        type: "RECEIVABLE",
+        description: `Outstanding rental balance for ${input.rentalId}`
+      });
+    }
+
+    const totalCapturedOnPrimary = heldCapture + availableCapture;
+    await tx.payment.update({
+      where: { id: primary.id },
+      data: {
+        amount: input.finalTotal,
+        capturedAmount: totalCapturedOnPrimary,
+        status: receivable > 0 ? "PARTIALLY_PAID" : "PAID",
+        paidAt: new Date()
+      }
+    });
+    for (const extraP of authorizedPayments.slice(1)) {
+      await tx.payment.update({
+        where: { id: extraP.id },
+        data: { status: "PAID", paidAt: new Date() }
+      });
+    }
+    await writeFinancialAudit(tx, {
+      actorId: input.actorId,
+      action: "WALLET_RENTAL_SETTLED",
+      entityType: "PAYMENT",
+      entityId: primary.id,
+      metadata: {
+        rentalId: input.rentalId,
+        totalAuthorized,
+        heldCapture,
+        released,
+        availableCapture,
+        receivable
+      }
+    });
+    return primary;
+  }
+
+  // VIETQR settlement
+  const paidTotal = payments
+    .filter((p) => ["PAID", "PARTIALLY_PAID", "REFUND_PENDING"].includes(p.status))
+    .reduce((sum, p) => sum + capturedAmount(p), 0);
+  if (paidTotal === 0) {
+    throw new ApiError(409, "PAYMENT_REQUIRED", "Don thue chua duoc thanh toan VietQR");
+  }
+  const diff = input.finalTotal - paidTotal;
+  if (diff < 0) {
+    await createRefundRequestTx(tx, {
+      payment: primary,
+      amount: Math.abs(diff),
+      reason: `Hoan coc du sau quyet toan don ${input.rentalId}`,
+      requestedById: input.actorId ?? input.customerId
+    });
+  } else if (diff > 0) {
+    const wallet = await tx.customerWallet.upsert({
+      where: { userId: input.customerId },
+      create: { userId: input.customerId, platformReceivable: diff },
+      update: { platformReceivable: { increment: diff } }
+    });
+    await customerLedger(tx, {
+      walletId: wallet.id,
+      rentalId: input.rentalId,
+      amount: diff,
+      platformReceivableDelta: diff,
+      type: "RECEIVABLE",
+      description: `Outstanding post-rental charge for ${input.rentalId}`
+    });
+    await tx.payment.update({
+      where: { id: primary.id },
+      data: { amount: input.finalTotal, status: "PARTIALLY_PAID" }
+    });
+  }
+  return primary;
+}
+
+export async function settleOwnerRental(
+  tx: Db,
+  input: {
+    rentalId: string;
+    ownerId: string;
+    ownerUserId: string;
+    grossAmount: number;
+    commissionAmount: number;
+    withholdingTaxAmount: number;
+    taxableBase: number;
+    taxRate: number;
+    taxRuleCode: string;
+    passthroughAmount: number;
+    paymentMethod: PaymentMethod;
+    actorId?: string;
+  }
+) {
+  const netCredit = Math.max(
+    0,
+    input.grossAmount - input.commissionAmount - input.withholdingTaxAmount + input.passthroughAmount
+  );
+  const isCash = input.paymentMethod === "CASH";
+  const amountOwedToPlatform = input.commissionAmount + input.withholdingTaxAmount;
+
+  const wallet = await tx.ownerWallet.upsert({
+    where: { ownerId: input.ownerId },
+    create: {
+      ownerId: input.ownerId,
+      pendingSettlement: isCash ? 0 : netCredit,
+      platformReceivable: isCash ? amountOwedToPlatform : 0
+    },
+    update: isCash
+      ? { platformReceivable: { increment: amountOwedToPlatform } }
+      : { pendingSettlement: { increment: netCredit } }
+  });
+
+  if (input.grossAmount > 0) {
+    await ownerLedger(tx, {
+      walletId: wallet.id,
+      rentalId: input.rentalId,
+      amount: input.grossAmount,
+      pendingSettlementDelta: isCash ? 0 : input.grossAmount,
+      type: "RENTAL_EARNING",
+      description: `Gross partner rental income (${input.paymentMethod})`
+    });
+  }
+  if (input.commissionAmount > 0) {
+    await ownerLedger(tx, {
+      walletId: wallet.id,
+      rentalId: input.rentalId,
+      amount: -input.commissionAmount,
+      pendingSettlementDelta: isCash ? 0 : -input.commissionAmount,
+      platformReceivableDelta: isCash ? input.commissionAmount : 0,
+      type: "COMMISSION",
+      description: `Platform commission`
+    });
+  }
+  if (input.withholdingTaxAmount > 0) {
+    await ownerLedger(tx, {
+      walletId: wallet.id,
+      rentalId: input.rentalId,
+      amount: -input.withholdingTaxAmount,
+      pendingSettlementDelta: isCash ? 0 : -input.withholdingTaxAmount,
+      platformReceivableDelta: isCash ? input.withholdingTaxAmount : 0,
+      type: "TAX_WITHHOLDING",
+      description: `Khấu trừ thuế hộ (${input.taxRuleCode})`
+    });
+    await tx.taxWithholding.create({
+      data: {
+        rentalId: input.rentalId,
+        payeeType: "OWNER",
+        payeeUserId: input.ownerUserId,
+        taxRuleCode: input.taxRuleCode,
+        taxableBase: input.taxableBase,
+        taxRate: input.taxRate,
+        taxAmount: input.withholdingTaxAmount
+      }
+    });
+  }
+  if (input.passthroughAmount > 0) {
+    await ownerLedger(tx, {
+      walletId: wallet.id,
+      rentalId: input.rentalId,
+      amount: input.passthroughAmount,
+      pendingSettlementDelta: isCash ? 0 : input.passthroughAmount,
+      type: "EXTRA_CHARGE_EARNING",
+      description: "Thu hộ chi phí (VETC/bến bãi/phạt nguội)"
+    });
+  }
+  if (isCash) {
+    await ownerLedger(tx, {
+      walletId: wallet.id,
+      rentalId: input.rentalId,
+      amount: input.grossAmount + input.passthroughAmount,
+      type: "CASH_COLLECTION",
+      description: "Khách thanh toán tiền mặt trực tiếp cho chủ xe"
+    });
+  }
+  await writeFinancialAudit(tx, {
+    actorId: input.actorId,
+    action: "OWNER_RENTAL_SETTLED",
+    entityType: "RENTAL",
+    entityId: input.rentalId,
+    metadata: {
+      ownerId: input.ownerId,
+      grossAmount: input.grossAmount,
+      commissionAmount: input.commissionAmount,
+      withholdingTaxAmount: input.withholdingTaxAmount,
+      netCredit
+    }
+  });
+}
+
+export async function settleDriverRental(
+  tx: Db,
+  input: {
+    rentalId: string;
+    driverId: string;
+    driverUserId: string;
+    grossAmount: number;
+    commissionAmount: number;
+    withholdingTaxAmount: number;
+    taxRate: number;
+    taxRuleCode: string;
+    paymentMethod: PaymentMethod;
+    actorId?: string;
+  }
+) {
+  if (input.grossAmount <= 0) return;
+  const netCredit = Math.max(0, input.grossAmount - input.commissionAmount - input.withholdingTaxAmount);
   const isCash = input.paymentMethod === "CASH";
   const wallet = await tx.driverWallet.upsert({
     where: { driverId: input.driverId },
     create: {
       driverId: input.driverId,
-      pendingSettlement: isCash ? 0 : netEarning,
-      platformReceivable: isCash ? commission : 0
+      pendingSettlement: isCash ? 0 : netCredit,
+      platformReceivable: isCash ? input.commissionAmount + input.withholdingTaxAmount : 0
     },
     update: isCash
-      ? { platformReceivable: { increment: commission } }
-      : { pendingSettlement: { increment: netEarning } }
+      ? { platformReceivable: { increment: input.commissionAmount + input.withholdingTaxAmount } }
+      : { pendingSettlement: { increment: netCredit } }
   });
   await driverLedger(tx, {
     walletId: wallet.id,
-    rideId: input.rideId,
-    amount: input.grossFare,
-    pendingSettlementDelta: isCash ? 0 : input.grossFare,
-    type: "RIDE_EARNING",
-    description: `Gross fare (${input.paymentMethod})`
+    rentalId: input.rentalId,
+    amount: input.grossAmount,
+    pendingSettlementDelta: isCash ? 0 : input.grossAmount,
+    type: "RENTAL_EARNING",
+    description: `Thù lao lái xe/giao nhận (${input.paymentMethod})`
   });
-  await driverLedger(tx, {
-    walletId: wallet.id,
-    rideId: input.rideId,
-    amount: -commission,
-    pendingSettlementDelta: isCash ? 0 : -commission,
-    platformReceivableDelta: isCash ? commission : 0,
-    type: "COMMISSION",
-    description: `Platform commission ${(input.commissionRate * 100).toFixed(1)}%`
-  });
-  if (isCash) {
+  if (input.commissionAmount > 0) {
     await driverLedger(tx, {
       walletId: wallet.id,
-      rideId: input.rideId,
-      amount: input.grossFare,
-      type: "CASH_COLLECTION",
-      description: "Cash fare collected directly by driver"
+      rentalId: input.rentalId,
+      amount: -input.commissionAmount,
+      pendingSettlementDelta: isCash ? 0 : -input.commissionAmount,
+      platformReceivableDelta: isCash ? input.commissionAmount : 0,
+      type: "COMMISSION",
+      description: "Phí nền tảng dịch vụ tài xế"
     });
   }
-  await writeFinancialAudit(tx, {
-    actorId: input.actorId,
-    action: "DRIVER_RIDE_SETTLEMENT_CREATED",
-    entityType: "RIDE",
-    entityId: input.rideId,
-    metadata: {
-      driverId: input.driverId,
-      grossFare: input.grossFare,
-      commission,
-      netEarning,
-      paymentMethod: input.paymentMethod,
-      bucket: isCash ? "PLATFORM_RECEIVABLE" : "PENDING_SETTLEMENT"
-    }
-  });
-  return { grossFare: input.grossFare, commission, netEarning, pendingSettlement: isCash ? 0 : netEarning };
+  if (input.withholdingTaxAmount > 0) {
+    await driverLedger(tx, {
+      walletId: wallet.id,
+      rentalId: input.rentalId,
+      amount: -input.withholdingTaxAmount,
+      pendingSettlementDelta: isCash ? 0 : -input.withholdingTaxAmount,
+      platformReceivableDelta: isCash ? input.withholdingTaxAmount : 0,
+      type: "TAX_WITHHOLDING",
+      description: `Khấu trừ thuế hộ (${input.taxRuleCode})`
+    });
+    await tx.taxWithholding.create({
+      data: {
+        rentalId: input.rentalId,
+        payeeType: "DRIVER",
+        payeeUserId: input.driverUserId,
+        taxRuleCode: input.taxRuleCode,
+        taxableBase: input.grossAmount - input.commissionAmount,
+        taxRate: input.taxRate,
+        taxAmount: input.withholdingTaxAmount
+      }
+    });
+  }
+}
+
+export async function settleOwnerPendingBalances() {
+  const wallets = await prisma.ownerWallet.findMany({ where: { pendingSettlement: { gt: 0 } } });
+  let settled = 0;
+  let amount = 0;
+  for (const wallet of wallets) {
+    const value = Number(wallet.pendingSettlement);
+    await prisma.$transaction(async (tx) => {
+      const claimed = await tx.ownerWallet.updateMany({
+        where: { id: wallet.id, pendingSettlement: wallet.pendingSettlement },
+        data: {
+          pendingSettlement: { decrement: value },
+          availableBalance: { increment: value }
+        }
+      });
+      if (!claimed.count) return;
+      await ownerLedger(tx, {
+        walletId: wallet.id,
+        amount: value,
+        availableDelta: value,
+        pendingSettlementDelta: -value,
+        type: "SETTLEMENT",
+        description: "Kết chuyển doanh thu chủ xe định kỳ"
+      });
+      settled++;
+      amount += value;
+    });
+  }
+  return { settled, amount };
 }
 
 export async function settleDriverPendingBalances() {
@@ -676,13 +893,7 @@ export async function settleDriverPendingBalances() {
         availableDelta: value,
         pendingSettlementDelta: -value,
         type: "SETTLEMENT",
-        description: "Periodic provider settlement"
-      });
-      await writeFinancialAudit(tx, {
-        action: "DRIVER_PENDING_SETTLEMENT_RELEASED",
-        entityType: "DRIVER_WALLET",
-        entityId: wallet.id,
-        metadata: { amount: value }
+        description: "Kết chuyển thu nhập tài xế định kỳ"
       });
       settled++;
       amount += value;
@@ -691,23 +902,69 @@ export async function settleDriverPendingBalances() {
   return { settled, amount };
 }
 
-async function getDriverByUserId(userId: string) {
-  const driver = await prisma.driverProfile.findUnique({
+export async function getOwnerWallet(userId: string) {
+  const owner = await prisma.ownerProfile.findUnique({
     where: { userId },
-    select: { id: true, totalRides: true }
+    select: { id: true, totalRentals: true, commissionRate: true, taxProfileType: true }
   });
-  if (!driver) throw new ApiError(404, "DRIVER_PROFILE_NOT_FOUND", "Chua co ho so tai xe");
-  return driver;
+  if (!owner) throw new ApiError(404, "OWNER_PROFILE_NOT_FOUND", "Chua co ho so chu xe");
+  const wallet = await prisma.ownerWallet.upsert({
+    where: { ownerId: owner.id },
+    create: { ownerId: owner.id },
+    update: {}
+  });
+  const [transactions, withdrawals, aggregate, taxes] = await Promise.all([
+    prisma.ownerWalletTransaction.findMany({
+      where: { walletId: wallet.id },
+      orderBy: { createdAt: "desc" },
+      take: 100
+    }),
+    prisma.withdrawalRequest.findMany({
+      where: { ownerId: owner.id },
+      orderBy: { createdAt: "desc" },
+      take: 50
+    }),
+    prisma.ownerWalletTransaction.groupBy({
+      by: ["type"],
+      where: { walletId: wallet.id, status: "COMPLETED" },
+      _sum: { amount: true }
+    }),
+    prisma.taxWithholding.aggregate({
+      where: { payeeUserId: userId, payeeType: "OWNER" },
+      _sum: { taxAmount: true }
+    })
+  ]);
+  const availableBalance = Number(wallet.availableBalance);
+  return {
+    id: wallet.id,
+    currency: wallet.currency,
+    balance: availableBalance,
+    availableBalance,
+    heldBalance: Number(wallet.heldBalance),
+    pendingSettlement: Number(wallet.pendingSettlement),
+    platformReceivable: Number(wallet.platformReceivable),
+    completedRentals: owner.totalRentals,
+    commissionRate: Number(owner.commissionRate ?? env.platformCommissionRate),
+    taxProfileType: owner.taxProfileType,
+    totalWithholdingTax: Number(taxes._sum.taxAmount ?? 0),
+    summary: Object.fromEntries(aggregate.map((item) => [item.type, Number(item._sum.amount ?? 0)])),
+    transactions,
+    withdrawals
+  };
 }
 
 export async function getDriverWallet(userId: string) {
-  const driver = await getDriverByUserId(userId);
+  const driver = await prisma.driverProfile.findUnique({
+    where: { userId },
+    select: { id: true, totalRentals: true, employmentType: true }
+  });
+  if (!driver) throw new ApiError(404, "DRIVER_PROFILE_NOT_FOUND", "Chua co ho so tai xe");
   const wallet = await prisma.driverWallet.upsert({
     where: { driverId: driver.id },
     create: { driverId: driver.id },
     update: {}
   });
-  const [transactions, withdrawals, aggregate] = await Promise.all([
+  const [transactions, withdrawals, aggregate, taxes] = await Promise.all([
     prisma.walletTransaction.findMany({
       where: { walletId: wallet.id },
       orderBy: { createdAt: "desc" },
@@ -722,34 +979,80 @@ export async function getDriverWallet(userId: string) {
       by: ["type"],
       where: { walletId: wallet.id, status: "COMPLETED" },
       _sum: { amount: true }
+    }),
+    prisma.taxWithholding.aggregate({
+      where: { payeeUserId: userId, payeeType: "DRIVER" },
+      _sum: { taxAmount: true }
     })
   ]);
   const availableBalance = Number(wallet.availableBalance);
-  const heldBalance = Number(wallet.heldBalance);
   return {
     id: wallet.id,
     currency: wallet.currency,
     balance: availableBalance,
-    pendingBalance: heldBalance,
+    pendingBalance: Number(wallet.heldBalance),
     availableBalance,
-    heldBalance,
+    heldBalance: Number(wallet.heldBalance),
     pendingSettlement: Number(wallet.pendingSettlement),
     platformReceivable: Number(wallet.platformReceivable),
-    completedRides: driver.totalRides,
-    commissionRate: env.platformCommissionRate,
+    completedRentals: driver.totalRentals,
+    employmentType: driver.employmentType,
+    commissionRate: env.driverCommissionRate,
+    totalWithholdingTax: Number(taxes._sum.taxAmount ?? 0),
     summary: Object.fromEntries(aggregate.map((item) => [item.type, Number(item._sum.amount ?? 0)])),
     transactions,
     withdrawals
   };
 }
 
-export async function createWithdrawal(
+export async function createWithdrawalForPayee(
   userId: string,
+  payeeType: PayeeType,
   input: { amount: number; bankCode: string; accountNumber: string; accountName: string }
 ) {
-  const driver = await getDriverByUserId(userId);
   return prisma.$transaction(
     async (tx) => {
+      if (payeeType === "OWNER") {
+        const owner = await tx.ownerProfile.findUnique({ where: { userId } });
+        if (!owner) throw new ApiError(404, "OWNER_PROFILE_NOT_FOUND", "Chua co ho so chu xe");
+        const wallet = await tx.ownerWallet.upsert({
+          where: { ownerId: owner.id },
+          create: { ownerId: owner.id },
+          update: {}
+        });
+        const reserved = await tx.ownerWallet.updateMany({
+          where: { id: wallet.id, availableBalance: { gte: input.amount } },
+          data: {
+            availableBalance: { decrement: input.amount },
+            heldBalance: { increment: input.amount }
+          }
+        });
+        if (!reserved.count) {
+          throw new ApiError(422, "WITHDRAWAL_INSUFFICIENT_BALANCE", "So du kha dung khong du");
+        }
+        await ownerLedger(tx, {
+          walletId: wallet.id,
+          amount: 0,
+          availableDelta: -input.amount,
+          heldDelta: input.amount,
+          type: "HOLD",
+          description: "Hold funds for owner withdrawal"
+        });
+        const request = await tx.withdrawalRequest.create({
+          data: { payeeType: "OWNER", ownerId: owner.id, ...input }
+        });
+        await writeFinancialAudit(tx, {
+          actorId: userId,
+          action: "WITHDRAWAL_REQUESTED",
+          entityType: "WITHDRAWAL",
+          entityId: request.id,
+          metadata: { payeeType, amount: input.amount, ownerId: owner.id }
+        });
+        return request;
+      }
+
+      const driver = await tx.driverProfile.findUnique({ where: { userId } });
+      if (!driver) throw new ApiError(404, "DRIVER_PROFILE_NOT_FOUND", "Chua co ho so tai xe");
       const wallet = await tx.driverWallet.upsert({
         where: { driverId: driver.id },
         create: { driverId: driver.id },
@@ -771,15 +1074,17 @@ export async function createWithdrawal(
         availableDelta: -input.amount,
         heldDelta: input.amount,
         type: "HOLD",
-        description: "Hold funds for withdrawal request"
+        description: "Hold funds for driver withdrawal"
       });
-      const request = await tx.withdrawalRequest.create({ data: { driverId: driver.id, ...input } });
+      const request = await tx.withdrawalRequest.create({
+        data: { payeeType: "DRIVER", driverId: driver.id, ...input }
+      });
       await writeFinancialAudit(tx, {
         actorId: userId,
         action: "WITHDRAWAL_REQUESTED",
         entityType: "WITHDRAWAL",
         entityId: request.id,
-        metadata: { amount: input.amount, driverId: driver.id }
+        metadata: { payeeType, amount: input.amount, driverId: driver.id }
       });
       return request;
     },
@@ -797,6 +1102,7 @@ export async function listWithdrawals(query: {
     prisma.withdrawalRequest.findMany({
       where,
       include: {
+        owner: { include: { user: { select: { id: true, fullName: true, phone: true } }, wallet: true } },
         driver: { include: { user: { select: { id: true, fullName: true, phone: true } }, wallet: true } }
       },
       orderBy: { createdAt: "desc" },
@@ -826,40 +1132,78 @@ export async function reviewWithdrawal(id: string, actorId: string, approve: boo
         }
       });
       if (!claimed.count) throw new ApiError(409, "WITHDRAWAL_ALREADY_REVIEWED", "Yeu cau da duoc xu ly");
-      const wallet = await tx.driverWallet.findUniqueOrThrow({ where: { driverId: request.driverId } });
       const amount = Number(request.amount);
-      if (Number(wallet.heldBalance) < amount) {
-        throw new ApiError(409, "WITHDRAWAL_BALANCE_CHANGED", "So du dang giu khong con hop le");
+
+      if (request.payeeType === "OWNER" && request.ownerId) {
+        const wallet = await tx.ownerWallet.findUniqueOrThrow({ where: { ownerId: request.ownerId } });
+        if (Number(wallet.heldBalance) < amount) {
+          throw new ApiError(409, "WITHDRAWAL_BALANCE_CHANGED", "So du dang giu khong con hop le");
+        }
+        if (approve) {
+          await tx.ownerWallet.update({
+            where: { id: wallet.id },
+            data: { heldBalance: { decrement: amount } }
+          });
+          await ownerLedger(tx, {
+            walletId: wallet.id,
+            amount: -amount,
+            heldDelta: -amount,
+            type: "WITHDRAWAL",
+            description: `Owner withdrawal approved ${id}`
+          });
+        } else {
+          await tx.ownerWallet.update({
+            where: { id: wallet.id },
+            data: {
+              heldBalance: { decrement: amount },
+              availableBalance: { increment: amount }
+            }
+          });
+          await ownerLedger(tx, {
+            walletId: wallet.id,
+            amount: 0,
+            availableDelta: amount,
+            heldDelta: -amount,
+            type: "RELEASE",
+            description: `Owner withdrawal released ${id}`
+          });
+        }
+      } else if (request.driverId) {
+        const wallet = await tx.driverWallet.findUniqueOrThrow({ where: { driverId: request.driverId } });
+        if (Number(wallet.heldBalance) < amount) {
+          throw new ApiError(409, "WITHDRAWAL_BALANCE_CHANGED", "So du dang giu khong con hop le");
+        }
+        if (approve) {
+          await tx.driverWallet.update({
+            where: { id: wallet.id },
+            data: { heldBalance: { decrement: amount } }
+          });
+          await driverLedger(tx, {
+            walletId: wallet.id,
+            amount: -amount,
+            heldDelta: -amount,
+            type: "WITHDRAWAL",
+            description: `Driver withdrawal approved ${id}`
+          });
+        } else {
+          await tx.driverWallet.update({
+            where: { id: wallet.id },
+            data: {
+              heldBalance: { decrement: amount },
+              availableBalance: { increment: amount }
+            }
+          });
+          await driverLedger(tx, {
+            walletId: wallet.id,
+            amount: 0,
+            availableDelta: amount,
+            heldDelta: -amount,
+            type: "RELEASE",
+            description: `Driver withdrawal released ${id}`
+          });
+        }
       }
-      if (approve) {
-        await tx.driverWallet.update({
-          where: { id: wallet.id },
-          data: { heldBalance: { decrement: amount } }
-        });
-        await driverLedger(tx, {
-          walletId: wallet.id,
-          amount: -amount,
-          heldDelta: -amount,
-          type: "WITHDRAWAL",
-          description: `Withdrawal approved ${id}`
-        });
-      } else {
-        await tx.driverWallet.update({
-          where: { id: wallet.id },
-          data: {
-            heldBalance: { decrement: amount },
-            availableBalance: { increment: amount }
-          }
-        });
-        await driverLedger(tx, {
-          walletId: wallet.id,
-          amount: 0,
-          availableDelta: amount,
-          heldDelta: -amount,
-          type: "RELEASE",
-          description: `Withdrawal hold released ${id}`
-        });
-      }
+
       const reviewed = await tx.withdrawalRequest.findUniqueOrThrow({ where: { id } });
       await writeFinancialAudit(tx, {
         actorId,
@@ -880,7 +1224,9 @@ export async function listRefunds(query: { status?: RefundStatus; page: number; 
     prisma.refundRequest.findMany({
       where,
       include: {
-        payment: { include: { ride: true, customer: { select: { id: true, fullName: true, phone: true } } } }
+        payment: {
+          include: { rental: true, customer: { select: { id: true, fullName: true, phone: true } } }
+        }
       },
       orderBy: { createdAt: "desc" },
       skip: (query.page - 1) * query.limit,
@@ -931,7 +1277,7 @@ export async function reviewRefund(id: string, actorId: string, approve: boolean
         });
         await customerLedger(tx, {
           walletId: wallet.id,
-          rideId: request.rideId,
+          rentalId: request.rentalId,
           amount,
           availableDelta: amount,
           pendingSettlementDelta: -amount,
@@ -960,7 +1306,7 @@ export async function reviewRefund(id: string, actorId: string, approve: boolean
         });
         await customerLedger(tx, {
           walletId: wallet.id,
-          rideId: request.rideId,
+          rentalId: request.rentalId,
           amount: 0,
           pendingSettlementDelta: -amount,
           type: "RELEASE",

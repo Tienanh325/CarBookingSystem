@@ -45,3 +45,18 @@ export const logout = asyncHandler(async (req: Request, res: Response) => {
   revokeSockets(req.auth!.sessionId);
   res.json(ok({ loggedOut: true }, "Dang xuat thanh cong"));
 });
+
+export const getMe = asyncHandler(async (req: Request, res: Response) => {
+  const profile = await authService.getProfile(req.auth!.userId);
+  res.json(ok(profile));
+});
+
+export const updateMe = asyncHandler(async (req: Request, res: Response) => {
+  const profile = await authService.updateProfile(req.auth!.userId, req.body);
+  res.json(ok(profile, "Da cap nhat thong tin ca nhan"));
+});
+
+export const changePassword = asyncHandler(async (req: Request, res: Response) => {
+  const result = await authService.changePassword(req.auth!.userId, req.body);
+  res.json(ok(result, "Doi mat khau thanh cong"));
+});

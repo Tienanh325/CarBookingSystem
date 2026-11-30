@@ -8,7 +8,20 @@ export type FinancialTotals = {
   netRevenue: number;
 };
 
-function nonNegativeMoney(value: MoneyValue, field: "capturedAmount" | "refundedAmount") {
+export type PlatformProfitSummary = {
+  gmv: number;
+  depositHeld: number;
+  platformGrossRevenue: number;
+  outputVatAmount: number;
+  platformNetRevenue: number;
+  refundedRevenue: number;
+  withholdingTaxAmount: number;
+  operatingExpenses: number;
+  promoSubsidyCost: number;
+  netOperatingProfit: number;
+};
+
+function nonNegativeMoney(value: MoneyValue, field: string) {
   const amount = new Prisma.Decimal(value ?? 0);
   if (!amount.isFinite() || amount.isNegative()) {
     throw new RangeError(`${field} must be a finite non-negative amount`);
@@ -16,11 +29,6 @@ function nonNegativeMoney(value: MoneyValue, field: "capturedAmount" | "refunded
   return amount;
 }
 
-/**
- * Financial reporting contract: gross is captured money, refunds are completed
- * refunds, and net is their difference. A reporting period can legitimately
- * have a negative net when refunds for older payments exceed new captures.
- */
 export function financialTotals(capturedAmount: MoneyValue, refundedAmount: MoneyValue): FinancialTotals {
   const gross = nonNegativeMoney(capturedAmount, "capturedAmount");
   const refunds = nonNegativeMoney(refundedAmount, "refundedAmount");
@@ -44,4 +52,39 @@ export function aggregateFinancialTotals(
   }
 
   return financialTotals(gross, refunds);
+}
+
+export function computePlatformProfitSummary(input: {
+  gmv: MoneyValue;
+  depositHeld: MoneyValue;
+  platformGrossRevenue: MoneyValue;
+  platformNetRevenue: MoneyValue;
+  refundedRevenue: MoneyValue;
+  withholdingTaxAmount: MoneyValue;
+  operatingExpenses: MoneyValue;
+  promoSubsidyCost: MoneyValue;
+}): PlatformProfitSummary {
+  const gmv = nonNegativeMoney(input.gmv, "gmv");
+  const depositHeld = nonNegativeMoney(input.depositHeld, "depositHeld");
+  const grossRev = nonNegativeMoney(input.platformGrossRevenue, "platformGrossRevenue");
+  const netRev = nonNegativeMoney(input.platformNetRevenue, "platformNetRevenue");
+  const refunds = nonNegativeMoney(input.refundedRevenue, "refundedRevenue");
+  const withholdingTax = nonNegativeMoney(input.withholdingTaxAmount, "withholdingTaxAmount");
+  const opExpenses = nonNegativeMoney(input.operatingExpenses, "operatingExpenses");
+  const promoCost = nonNegativeMoney(input.promoSubsidyCost, "promoSubsidyCost");
+  const outputVat = grossRev.minus(netRev);
+  const netProfit = netRev.minus(refunds).minus(opExpenses).minus(promoCost);
+
+  return {
+    gmv: gmv.toNumber(),
+    depositHeld: depositHeld.toNumber(),
+    platformGrossRevenue: grossRev.toNumber(),
+    outputVatAmount: Math.max(0, outputVat.toNumber()),
+    platformNetRevenue: netRev.toNumber(),
+    refundedRevenue: refunds.toNumber(),
+    withholdingTaxAmount: withholdingTax.toNumber(),
+    operatingExpenses: opExpenses.toNumber(),
+    promoSubsidyCost: promoCost.toNumber(),
+    netOperatingProfit: netProfit.toNumber()
+  };
 }

@@ -15,6 +15,21 @@ export const createTopUp = asyncHandler(async (req: Request, res: Response) => {
     );
 });
 
+export const getOwnerWallet = asyncHandler(async (req: Request, res: Response) => {
+  res.json(ok(await service.getOwnerWallet(req.auth!.userId)));
+});
+
+export const createOwnerWithdrawal = asyncHandler(async (req: Request, res: Response) => {
+  res
+    .status(201)
+    .json(
+      created(
+        await service.createWithdrawalForPayee(req.auth!.userId, "OWNER", req.body),
+        "Tao yeu cau rut tien chu xe thanh cong"
+      )
+    );
+});
+
 export const getDriverWallet = asyncHandler(async (req: Request, res: Response) => {
   res.json(ok(await service.getDriverWallet(req.auth!.userId)));
 });
@@ -23,7 +38,10 @@ export const createWithdrawal = asyncHandler(async (req: Request, res: Response)
   res
     .status(201)
     .json(
-      created(await service.createWithdrawal(req.auth!.userId, req.body), "Tao yeu cau rut tien thanh cong")
+      created(
+        await service.createWithdrawalForPayee(req.auth!.userId, "DRIVER", req.body),
+        "Tao yeu cau rut tien tai xe thanh cong"
+      )
     );
 });
 

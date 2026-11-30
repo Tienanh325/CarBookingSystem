@@ -28,7 +28,10 @@ async function publicUser(id: string) {
     fullName: user.fullName,
     phone: user.phone,
     email: user.email,
+    avatarUrl: user.avatarUrl,
     status: user.status,
+    createdAt: user.createdAt,
+    lastLoginAt: user.lastLoginAt,
     roles: user.roles.map((r) => r.role.name as RoleName),
     permissions: [
       ...new Set(user.roles.flatMap((r) => r.role.permissions.map((item) => item.permission.key)))
@@ -149,6 +152,121 @@ export async function refreshToken(token: string) {
 }
 export async function logout(sessionId: string) {
   await prisma.authSession.deleteMany({ where: { id: sessionId } });
+}
+
+export async function getProfile(userId: string) {
+  const base = await publicUser(userId);
+  const details = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      customerProfile: true,
+      ownerProfile: {
+        select: {
+          id: true,
+          businessName: true,
+          identityNumber: true,
+          taxCode: true,
+          taxProfileType: true,
+          verificationStatus: true,
+          ratingAvg: true,
+          totalRentals: true
+        }
+      },
+      driverProfile: {
+        select: {
+          id: true,
+          licenseNumber: true,
+          licenseClass: true,
+          identityNumber: true,
+          employmentType: true,
+          verificationStatus: true,
+          onlineStatus: true,
+          ratingAvg: true,
+          totalRentals: true
+        }
+      }
+    }
+  });
+  return {
+    ...base,
+    customerProfile: details?.customerProfile ?? null,
+    ownerProfile: details?.ownerProfile ?? null,
+    driverProfile: details?.driverProfile ?? null
+  };
+}
+
+export async function updateProfile(
+  userId: string,
+  input: {
+    fullName?: string;
+    email?: string | null;
+    phone?: string;
+    avatarUrl?: string | null;
+  }
+) {
+  const email = input.email === undefined ? undefined : input.email ? input.email.trim().toLowerCase() : null;
+  const phone = input.phone?.trim();
+
+  if (phone) {
+    const existingPhone = await prisma.user.findFirst({
+      where: { phone, id: { not: userId } },
+      select: { id: true }
+    });
+    if (existingPhone) {
+      throw new ApiError(409, "PHONE_ALREADY_EXISTS", "So dien thoai da duoc su dung boi tai khoan khac");
+    }
+  }
+
+  if (email) {
+    const existingEmail = await prisma.user.findFirst({
+      where: { email, id: { not: userId } },
+      select: { id: true }
+    });
+    if (existingEmail) {
+      throw new ApiError(409, "EMAIL_ALREADY_EXISTS", "Email da duoc su dung boi tai khoan khac");
+    }
+  }
+
+  try {
+    await prisma.user.update({
+      where: { id: userId },
+      data: {
+        ...(input.fullName !== undefined ? { fullName: input.fullName.trim() } : {}),
+        ...(email !== undefined ? { email } : {}),
+        ...(phone !== undefined ? { phone } : {}),
+        ...(input.avatarUrl !== undefined ? { avatarUrl: input.avatarUrl } : {})
+      }
+    });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      throw new ApiError(409, "ACCOUNT_ALREADY_EXISTS", "So dien thoai hoac email da duoc su dung");
+    }
+    throw error;
+  }
+
+  return getProfile(userId);
+}
+
+export async function changePassword(
+  userId: string,
+  input: { currentPassword: string; newPassword: string }
+) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, status: true, passwordHash: true }
+  });
+  if (!user || user.status !== "ACTIVE" || !user.passwordHash) {
+    throw new ApiError(401, "AUTH_USER_INACTIVE", "Tai khoan khong kha dung");
+  }
+  const matches = await bcrypt.compare(input.currentPassword, user.passwordHash);
+  if (!matches) {
+    throw new ApiError(401, "AUTH_INVALID_CREDENTIALS", "Mat khau hien tai khong dung");
+  }
+  await prisma.user.update({
+    where: { id: userId },
+    data: { passwordHash: await bcrypt.hash(input.newPassword, 12) }
+  });
+  return { changed: true };
 }
 
 export async function requestPasswordReset(identifierInput: string) {

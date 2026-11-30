@@ -1,23 +1,7 @@
-export type FareRule = {
-  baseFare: number;
-  perKmFare: number;
-  perMinuteFare: number;
-  minimumFare: number;
-  peakMultiplier?: number;
-};
-
-export function calculateFare(rule: FareRule, distanceKm: number, durationMin: number) {
-  const rawFare =
-    (rule.baseFare + rule.perKmFare * distanceKm + rule.perMinuteFare * durationMin) *
-    (rule.peakMultiplier ?? 1);
-
-  return Math.max(Math.round(rawFare), rule.minimumFare);
-}
-
 export type SurchargeRuleInput = {
   id: string;
   name: string;
-  type: "PEAK_HOUR" | "LATE_NIGHT" | "WEATHER" | "CUSTOM";
+  type: "WEEKEND" | "HOLIDAY" | "OUT_OF_HOURS" | "PEAK_HOUR" | "LATE_NIGHT" | "WEATHER" | "CUSTOM";
   multiplier: number;
   fixedAmount: number;
   startMinute: number | null;
@@ -51,17 +35,39 @@ function isTimeMatch(rule: SurchargeRuleInput, minuteOfDay: number) {
   return minuteOfDay >= rule.startMinute || minuteOfDay < rule.endMinute;
 }
 
+function daysCoveredInRange(startAt: Date, endAt: Date) {
+  const days = new Set<number>();
+  const startDay = new Date(startAt);
+  const maxSteps = 31;
+  for (let i = 0; i <= maxSteps; i++) {
+    const sample = new Date(startDay.getTime() + i * 24 * 60 * 60_000);
+    if (sample > endAt) break;
+    days.add(localTimeParts(sample).dayOfWeek);
+  }
+  days.add(localTimeParts(endAt).dayOfWeek);
+  return days;
+}
+
 export function calculateSurcharges(
-  baseFare: number,
+  baseAmount: number,
   rules: SurchargeRuleInput[],
-  context: { at: Date; weatherCondition: string }
+  context: { at: Date; endAt?: Date; weatherCondition: string }
 ) {
-  const { minuteOfDay, dayOfWeek } = localTimeParts(context.at);
+  const startParts = localTimeParts(context.at);
+  const endParts = context.endAt ? localTimeParts(context.endAt) : startParts;
+  const coveredDays = context.endAt
+    ? daysCoveredInRange(context.at, context.endAt)
+    : new Set([startParts.dayOfWeek]);
+
   const applied = rules
     .filter((rule) => {
       const days = rule.daysOfWeek?.split(",").filter(Boolean).map(Number);
-      if (days?.length && !days.includes(dayOfWeek)) return false;
-      if (!isTimeMatch(rule, minuteOfDay)) return false;
+      if (days?.length && !days.some((d) => coveredDays.has(d))) return false;
+      if (rule.startMinute !== null && rule.endMinute !== null) {
+        if (!isTimeMatch(rule, startParts.minuteOfDay) && !isTimeMatch(rule, endParts.minuteOfDay)) {
+          return false;
+        }
+      }
       if (rule.type === "WEATHER") {
         const conditions =
           rule.weatherConditions
@@ -78,7 +84,7 @@ export function calculateSurcharges(
       type: rule.type,
       multiplier: rule.multiplier,
       fixedAmount: rule.fixedAmount,
-      amount: Math.max(0, Math.round(baseFare * (rule.multiplier - 1) + rule.fixedAmount))
+      amount: Math.max(0, Math.round(baseAmount * (rule.multiplier - 1) + rule.fixedAmount))
     }))
     .filter((item) => item.amount > 0);
 
@@ -88,75 +94,226 @@ export function calculateSurcharges(
   };
 }
 
-export type PricingSnapshot = FareRule & {
-  waitingFeePerMinute: number;
-  waitingGraceMinutes: number;
+export type DurationRateBreakdown = {
+  totalMinutes: number;
+  totalHours: number;
+  fullDays: number;
+  remainingHours: number;
+  billableDays: number;
+  amount: number;
 };
 
-export type AppliedSurcharge = {
-  ruleId: string;
-  name: string;
-  type: string;
-  multiplier: number;
-  fixedAmount: number;
-  amount?: number;
-};
+export function calculateDurationCharge(
+  hourlyRate: number,
+  dailyRate: number,
+  pickupAt: Date,
+  returnAt: Date,
+  minHours = 2
+): DurationRateBreakdown {
+  const totalMinutes = Math.max(1, Math.ceil((returnAt.getTime() - pickupAt.getTime()) / 60_000));
+  const totalHours = Math.max(minHours, Math.ceil(totalMinutes / 60));
+  const fullDays = Math.floor(totalHours / 24);
+  const remainingHours = totalHours % 24;
+  const billableDays = Math.max(1, Math.ceil(totalHours / 24));
 
-export function calculateFinalFare(input: {
-  pricing: PricingSnapshot;
-  distanceKm: number;
-  durationMin: number;
-  waitingMinutes: number;
-  stopFee: number;
-  discountAmount: number;
-  surcharges: AppliedSurcharge[];
-}) {
-  const meteredFare = calculateFare(input.pricing, input.distanceKm, input.durationMin);
-  const billableWaitingMinutes = Math.max(0, input.waitingMinutes - input.pricing.waitingGraceMinutes);
-  const waitingFee = Math.round(billableWaitingMinutes * input.pricing.waitingFeePerMinute);
-  const subtotal = meteredFare + input.stopFee + waitingFee;
-  const surchargeBreakdown = input.surcharges
-    .map((rule) => ({
-      ...rule,
-      amount: Math.max(0, Math.round(subtotal * (rule.multiplier - 1) + rule.fixedAmount))
-    }))
-    .filter((rule) => rule.amount > 0);
-  const surchargeAmount = surchargeBreakdown.reduce((sum, rule) => sum + rule.amount, 0);
-  const total = Math.max(0, subtotal + surchargeAmount - input.discountAmount);
+  let amount: number;
+  if (fullDays === 0) {
+    amount = totalHours >= 8 ? dailyRate : Math.min(dailyRate, totalHours * hourlyRate);
+  } else {
+    const remCost = remainingHours >= 8 ? dailyRate : Math.min(dailyRate, remainingHours * hourlyRate);
+    amount = fullDays * dailyRate + remCost;
+  }
+
   return {
-    meteredFare,
-    waitingFee,
-    billableWaitingMinutes,
-    subtotal,
-    surchargeAmount,
-    surchargeBreakdown,
-    discountAmount: input.discountAmount,
-    total: Math.round(total)
+    totalMinutes,
+    totalHours,
+    fullDays,
+    remainingHours,
+    billableDays,
+    amount: Math.round(amount)
   };
 }
 
-export type TrackedPoint = { lat: number; lng: number; recordedAt: Date };
+export type RentalTaxBreakdownInput = {
+  baseRentalFee: number;
+  surchargeAmount: number;
+  driverFee: number;
+  deliveryFee: number;
+  platformServiceFee: number;
+  tripInsuranceFee: number;
+  discountAmount: number;
+  platformShareRate: number;
+  vatRate: number;
+  taxInclusive: boolean;
+  bookingDepositRate: number;
+  securityDepositAmount: number;
+  rentalMode: "SELF_DRIVE" | "WITH_DRIVER";
+};
 
-export function calculateTrackedDistance(points: TrackedPoint[], estimatedDistanceKm: number) {
-  if (points.length < 2) return Number(estimatedDistanceKm.toFixed(2));
-  const ordered = [...points].sort((a, b) => a.recordedAt.getTime() - b.recordedAt.getTime());
-  let distanceKm = 0;
-  let acceptedSegments = 0;
-  for (let index = 1; index < ordered.length; index += 1) {
-    const previous = ordered[index - 1];
-    const current = ordered[index];
-    const seconds = (current.recordedAt.getTime() - previous.recordedAt.getTime()) / 1000;
-    if (seconds <= 0) continue;
-    const segment = haversineDistanceKm(previous, current);
-    const speedKmh = segment / (seconds / 3600);
-    if (segment > 5 || speedKmh > 160) continue;
-    distanceKm += segment;
-    acceptedSegments += 1;
+export function calculateRentalQuoteTotals(input: RentalTaxBreakdownInput) {
+  const grossSubtotal =
+    input.baseRentalFee +
+    input.surchargeAmount +
+    input.driverFee +
+    input.deliveryFee +
+    input.platformServiceFee +
+    input.tripInsuranceFee;
+  const discount = Math.min(grossSubtotal, Math.max(0, Math.round(input.discountAmount)));
+  const promoPlatformCost = Math.round(discount * input.platformShareRate);
+  const promoPartnerCost = discount - promoPlatformCost;
+  const netAfterDiscount = Math.max(0, grossSubtotal - discount);
+
+  let subtotalBeforeTax: number;
+  let vatAmount: number;
+  let estimatedRentalTotal: number;
+
+  if (input.taxInclusive) {
+    estimatedRentalTotal = Math.round(netAfterDiscount);
+    subtotalBeforeTax = Math.round(estimatedRentalTotal / (1 + input.vatRate));
+    vatAmount = estimatedRentalTotal - subtotalBeforeTax;
+  } else {
+    subtotalBeforeTax = Math.round(netAfterDiscount);
+    vatAmount = Math.round(subtotalBeforeTax * input.vatRate);
+    estimatedRentalTotal = subtotalBeforeTax + vatAmount;
   }
-  if (!acceptedSegments || distanceKm < 0.1) return Number(estimatedDistanceKm.toFixed(2));
-  // Limit extreme GPS drift while still allowing a meaningful detour.
-  const lowerBound = estimatedDistanceKm * 0.7;
-  const upperBound = estimatedDistanceKm * 2;
-  return Number(Math.min(upperBound, Math.max(lowerBound, distanceKm)).toFixed(2));
+
+  const bookingDepositAmount = Math.round(estimatedRentalTotal * input.bookingDepositRate);
+  const securityDepositAmount =
+    input.rentalMode === "SELF_DRIVE" ? Math.round(input.securityDepositAmount) : 0;
+
+  return {
+    grossSubtotal: Math.round(grossSubtotal),
+    discountAmount: discount,
+    promoPlatformCost,
+    promoPartnerCost,
+    subtotalBeforeTax,
+    vatRate: input.vatRate,
+    vatAmount,
+    estimatedRentalTotal,
+    bookingDepositAmount,
+    securityDepositAmount
+  };
 }
-import { haversineDistanceKm } from "../../utils/geo";
+
+export type SettlementExtraCharge = {
+  amount: number;
+  taxable: boolean;
+  vatAmount: number;
+  beneficiary: "PLATFORM" | "OWNER" | "DRIVER" | "THIRD_PARTY";
+};
+
+export type SettlementCalculationInput = {
+  ownershipType: "PLATFORM" | "PARTNER";
+  rentalMode: "SELF_DRIVE" | "WITH_DRIVER";
+  ownerTaxProfileType?: "INDIVIDUAL" | "BUSINESS" | null;
+  driverEmploymentType?: "COMPANY_STAFF" | "FREELANCE_PARTNER" | null;
+  baseRentalFee: number;
+  surchargeAmount: number;
+  driverFee: number;
+  deliveryFee: number;
+  platformServiceFee: number;
+  tripInsuranceFee: number;
+  promoPlatformCost: number;
+  promoPartnerCost: number;
+  estimatedRentalTotal: number;
+  depositHeldAmount: number;
+  commissionRate: number;
+  driverCommissionRate: number;
+  vatRate: number;
+  partnerWithholdingRate: number;
+  driverWithholdingRate: number;
+  extraCharges: SettlementExtraCharge[];
+};
+
+/**
+ * Computes transparent accounting breakdown separating GMV, Security Deposit,
+ * Platform Revenue (ex-VAT), Output VAT, Withholding Taxes, Partner Net, and Driver Net.
+ */
+export function calculateRentalSettlement(input: SettlementCalculationInput) {
+  const extraTaxableTotal = input.extraCharges
+    .filter((item) => item.taxable)
+    .reduce((sum, item) => sum + item.amount, 0);
+  const extraVatAmount = input.extraCharges
+    .filter((item) => item.taxable)
+    .reduce((sum, item) => sum + item.vatAmount, 0);
+  const extraPassthroughTotal = input.extraCharges
+    .filter((item) => !item.taxable)
+    .reduce((sum, item) => sum + item.amount, 0);
+  const extraChargesTotal = extraTaxableTotal + extraPassthroughTotal;
+  const finalTotal = Math.round(input.estimatedRentalTotal + extraChargesTotal);
+
+  const rentalBaseValue = Math.max(0, input.baseRentalFee + input.surchargeAmount - input.promoPartnerCost);
+
+  const ownerExtraTaxable = input.extraCharges
+    .filter((item) => item.taxable && item.beneficiary === "OWNER")
+    .reduce((sum, item) => sum + item.amount, 0);
+  const ownerExtraPassthrough = input.extraCharges
+    .filter((item) => !item.taxable && item.beneficiary === "OWNER")
+    .reduce((sum, item) => sum + item.amount, 0);
+  const platformExtraTaxable = input.extraCharges
+    .filter((item) => item.taxable && item.beneficiary === "PLATFORM")
+    .reduce((sum, item) => sum + item.amount, 0);
+  const driverExtraTaxable = input.extraCharges
+    .filter((item) => item.taxable && item.beneficiary === "DRIVER")
+    .reduce((sum, item) => sum + item.amount, 0);
+
+  let platformCommissionAmount = 0;
+  let ownerTaxWithheld = 0;
+  let partnerNetAmount = 0;
+
+  let platformGrossRevenue = input.platformServiceFee + input.tripInsuranceFee + platformExtraTaxable;
+
+  if (input.ownershipType === "PLATFORM") {
+    platformGrossRevenue += rentalBaseValue + input.deliveryFee + ownerExtraTaxable;
+  } else {
+    const commissionableOwnerBase = rentalBaseValue + ownerExtraTaxable;
+    platformCommissionAmount = Math.round(commissionableOwnerBase * input.commissionRate);
+    platformGrossRevenue += platformCommissionAmount;
+    const partnerGrossBeforeTax =
+      Math.max(0, commissionableOwnerBase - platformCommissionAmount) + input.deliveryFee;
+
+    const taxRate = input.ownerTaxProfileType === "BUSINESS" ? 0 : input.partnerWithholdingRate;
+    ownerTaxWithheld = Math.round(partnerGrossBeforeTax * taxRate);
+    partnerNetAmount = Math.max(0, partnerGrossBeforeTax - ownerTaxWithheld) + ownerExtraPassthrough;
+  }
+
+  let driverCommissionAmount = 0;
+  let driverTaxWithheld = 0;
+  let driverNetAmount = 0;
+  if (input.rentalMode === "WITH_DRIVER" && input.driverFee + driverExtraTaxable > 0) {
+    const driverGross = input.driverFee + driverExtraTaxable;
+    driverCommissionAmount = Math.round(driverGross * input.driverCommissionRate);
+    platformGrossRevenue += driverCommissionAmount;
+    const driverAfterCommission = Math.max(0, driverGross - driverCommissionAmount);
+    const driverTaxRate = input.driverEmploymentType === "COMPANY_STAFF" ? 0 : input.driverWithholdingRate;
+    driverTaxWithheld = Math.round(driverAfterCommission * driverTaxRate);
+    driverNetAmount = Math.max(0, driverAfterCommission - driverTaxWithheld);
+  }
+
+  platformGrossRevenue = Math.max(0, Math.round(platformGrossRevenue));
+  const platformOutputVat = Math.round(platformGrossRevenue - platformGrossRevenue / (1 + input.vatRate));
+  const platformNetRevenue = Math.max(0, platformGrossRevenue - platformOutputVat);
+  const withholdingTaxAmount = ownerTaxWithheld + driverTaxWithheld;
+
+  const depositDeductedAmount = Math.min(input.depositHeldAmount, extraChargesTotal);
+  const depositRefundedAmount = Math.max(0, input.depositHeldAmount - depositDeductedAmount);
+
+  return {
+    extraChargesTotal: Math.round(extraChargesTotal),
+    extraTaxableTotal: Math.round(extraTaxableTotal),
+    extraVatAmount: Math.round(extraVatAmount),
+    extraPassthroughTotal: Math.round(extraPassthroughTotal),
+    finalTotal,
+    depositDeductedAmount: Math.round(depositDeductedAmount),
+    depositRefundedAmount: Math.round(depositRefundedAmount),
+    platformCommissionAmount: Math.round(platformCommissionAmount + driverCommissionAmount),
+    platformGrossRevenue,
+    platformOutputVat,
+    platformNetRevenue,
+    ownerTaxWithheld,
+    driverTaxWithheld,
+    withholdingTaxAmount,
+    partnerNetAmount: Math.round(partnerNetAmount),
+    driverNetAmount: Math.round(driverNetAmount)
+  };
+}

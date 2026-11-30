@@ -1,7 +1,7 @@
 import { prisma } from "../../config/prisma";
 import { ApiError } from "../../utils/api-error";
 import { writeFinancialAudit } from "../wallets/finance-audit";
-import { financialTotals, type MoneyValue } from "./financial-metrics";
+import { computePlatformProfitSummary, financialTotals, type MoneyValue } from "./financial-metrics";
 
 export function reportWindow(period: "day" | "month", date: string) {
   const key = period === "day" ? date : date.slice(0, 7);
@@ -54,10 +54,33 @@ export function revenueCsvRows(input: {
 export async function financeCsvReport(actorId: string, query: { period: "day" | "month"; date: string }) {
   const { key, start, end } = reportWindow(query.period, query.date);
   const paidStatuses = ["PAID", "PARTIALLY_PAID", "REFUND_PENDING", "REFUNDED"] as const;
-  const [revenue, commission, cash, topUps, refunds, withdrawals] = await Promise.all([
-    prisma.payment.aggregate({
-      where: { status: { in: [...paidStatuses] }, paidAt: { gte: start, lt: end } },
-      _sum: { capturedAmount: true },
+  const [
+    rentalAgg,
+    commissionOwner,
+    commissionDriver,
+    cash,
+    topUps,
+    refunds,
+    withdrawals,
+    withholdings,
+    expenses,
+    walletDepositHeld
+  ] = await Promise.all([
+    prisma.rentalBooking.aggregate({
+      where: { status: "COMPLETED", completedAt: { gte: start, lt: end } },
+      _sum: {
+        finalTotal: true,
+        platformGrossRevenue: true,
+        platformNetRevenue: true,
+        promoPlatformCost: true,
+        depositDeductedAmount: true,
+        depositRefundedAmount: true
+      },
+      _count: true
+    }),
+    prisma.ownerWalletTransaction.aggregate({
+      where: { type: "COMMISSION", status: "COMPLETED", createdAt: { gte: start, lt: end } },
+      _sum: { amount: true },
       _count: true
     }),
     prisma.walletTransaction.aggregate({
@@ -84,20 +107,53 @@ export async function financeCsvReport(actorId: string, query: { period: "day" |
       where: { status: "APPROVED", reviewedAt: { gte: start, lt: end } },
       _sum: { amount: true },
       _count: true
-    })
-  ]);
-  const rows = [
-    ...revenueCsvRows({
-      capturedAmount: revenue._sum.capturedAmount,
-      capturedCount: revenue._count,
-      refundedAmount: refunds._sum.amount,
-      refundedCount: refunds._count
     }),
-    ["PLATFORM_COMMISSION", Math.abs(Number(commission._sum.amount ?? 0)), commission._count],
+    prisma.taxWithholding.aggregate({
+      where: { createdAt: { gte: start, lt: end } },
+      _sum: { taxAmount: true },
+      _count: true
+    }),
+    prisma.operatingExpense.aggregate({
+      where: { incurredAt: { gte: start, lt: end }, category: { not: "PROMO_SUBSIDY" } },
+      _sum: { amount: true },
+      _count: true
+    }),
+    prisma.customerWallet.aggregate({ _sum: { heldBalance: true } })
+  ]);
+
+  const profit = computePlatformProfitSummary({
+    gmv: rentalAgg._sum.finalTotal,
+    depositHeld: walletDepositHeld._sum.heldBalance,
+    platformGrossRevenue: rentalAgg._sum.platformGrossRevenue,
+    platformNetRevenue: rentalAgg._sum.platformNetRevenue,
+    refundedRevenue: refunds._sum.amount,
+    withholdingTaxAmount: withholdings._sum.taxAmount,
+    operatingExpenses: expenses._sum.amount,
+    promoSubsidyCost: rentalAgg._sum.promoPlatformCost
+  });
+
+  const commissionTotal =
+    Math.abs(Number(commissionOwner._sum.amount ?? 0)) + Math.abs(Number(commissionDriver._sum.amount ?? 0));
+
+  const rows = [
+    ["GMV", profit.gmv, rentalAgg._count],
+    ["DEPOSIT_HELD", profit.depositHeld, 0],
+    ["DEPOSIT_DEDUCTED", Number(rentalAgg._sum.depositDeductedAmount ?? 0), rentalAgg._count],
+    ["DEPOSIT_REFUNDED", Number(rentalAgg._sum.depositRefundedAmount ?? 0), rentalAgg._count],
+    ["PLATFORM_GROSS_REVENUE", profit.platformGrossRevenue, rentalAgg._count],
+    ["OUTPUT_VAT", profit.outputVatAmount, rentalAgg._count],
+    ["PLATFORM_NET_REVENUE", profit.platformNetRevenue, rentalAgg._count],
+    ["REFUNDED_REVENUE", profit.refundedRevenue, refunds._count],
+    ["PLATFORM_COMMISSION", commissionTotal, commissionOwner._count + commissionDriver._count],
+    ["WITHHOLDING_TAX", profit.withholdingTaxAmount, withholdings._count],
+    ["OPERATING_EXPENSES", profit.operatingExpenses, expenses._count],
+    ["PROMO_SUBSIDY", profit.promoSubsidyCost, rentalAgg._count],
+    ["NET_PROFIT", profit.netOperatingProfit, rentalAgg._count],
     ["CASH_COLLECTION", Number(cash._sum.capturedAmount ?? 0), cash._count],
     ["WALLET_TOP_UP", Number(topUps._sum.amount ?? 0), topUps._count],
     ["WITHDRAWAL", Number(withdrawals._sum.amount ?? 0), withdrawals._count]
   ] as const;
+
   await prisma.$transaction(async (tx) => {
     await writeFinancialAudit(tx, {
       actorId,
@@ -107,6 +163,7 @@ export async function financeCsvReport(actorId: string, query: { period: "day" |
       metadata: { period: query.period, start: start.toISOString(), end: end.toISOString() }
     });
   });
+
   const header = ["period", "start", "end", "metric", "amount", "count", "currency"];
   const lines = [
     header,
@@ -121,7 +178,7 @@ export async function financeCsvReport(actorId: string, query: { period: "day" |
     ])
   ];
   return {
-    filename: `goride-finance-${query.period}-${key}.csv`,
+    filename: `gorent-finance-${query.period}-${key}.csv`,
     csv: `\uFEFF${lines.map((row) => row.map(csvCell).join(",")).join("\r\n")}\r\n`
   };
 }

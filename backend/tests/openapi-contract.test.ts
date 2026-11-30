@@ -6,6 +6,8 @@ import { loadOpenApiDocument, openApiDocument } from "../src/openapi";
 const HTTP_METHODS = new Set(["get", "post", "put", "patch", "delete", "options", "head", "trace"]);
 const PUBLIC_OPERATIONS = new Set([
   "GET /api/vehicle-types",
+  "GET /api/vehicles/available",
+  "GET /api/vehicles/{id}",
   "POST /api/auth/register",
   "POST /api/auth/login",
   "POST /api/auth/forgot-password",
@@ -13,6 +15,7 @@ const PUBLIC_OPERATIONS = new Set([
   "POST /api/auth/send-otp",
   "POST /api/auth/verify-otp",
   "POST /api/auth/refresh-token",
+  "POST /api/rentals/estimate",
   "POST /api/payments/vietqr/ipn",
   "GET /api/safety/share/{token}"
 ]);
@@ -25,17 +28,19 @@ type RouteSource = {
 
 const ROUTE_SOURCES: RouteSource[] = [
   { file: "src/routes/index.ts", prefix: "/api", router: "apiRouter" },
+  { file: "src/modules/vehicles/vehicle.routes.ts", prefix: "/api/vehicles", router: "vehicleRouter" },
   { file: "src/modules/auth/auth.routes.ts", prefix: "/api/auth", router: "authRouter" },
   { file: "src/modules/customers/customer.routes.ts", prefix: "/api/customers", router: "customerRouter" },
+  { file: "src/modules/owners/owner.routes.ts", prefix: "/api/owners", router: "ownerRouter" },
   { file: "src/modules/drivers/driver.routes.ts", prefix: "/api/drivers", router: "driverRouter" },
-  { file: "src/modules/rides/ride.routes.ts", prefix: "/api/rides", router: "rideRouter" },
+  { file: "src/modules/rentals/rental.routes.ts", prefix: "/api/rentals", router: "rentalRouter" },
   { file: "src/modules/maps/map.routes.ts", prefix: "/api/maps", router: "mapRouter" },
   { file: "src/modules/payments/payment.routes.ts", prefix: "/api/payments", router: "paymentRouter" },
   { file: "src/modules/admin/admin.routes.ts", prefix: "/api/admin", router: "adminRouter" },
   {
     file: "src/modules/pricing/pricing.routes.ts",
-    prefix: "/api/admin/pricing-rules",
-    router: "pricingRouter"
+    prefix: "/api/admin/tax-rules",
+    router: "taxRuleRouter"
   },
   {
     file: "src/modules/pricing/surcharge.routes.ts",
@@ -121,8 +126,8 @@ describe("OpenAPI contract", () => {
     const actual = mountedExpressOperations();
     const documented = new Set(documentedOperations(openApiDocument).keys());
 
-    expect(actual.size).toBe(122);
-    expect(documented.size).toBe(122);
+    expect(actual.size).toBe(164);
+    expect(documented.size).toBe(164);
     expect([...actual].filter((operation) => !documented.has(operation))).toEqual([]);
     expect([...documented].filter((operation) => !actual.has(operation))).toEqual([]);
   });
@@ -145,21 +150,41 @@ describe("OpenAPI contract", () => {
     }
   });
 
-  it("publishes the gross, refund, net, daily, payment access, and CSV contracts", () => {
+  it("publishes the gross, VAT, withholding, expense, net profit, daily, payment access, and CSV contracts", () => {
     const schemas = openApiDocument.components.schemas;
-    expect(schemas.FinancialTotals.required).toEqual(["grossRevenue", "refundedRevenue", "netRevenue"]);
+    expect(schemas.PlatformProfitSummary.required).toEqual([
+      "gmv",
+      "depositHeld",
+      "platformGrossRevenue",
+      "outputVatAmount",
+      "platformNetRevenue",
+      "refundedRevenue",
+      "withholdingTaxAmount",
+      "operatingExpenses",
+      "promoSubsidyCost",
+      "netOperatingProfit"
+    ]);
     expect(schemas.Dashboard.allOf[1].properties.dailyFinancials.items.$ref).toBe(
       "#/components/schemas/DailyFinancial"
     );
     expect(schemas.Payment.properties.vietQr.oneOf[0].$ref).toBe("#/components/schemas/VietQrDetails");
     expect(schemas.VietQrDetails.required).toContain("reference");
 
-    const paymentDescription = openApiDocument.paths["/api/payments/rides/{id}"].get.description;
+    const paymentDescription = openApiDocument.paths["/api/payments/rentals/{id}"].get.description;
     expect(paymentDescription).toContain("ADMIN");
-    expect(paymentDescription).toContain("Customers are restricted to their own rides");
+    expect(paymentDescription).toContain("Customers are restricted to their own rentals");
 
     const csvDescription = openApiDocument.paths["/api/admin/reports/finance.csv"].get.description;
-    for (const metric of ["GROSS_REVENUE", "REFUNDED_REVENUE", "NET_REVENUE"]) {
+    for (const metric of [
+      "GMV",
+      "DEPOSIT_HELD",
+      "PLATFORM_GROSS_REVENUE",
+      "OUTPUT_VAT",
+      "PLATFORM_NET_REVENUE",
+      "WITHHOLDING_TAX",
+      "OPERATING_EXPENSES",
+      "NET_PROFIT"
+    ]) {
       expect(csvDescription).toContain(metric);
     }
   });

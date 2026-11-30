@@ -6,6 +6,7 @@ import * as controller from "./customer.controller";
 import { createAddressSchema, idParamSchema, updateCustomerSchema } from "./customer.schemas";
 import * as walletController from "../wallets/wallet.controller";
 import { createTopUpSchema } from "../wallets/wallet.schemas";
+import { submitCustomerDocumentSchema, uploadCustomerDocumentUrlSchema } from "../kyc/kyc.schemas";
 
 export const customerRouter = Router();
 
@@ -16,6 +17,17 @@ customerRouter.patch("/me", validate({ body: updateCustomerSchema }), controller
 customerRouter.get("/me/addresses", controller.listAddresses);
 customerRouter.post("/me/addresses", validate({ body: createAddressSchema }), controller.createAddress);
 customerRouter.delete("/me/addresses/:id", validate({ params: idParamSchema }), controller.deleteAddress);
+customerRouter.get("/me/documents", controller.listDocuments);
+customerRouter.post(
+  "/me/documents",
+  validate({ body: submitCustomerDocumentSchema }),
+  controller.submitDocument
+);
+customerRouter.post(
+  "/me/documents/upload-url",
+  validate({ body: uploadCustomerDocumentUrlSchema }),
+  controller.createDocumentUploadUrl
+);
 customerRouter.get("/me/wallet", walletController.getCustomerWallet);
 customerRouter.post(
   "/me/wallet/top-ups",

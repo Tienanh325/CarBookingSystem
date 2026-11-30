@@ -7,7 +7,7 @@ import {
 } from "@prisma/client";
 import { env } from "../../config/env";
 import { prisma } from "../../config/prisma";
-import { emitToUser, notifyRide } from "../../realtime/socket";
+import { emitToUser, notifyRental } from "../../realtime/socket";
 import { ApiError } from "../../utils/api-error";
 import { ROLES, type RoleName } from "../../utils/roles";
 import { writeFinancialAudit } from "../wallets/finance-audit";
@@ -21,8 +21,8 @@ export type ProviderTransactionInput = {
 
 export type VietQrWebhookInput = ProviderTransactionInput & { signature: string };
 
-export function createPaymentReference(prefix: "RIDE" | "TOPUP") {
-  return `${prefix}${randomUUID().replaceAll("-", "").slice(0, 20).toUpperCase()}`;
+export function createPaymentReference(prefix: "RENTAL" | "TOPUP") {
+  return `${prefix}${randomUUID().replaceAll("-", "").slice(0, 18).toUpperCase()}`;
 }
 
 export function createVietQrDetails(reference: string, amount: number, expiresAt: Date) {
@@ -90,14 +90,15 @@ export function classifyProviderTransaction(input: {
   return "EXACT";
 }
 
-export async function getRidePayment(userId: string, rideId: string, roles: RoleName[]) {
+export async function getRentalPayment(userId: string, rentalId: string, roles: RoleName[]) {
   const canViewAnyPayment = roles.includes(ROLES.ADMIN);
   const payment = await prisma.payment.findFirst({
-    where: canViewAnyPayment ? { rideId } : { rideId, ride: { customerId: userId } },
+    where: canViewAnyPayment ? { rentalId } : { rentalId, rental: { customerId: userId } },
     include: {
-      ride: { select: { id: true, status: true, paymentMethod: true } },
+      rental: { select: { id: true, bookingCode: true, status: true, paymentMethod: true } },
       refundRequests: { orderBy: { createdAt: "desc" } }
-    }
+    },
+    orderBy: { createdAt: "desc" }
   });
   if (!payment) throw new ApiError(404, "PAYMENT_NOT_FOUND", "Khong tim thay giao dich");
   return decoratePaymentWithVietQr(payment);
@@ -130,6 +131,31 @@ async function recordDuplicate(transactionId: string, payload: ProviderTransacti
   });
 }
 
+export async function activateRentalAfterPaymentTx(tx: Prisma.TransactionClient, rentalId: string) {
+  const rental = await tx.rentalBooking.findUnique({
+    where: { id: rentalId },
+    include: { vehicle: true }
+  });
+  if (!rental || rental.status !== "PENDING_PAYMENT") return;
+  const nextStatus = rental.vehicle.ownershipType === "PARTNER" ? "PENDING_CONFIRMATION" : "CONFIRMED";
+  await tx.rentalBooking.update({
+    where: { id: rental.id },
+    data: {
+      status: nextStatus,
+      confirmedAt: nextStatus === "CONFIRMED" ? new Date() : undefined,
+      depositHeldAmount: Number(rental.securityDepositAmount)
+    }
+  });
+  await tx.rentalStatusLog.create({
+    data: {
+      rentalId: rental.id,
+      fromStatus: "PENDING_PAYMENT",
+      toStatus: nextStatus,
+      note: "Thanh toan VietQR thanh cong"
+    }
+  });
+}
+
 export async function ingestProviderTransaction(
   input: ProviderTransactionInput,
   source: ReconciliationSource = "WEBHOOK"
@@ -143,7 +169,7 @@ export async function ingestProviderTransaction(
   });
   if (existing) return recordDuplicate(input.transactionId, input);
 
-  let rideId: string | undefined;
+  let rentalId: string | undefined;
   let customerId: string | undefined;
   try {
     const result = await prisma.$transaction(
@@ -185,7 +211,7 @@ export async function ingestProviderTransaction(
         });
 
         if (classification === "EXACT" && payment) {
-          rideId = payment.rideId;
+          rentalId = payment.rentalId;
           const claimed = await tx.payment.updateMany({
             where: { id: payment.id, status: "PENDING", providerTransactionId: null },
             data: {
@@ -201,6 +227,8 @@ export async function ingestProviderTransaction(
               where: { id: event.id },
               data: { classification, reconciliationStatus: "REVIEW_REQUIRED", reconciledAt: null }
             });
+          } else {
+            await activateRentalAfterPaymentTx(tx, payment.rentalId);
           }
         } else if (classification === "EXACT" && topUp) {
           const claimed = await tx.walletTopUp.updateMany({
@@ -267,14 +295,14 @@ export async function ingestProviderTransaction(
           reconciliationStatus:
             classification === "EXACT" ? ("MATCHED" as const) : ("REVIEW_REQUIRED" as const),
           reference: input.reference,
-          kind: payment ? ("RIDE" as const) : topUp ? ("TOP_UP" as const) : undefined,
-          rideId: payment?.rideId,
+          kind: payment ? ("RENTAL" as const) : topUp ? ("TOP_UP" as const) : undefined,
+          rentalId: payment?.rentalId,
           eventId: event.id
         };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted }
     );
-    if (rideId) await notifyRide(rideId, "payment.updated");
+    if (rentalId) await notifyRental(rentalId, "payment.updated");
     if (customerId) emitToUser(customerId, "wallet.updated", { reference: input.reference });
     return result;
   } catch (error) {

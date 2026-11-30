@@ -6,16 +6,16 @@ import * as controller from "./safety.controller";
 import {
   emergencyContactSchema,
   idSchema,
-  rideMessageSchema,
+  rentalMessageSchema,
   safetyListSchema,
-  shareRideSchema,
+  shareRentalSchema,
   sosSchema,
   sosStatusSchema,
   tokenSchema
 } from "./safety.schemas";
 
 export const safetyRouter = Router();
-safetyRouter.get("/share/:token", validate({ params: tokenSchema }), controller.sharedRide);
+safetyRouter.get("/share/:token", validate({ params: tokenSchema }), controller.sharedRental);
 safetyRouter.use(requireAuth);
 safetyRouter.get("/emergency-contacts", controller.contacts);
 safetyRouter.post(
@@ -38,14 +38,14 @@ safetyRouter.patch(
   controller.updateSos
 );
 safetyRouter.post(
-  "/rides/:id/share",
-  validate({ params: idSchema, body: shareRideSchema }),
-  controller.shareRide
+  "/rentals/:id/share",
+  validate({ params: idSchema, body: shareRentalSchema }),
+  controller.shareRental
 );
-safetyRouter.get("/rides/:id/messages", validate({ params: idSchema }), controller.messages);
+safetyRouter.get("/rentals/:id/messages", validate({ params: idSchema }), controller.messages);
 safetyRouter.post(
-  "/rides/:id/messages",
-  validate({ params: idSchema, body: rideMessageSchema }),
+  "/rentals/:id/messages",
+  validate({ params: idSchema, body: rentalMessageSchema }),
   controller.sendMessage
 );
-safetyRouter.get("/rides/:id/contact", validate({ params: idSchema }), controller.contact);
+safetyRouter.get("/rentals/:id/contact", validate({ params: idSchema }), controller.contact);

@@ -1,81 +1,92 @@
-# Buoc 02: Xac dinh Actor va Use Case
+# Bước 02: Xác định Actor và Use Case
 
-## 1. Actor chinh
+## 1. Danh sách Actor chính
 
-| Actor | Vai tro | Quyen han tong quat |
+| Actor | Vai trò | Quyền hạn tổng quát |
 | --- | --- | --- |
-| Guest | Nguoi chua dang nhap | Xem gioi thieu, dang ky, dang nhap |
-| Customer | Khach hang | Dat xe, thanh toan, danh gia, quan ly tai khoan |
-| Driver | Tai xe | Nhan chuyen, cap nhat trang thai, xem thu nhap |
-| Admin | Quan tri vien | Quan ly toan bo du lieu va cau hinh he thong |
-| Operator | Dieu phoi | Theo doi/chinh sua chuyen trong pham vi van hanh |
-| Support | CSKH | Xu ly khieu nai, ho tro khach/tai xe |
-| Accountant | Ke toan | Xem giao dich, doi soat, thanh toan tai xe |
-| Payment Gateway | Cong thanh toan | Xu ly thanh toan online va webhook |
-| Map Service | Dich vu ban do | Tim dia chi, tinh khoang cach, dieu huong |
-| Notification Service | Dich vu thong bao | Gui push notification, SMS, email |
+| **Guest** | Khách chưa đăng nhập | Xem danh mục xe cho thuê, lọc theo lịch trống, ước tính giá tham khảo, đăng ký/đăng nhập |
+| **Customer** | Khách thuê xe | Nộp hồ sơ KYC (CCCD/GPLX), tìm & đặt xe, đóng cọc/thanh toán, Check-in/Check-out, gia hạn, đánh giá, hỗ trợ/SOS |
+| **Owner (`PARTNER`)** | Chủ xe đối tác trên sàn | Đăng ký đối tác, đăng & cấu hình xe, khóa lịch bận, duyệt/từ chối đơn thuê, giao nhận xe, theo dõi ví & rút tiền |
+| **Driver** | Tài xế (`WITH_DRIVER`) / Nhân viên giao xe (`DELIVERY`) | Đăng ký tài xế, nhận lịch phân công từ sàn/chủ xe, điều hướng/cập nhật GPS, thực hiện Check-in/Check-out, xem thù lao & rút tiền |
+| **Admin** | Quản trị viên hệ thống | Toàn quyền cấu hình loại xe, đội xe `PLATFORM`, thuế, phụ phí, khuyến mãi, duyệt hồ sơ, đối soát VietQR, duyệt hoàn cọc/hoàn tiền/rút tiền, ghi nhận chi phí đội xe, xuất báo cáo thuế & tài chính và phân quyền RBAC |
+| **Operator** | Điều phối viên vận hành | Giám sát đơn thuê, gán tài xế/nhân viên giao nhận, xử lý đơn quá hạn và tranh chấp Check-out |
+| **Support** | Chăm sóc khách hàng | Duyệt hồ sơ KYC cơ bản (tùy phân quyền), xử lý ticket khiếu nại và cảnh báo SOS |
+| **Payment Gateway** | Cổng thanh toán / VietQR | Sinh mã QR thanh toán/nạp ví và gửi Webhook IPN có chữ ký HMAC |
+| **Map & Routing Service** | Dịch vụ bản đồ & định tuyến | Geocoding địa chỉ giao nhận, tính khoảng cách giao xe (`DELIVERY`), hiển thị vị trí xe/GPS tài xế |
+| **Object Storage (S3)** | Lưu trữ tệp | Lưu ảnh xe, ảnh CCCD/GPLX, đăng kiểm, bảo hiểm và ảnh biên bản Check-in/Check-out qua signed URL |
+| **Notification Service** | Dịch vụ thông báo | Gửi thông báo realtime Socket.IO, Web Push, cảnh báo nhắc lịch & hết hạn giấy tờ |
+
+---
 
 ## 2. Use Case cho Customer
 
-| Ma | Use Case | Tac nhan phu | Ket qua |
+| Mã | Use Case | Tác nhân phụ | Kết quả |
 | --- | --- | --- | --- |
-| UC-C01 | Dang ky/dang nhap | SMS/OTP Service | Customer vao duoc he thong |
-| UC-C02 | Tim dia diem | Map Service | Co toa do diem don/diem den |
-| UC-C03 | Uoc tinh gia | Pricing Service | Hien thi gia tam tinh |
-| UC-C04 | Tao yeu cau dat xe | Matching Service | He thong tim tai xe phu hop |
-| UC-C05 | Theo doi tai xe | Realtime Service | Customer biet vi tri va trang thai |
-| UC-C06 | Huy chuyen | Backend | Chuyen chuyen sang trang thai huy |
-| UC-C07 | Thanh toan chuyen di | Payment Gateway | Giao dich thanh cong/that bai |
-| UC-C08 | Danh gia chuyen di | Backend | Luu diem danh gia |
-| UC-C09 | Gui khieu nai | Support/Admin | Tao ticket ho tro |
+| **UC-C01** | Đăng ký / Đăng nhập / Quên mật khẩu | Auth Service | Customer nhận JWT & truy cập cổng Thuê xe |
+| **UC-C02** | Tìm kiếm & Lọc xe khả dụng | Map Service | Danh sách xe trống đúng khung `[pickupAt, returnAt]` |
+| **UC-C03** | Xem chi tiết xe & Ước tính giá/cọc/thuế | Pricing & Tax Service | Xem ảnh, thông số, tách rõ tiền thuê, phụ phí, VAT, cọc |
+| **UC-C04** | Nộp & Theo dõi hồ sơ KYC (CCCD, GPLX) | Object Storage | Upload giấy tờ xác minh thuê tự lái |
+| **UC-C05** | Tạo đơn thuê xe & Thanh toán / Giữ cọc | Wallet / VietQR | Khóa lịch xe, tạo payment & mã PIN nhận xe |
+| **UC-C06** | Xác nhận biên bản Check-in & Nhận xe | Owner / Driver | Ghi nhận ODO, xăng/pin, ảnh 4 góc → chuyển `IN_RENTAL` |
+| **UC-C07** | Yêu cầu gia hạn thời gian thuê | Availability Service | Kéo dài `returnAt` nếu không trùng lịch sau |
+| **UC-C08** | Xác nhận Check-out, Phát sinh & Quyết toán cọc | Wallet / Payment | Chốt phí vượt km/trễ/hư hỏng, hoàn cọc dư hoặc khiếu nại |
+| **UC-C09** | Hủy đơn & Yêu cầu hoàn tiền | Wallet / Admin | Áp dụng phí hủy theo mốc giờ, tạo yêu cầu hoàn tiền nếu cần |
+| **UC-C10** | Chat, Chia sẻ hành trình, SOS & Ticket hỗ trợ | Realtime / Safety | Liên lạc an toàn với chủ xe/tài xế hoặc gửi hỗ trợ |
+| **UC-C11** | Đánh giá xe, chủ xe & tài xế | Backend | Lưu điểm rating và nhận xét sau khi hoàn tất |
 
-## 3. Use Case cho Driver
+---
 
-| Ma | Use Case | Tac nhan phu | Ket qua |
+## 3. Use Case cho Owner (Chủ xe đối tác)
+
+| Mã | Use Case | Tác nhân phụ | Kết quả |
 | --- | --- | --- | --- |
-| UC-D01 | Dang ky lam tai xe | Admin | Ho so cho duyet |
-| UC-D02 | Cap nhat trang thai online | Backend | Tai xe san sang nhan chuyen |
-| UC-D03 | Nhan de xuat chuyen | Matching Service | Tai xe thay thong tin chuyen |
-| UC-D04 | Chap nhan/tu choi chuyen | Backend | Chuyen duoc gan hoac tim tai xe khac |
-| UC-D05 | Cap nhat vi tri | Realtime Service | Khach/admin thay vi tri moi |
-| UC-D06 | Cap nhat trang thai chuyen | Backend | Chuyen di qua cac moc nghiep vu |
-| UC-D07 | Hoan thanh chuyen | Payment/Pricing | Tinh tien va ghi nhan doanh thu |
-| UC-D08 | Xem thu nhap | Backend | Tai xe xem so lieu thu nhap |
-| UC-D09 | Yeu cau ho tro | Support | Tao ticket ho tro |
+| **UC-O01** | Đăng ký trở thành Chủ xe đối tác | Admin | Tạo `OwnerProfile` kèm loại hình thuế (`INDIVIDUAL` / `BUSINESS`) |
+| **UC-O02** | Quản lý xe & Giấy tờ xe | Object Storage | Thêm xe nhiều loại, ảnh nhiều góc, đăng kiểm, bảo hiểm, giá & cọc |
+| **UC-O03** | Quản lý lịch bận / bảo dưỡng xe | Backend | Chặn các khoảng thời gian không cho thuê |
+| **UC-O04** | Xác nhận hoặc từ chối đơn thuê mới | Notification | Duyệt đơn thuê xe `PARTNER`, chốt lịch giao xe |
+| **UC-O05** | Lập biên bản Check-in / Check-out | Object Storage | Chụp ảnh giao/nhận xe, ghi ODO, đề xuất chi phí phát sinh |
+| **UC-O06** | Xem ví, thuế khấu trừ hộ & Rút tiền | Admin | Theo dõi `OwnerWallet` 4 bucket và tạo `WithdrawalRequest` |
 
-## 4. Use Case cho Admin/Operator/Support
+---
 
-| Ma | Use Case | Actor | Ket qua |
+## 4. Use Case cho Driver (Tài xế lái thuê & Nhân viên giao nhận)
+
+| Mã | Use Case | Tác nhân phụ | Kết quả |
 | --- | --- | --- | --- |
-| UC-A01 | Dang nhap admin | Admin/Operator/Support | Truy cap dashboard theo vai tro |
-| UC-A02 | Quan ly customer | Admin/Support | Xem, khoa/mo, ho tro tai khoan |
-| UC-A03 | Duyet ho so tai xe | Admin | Tai xe duoc phe duyet/tu choi |
-| UC-A04 | Quan ly xe va loai xe | Admin | Cap nhat du lieu xe |
-| UC-A05 | Giam sat chuyen di | Admin/Operator | Theo doi chuyen dang dien ra |
-| UC-A06 | Can thiep chuyen di | Operator | Huy, gan lai tai xe, ghi chu su co |
-| UC-A07 | Quan ly gia cuoc | Admin | Cap nhat cau hinh tinh gia |
-| UC-A08 | Quan ly khuyen mai | Admin/Marketing | Tao va theo doi ma giam gia |
-| UC-A09 | Xu ly khieu nai | Support | Ticket co trang thai xu ly |
-| UC-A10 | Doi soat thanh toan | Accountant/Admin | Xac nhan doanh thu, cong no |
-| UC-A11 | Xem bao cao | Admin/Accountant | Co so lieu kinh doanh |
+| **UC-D01** | Đăng ký / Cập nhật hồ sơ Tài xế | Object Storage | Nộp GPLX, CCCD, chọn loại hợp tác (`COMPANY_STAFF` / `FREELANCE_PARTNER`) |
+| **UC-D02** | Bật sẵn sàng & Xem lịch phân công | Notification | Xem danh sách đơn `WITH_DRIVER` và lệnh `DELIVERY` được giao |
+| **UC-D03** | Chấp nhận / Từ chối nhiệm vụ được gán | Operator | Xác nhận lịch phục vụ không bị trùng giờ |
+| **UC-D04** | Thực hiện giao nhận / phục vụ chuyến | Map / Realtime | Cập nhật trạng thái, chia sẻ GPS trực tiếp, hỗ trợ Check-in/Check-out |
+| **UC-D05** | Xem thu nhập & Rút tiền | Admin | Theo dõi `DriverWallet` và thuế khấu trừ hộ (nếu là đối tác tự do) |
 
-## 5. Ma tran phan quyen
+---
 
-| Chuc nang | Customer | Driver | Support | Operator | Accountant | Admin |
+## 5. Use Case cho Admin / Operator / Support
+
+| Mã | Use Case | Actor | Kết quả |
+| --- | --- | --- | --- |
+| **UC-A01** | Quản trị Loại xe & Đội xe công ty (`PLATFORM`) | Admin | CRUD `VehicleType`, CRUD xe đội công ty, lịch bảo dưỡng |
+| **UC-A02** | Duyệt Chủ xe, Xe đối tác, Tài xế & KYC Khách | Admin / Operator / Support | Cấp quyền hoạt động và kiểm soát tính hợp lệ giấy tờ |
+| **UC-A03** | Điều phối đơn thuê & Gán tài xế | Admin / Operator | Gán tài xế cho đơn `WITH_DRIVER` hoặc nhân viên giao xe `DELIVERY` |
+| **UC-A04** | Phân xử tranh chấp Check-out & Chi phí phát sinh | Operator / Admin | Phê duyệt/điều chỉnh khoản phạt hư hỏng, hoàn hoặc giữ cọc |
+| **UC-A05** | Cấu hình Thuế (`TaxRule`), Phụ phí & Khuyến mãi | Admin | Quản lý VAT, thuế khấu trừ hộ, phụ phí lễ/cuối tuần, sponsor mã giảm giá |
+| **UC-A06** | Quản lý Chi phí vận hành đội xe (`OperatingExpense`) | Admin | Ghi nhận phí bảo dưỡng, đăng kiểm, bảo hiểm, sửa chữa để tính lãi ròng |
+| **UC-A07** | Đối soát VietQR, Duyệt Hoàn tiền & Rút tiền | Admin | Chạy đối soát tự động/thủ công, duyệt `RefundRequest` & `WithdrawalRequest` |
+| **UC-A08** | Xem Dashboard Lãi/Lỗ & Xuất báo cáo CSV | Admin | Theo dõi GMV, Tiền cọc, Doanh thu Sàn, Thuế, Chi phí & Lợi nhuận |
+| **UC-A09** | Xử lý SOS, Support Ticket, Phân quyền RBAC & Audit | Support / Admin | Đảm bảo an toàn vận hành và truy vết toàn bộ thao tác |
+
+---
+
+## 6. Ma trận phân quyền RBAC
+
+| Chức năng | Customer | Owner | Driver | Support | Operator | Admin |
 | --- | --- | --- | --- | --- | --- | --- |
-| Dat xe | Co | Khong | Khong | Khong | Khong | Khong |
-| Nhan chuyen | Khong | Co | Khong | Khong | Khong | Khong |
-| Xem chuyen cua minh | Co | Co | Co | Co | Co | Co |
-| Xem tat ca chuyen | Khong | Khong | Co | Co | Co | Co |
-| Can thiep chuyen | Khong | Khong | Han che | Co | Khong | Co |
-| Quan ly gia cuoc | Khong | Khong | Khong | Khong | Khong | Co |
-| Duyet tai xe | Khong | Khong | Khong | Khong | Khong | Co |
-| Doi soat | Khong | Xem ca nhan | Khong | Khong | Co | Co |
-| Quan ly phan quyen | Khong | Khong | Khong | Khong | Khong | Co |
-
-## 6. Dau ra cua buoc 02
-
-- Xac dinh day du actor noi bo va ben ngoai.
-- Xac dinh use case chinh cho customer, driver va admin.
-- Co ma tran phan quyen lam dau vao cho thiet ke backend va admin web.
-
+| Tìm & Đặt thuê xe | Có | Có *(vai trò khách)* | Có *(vai trò khách)* | Không | Không | Không |
+| Quản lý xe đối tác & Duyệt đơn xe mình | Không | Có | Không | Không | Không | Có *(toàn sàn)* |
+| Nhận lịch lái (`WITH_DRIVER`) / Giao xe (`DELIVERY`) | Không | Không | Có | Không | Không | Không |
+| Duyệt KYC khách / Tài xế / Chủ xe / Xe | Không | Không | Không | Hạn chế (KYC) | Có | Có |
+| Điều phối & Gán tài xế đơn thuê | Không | Tự lái xe mình | Không | Không | Có | Có |
+| Phân xử tranh chấp Check-out | Không | Tham gia đối chứng | Không | Hạn chế | Có | Có |
+| Cấu hình Bảng giá, Phụ phí, Thuế, Khuyến mãi | Không | Giá xe riêng | Không | Không | Không | Có |
+| Đối soát, Duyệt hoàn tiền/rút tiền, Chi phí & Báo cáo | Ví cá nhân | Ví chủ xe | Ví tài xế | Không | Không | Có |
+| Quản lý Phân quyền RBAC & Audit Log | Không | Không | Không | Xem (Audit) | Không | Có |

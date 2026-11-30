@@ -5,10 +5,14 @@ import { ApiError } from "../../utils/api-error";
 import { createNotification } from "../notifications/notification.service";
 import { emitAdmin, emitToUser } from "../../realtime/socket";
 
-const staff = (roles: RoleName[]) => roles.some((role) => ["ADMIN", "SUPPORT"].includes(role));
+const staff = (roles: RoleName[]) => roles.some((role) => ["ADMIN", "SUPPORT", "OPERATOR"].includes(role));
 
-async function driverIdFor(userId: string) {
-  return (await prisma.driverProfile.findUnique({ where: { userId }, select: { id: true } }))?.id;
+async function profileIdsFor(userId: string) {
+  const [driver, owner] = await Promise.all([
+    prisma.driverProfile.findUnique({ where: { userId }, select: { id: true } }),
+    prisma.ownerProfile.findUnique({ where: { userId }, select: { id: true } })
+  ]);
+  return { driverId: driver?.id, ownerId: owner?.id };
 }
 
 async function accessibleTicket(id: string, userId: string, roles: RoleName[]) {
@@ -16,6 +20,7 @@ async function accessibleTicket(id: string, userId: string, roles: RoleName[]) {
     where: { id },
     include: {
       customer: { select: { id: true, fullName: true } },
+      owner: { include: { user: { select: { id: true, fullName: true } } } },
       driver: { include: { user: { select: { id: true, fullName: true } } } },
       assignedTo: { select: { id: true, fullName: true } },
       messages: {
@@ -25,7 +30,8 @@ async function accessibleTicket(id: string, userId: string, roles: RoleName[]) {
     }
   });
   if (!ticket) throw new ApiError(404, "TICKET_NOT_FOUND", "Khong tim thay ticket");
-  const owns = ticket.customerId === userId || ticket.driver?.userId === userId;
+  const owns =
+    ticket.customerId === userId || ticket.owner?.userId === userId || ticket.driver?.userId === userId;
   if (!owns && !staff(roles)) throw new ApiError(403, "TICKET_ACCESS_DENIED", "Khong co quyen xem ticket");
   return ticket;
 }
@@ -34,25 +40,32 @@ export async function createTicket(
   userId: string,
   roles: RoleName[],
   input: {
-    rideId?: string;
+    rentalId?: string;
     subject: string;
     description: string;
     priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
   }
 ) {
-  const driverId = roles.includes("DRIVER") ? await driverIdFor(userId) : undefined;
-  if (input.rideId) {
-    const ride = await prisma.ride.findUnique({ where: { id: input.rideId }, include: { driver: true } });
-    if (!ride || (ride.customerId !== userId && ride.driver?.userId !== userId)) {
-      throw new ApiError(403, "RIDE_ACCESS_DENIED", "Khong co quyen tao ticket cho chuyen nay");
+  const { driverId, ownerId } = await profileIdsFor(userId);
+  if (input.rentalId) {
+    const rental = await prisma.rentalBooking.findUnique({
+      where: { id: input.rentalId },
+      include: { owner: true, driver: true }
+    });
+    if (
+      !rental ||
+      (rental.customerId !== userId && rental.owner?.userId !== userId && rental.driver?.userId !== userId)
+    ) {
+      throw new ApiError(403, "RENTAL_ACCESS_DENIED", "Khong co quyen tao ticket cho don thue nay");
     }
   }
   const ticket = await prisma.supportTicket.create({
     data: {
       ticketNo: `TK-${Date.now().toString(36).toUpperCase()}-${randomBytes(2).toString("hex").toUpperCase()}`,
-      rideId: input.rideId,
+      rentalId: input.rentalId,
       customerId: roles.includes("CUSTOMER") ? userId : undefined,
-      driverId,
+      ownerId: roles.includes("OWNER") ? ownerId : undefined,
+      driverId: roles.includes("DRIVER") ? driverId : undefined,
       subject: input.subject,
       description: input.description,
       priority: input.priority,
@@ -66,11 +79,13 @@ export async function createTicket(
 
 export async function listOwnTickets(
   userId: string,
-  roles: RoleName[],
+  _roles: RoleName[],
   query: { page: number; limit: number }
 ) {
-  const driverId = roles.includes("DRIVER") ? await driverIdFor(userId) : undefined;
-  const where = { OR: [{ customerId: userId }, ...(driverId ? [{ driverId }] : [])] };
+  const { driverId, ownerId } = await profileIdsFor(userId);
+  const where = {
+    OR: [{ customerId: userId }, ...(ownerId ? [{ ownerId }] : []), ...(driverId ? [{ driverId }] : [])]
+  };
   const [items, total] = await Promise.all([
     prisma.supportTicket.findMany({
       where,
@@ -92,9 +107,12 @@ export async function addTicketMessage(id: string, userId: string, roles: RoleNa
     data: { ticketId: id, senderId: userId, body },
     include: { sender: { select: { id: true, fullName: true } } }
   });
-  const recipientIds = [ticket.customerId, ticket.driver?.userId, ticket.assignedToId].filter(
-    (value): value is string => Boolean(value && value !== userId)
-  );
+  const recipientIds = [
+    ticket.customerId,
+    ticket.owner?.userId,
+    ticket.driver?.userId,
+    ticket.assignedToId
+  ].filter((value): value is string => Boolean(value && value !== userId));
   await Promise.all(
     [...new Set(recipientIds)].map((recipient) =>
       createNotification({
@@ -126,6 +144,7 @@ export async function listAllTickets(query: {
       where,
       include: {
         customer: { select: { id: true, fullName: true } },
+        owner: { include: { user: { select: { id: true, fullName: true } } } },
         driver: { include: { user: { select: { id: true, fullName: true } } } },
         assignedTo: { select: { id: true, fullName: true } }
       },
@@ -148,7 +167,10 @@ export async function updateTicket(
     resolution?: string | null;
   }
 ) {
-  const current = await prisma.supportTicket.findUnique({ where: { id }, include: { driver: true } });
+  const current = await prisma.supportTicket.findUnique({
+    where: { id },
+    include: { owner: true, driver: true }
+  });
   if (!current) throw new ApiError(404, "TICKET_NOT_FOUND", "Khong tim thay ticket");
   const ticket = await prisma.$transaction(async (tx) => {
     const updated = await tx.supportTicket.update({ where: { id }, data: input });
@@ -163,7 +185,7 @@ export async function updateTicket(
     });
     return updated;
   });
-  const ownerId = current.customerId ?? (current.driverId ? current.driver?.userId : null);
+  const ownerId = current.customerId ?? current.owner?.userId ?? current.driver?.userId ?? null;
   if (ownerId) {
     await createNotification({
       userId: ownerId,

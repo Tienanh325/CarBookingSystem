@@ -28,8 +28,9 @@ export async function registerSocketServer(server: http.Server) {
     const auth = socket.data.auth as Awaited<ReturnType<typeof authenticate>>;
     socket.join("user:" + auth.userId);
     socket.join("session:" + auth.sessionId);
-    if (auth.roles.includes("ADMIN")) socket.join("admins");
-    // Recheck revocation/role changes periodically and expire the socket with its access token.
+    if (auth.roles.some((role) => ["ADMIN", "OPERATOR", "SUPPORT"].includes(role))) {
+      socket.join("admins");
+    }
     const timer = setInterval(async () => {
       try {
         await authenticate(String(socket.handshake.auth.token));
@@ -42,92 +43,135 @@ export async function registerSocketServer(server: http.Server) {
       clearInterval(timer);
       clearTimeout(expiry);
     });
-    socket.on("join:ride", async (id: unknown, ack?: (result: { success: boolean }) => void) => {
+    socket.on("join:rental", async (id: unknown, ack?: (result: { success: boolean }) => void) => {
       try {
         const current = await authenticate(String(socket.handshake.auth.token));
         if (typeof id !== "string") throw new Error();
-        const ride = await prisma.ride.findUnique({ where: { id }, include: { driver: true } });
+        const rental = await prisma.rentalBooking.findUnique({
+          where: { id },
+          include: { owner: true, driver: true }
+        });
         if (
-          !ride ||
+          !rental ||
           !(
-            current.roles.includes("ADMIN") ||
-            ride.customerId === current.userId ||
-            ride.driver?.userId === current.userId
+            current.roles.some((r) => ["ADMIN", "OPERATOR", "SUPPORT"].includes(r)) ||
+            rental.customerId === current.userId ||
+            rental.owner?.userId === current.userId ||
+            rental.driver?.userId === current.userId
           )
-        )
+        ) {
           throw new Error();
-        await socket.join("ride:" + id);
+        }
+        await socket.join("rental:" + id);
         if (typeof ack === "function") ack({ success: true });
       } catch {
         if (typeof ack === "function") ack({ success: false });
       }
     });
-    socket.on("leave:ride", (id: string) => {
-      if (typeof id === "string") socket.leave("ride:" + id);
+    socket.on("leave:rental", (id: string) => {
+      if (typeof id === "string") socket.leave("rental:" + id);
     });
   });
   return io;
 }
+
 export function emitToUser(id: string, event: string, payload: unknown) {
   io?.to("user:" + id).emit(event, payload);
 }
-export function emitToRide(id: string, event: string, payload: unknown) {
-  io?.to("ride:" + id).emit(event, payload);
+
+export function emitToRental(id: string, event: string, payload: unknown) {
+  io?.to("rental:" + id).emit(event, payload);
 }
+
 export function emitAdmin() {
   io?.to("admins").emit("data.changed");
 }
-export async function notifyRide(id: string, event = "ride.status.changed") {
-  const ride = await prisma.ride.findUnique({ where: { id }, include: { driver: true } });
-  if (!ride) return;
-  const payload = { rideId: id, status: ride.status };
-  emitToUser(ride.customerId, event, payload);
-  if (ride.driver) emitToUser(ride.driver.userId, event, payload);
-  emitToRide(id, event, payload);
-  const notificationCopy: Partial<Record<typeof ride.status, { title: string; body: string }>> = {
-    SCHEDULED: { title: "Đã đặt lịch chuyến đi", body: "Chuyến đi của bạn đã được lên lịch." },
-    ACCEPTED: { title: "Tài xế đã nhận chuyến", body: "Tài xế đang chuẩn bị đến điểm đón." },
-    DRIVER_ARRIVING: { title: "Tài xế đang đến", body: "Vui lòng sẵn sàng tại điểm đón." },
-    ARRIVED: { title: "Tài xế đã đến", body: "Tài xế đang chờ tại điểm đón." },
-    IN_PROGRESS: { title: "Chuyến đi đã bắt đầu", body: "Chúc bạn có một chuyến đi an toàn." },
-    COMPLETED: { title: "Chuyến đi hoàn thành", body: "Cảm ơn bạn đã sử dụng GoRide." },
-    CANCELLED_BY_CUSTOMER: { title: "Chuyến đi đã hủy", body: "Chuyến đi đã được khách hàng hủy." },
-    CANCELLED_BY_DRIVER: { title: "Chuyến đi đã hủy", body: "Chuyến đi đã được tài xế hủy." },
-    CANCELLED_BY_SYSTEM: { title: "Chuyến đi đã hủy", body: "Chuyến đi đã được hệ thống hủy." },
-    NO_DRIVER_FOUND: { title: "Chưa tìm thấy tài xế", body: "Hiện chưa có tài xế phù hợp cho chuyến đi." }
-  };
-  const copy = notificationCopy[ride.status];
-  if (copy && event !== "ride.matching.updated") {
-    const notifications = await Promise.all([
-      createStoredNotification({
-        userId: ride.customerId,
-        ...copy,
-        data: { rideId: id, url: "/customer" },
-        push: true
-      }),
-      ...(ride.driver
-        ? [
-            createStoredNotification({
-              userId: ride.driver.userId,
-              ...copy,
-              data: { rideId: id, url: "/driver" },
-              push: true
-            })
-          ]
-        : [])
-    ]);
-    notifications.forEach((notification) =>
-      emitToUser(notification.userId, "notification.created", notification)
-    );
-  }
-  // Only the driver holding the current persisted offer receives the request.
-  const offers = await prisma.driverOffer.findMany({
-    where: { rideId: id, status: "PENDING" },
-    include: { driver: { select: { userId: true } } }
+
+export async function notifyRental(id: string, event = "rental.status.changed") {
+  const rental = await prisma.rentalBooking.findUnique({
+    where: { id },
+    include: { owner: true, driver: true, vehicle: true }
   });
-  offers.forEach((offer) => emitToUser(offer.driver.userId, "ride.requests.changed", { rideId: id }));
+  if (!rental) return;
+  const payload = { rentalId: id, bookingCode: rental.bookingCode, status: rental.status };
+  emitToUser(rental.customerId, event, payload);
+  if (rental.owner) emitToUser(rental.owner.userId, event, payload);
+  if (rental.driver) emitToUser(rental.driver.userId, event, payload);
+  emitToRental(id, event, payload);
+
+  const notificationCopy: Partial<Record<typeof rental.status, { title: string; body: string }>> = {
+    PENDING_PAYMENT: {
+      title: `Đơn thuê ${rental.bookingCode} chờ thanh toán`,
+      body: `Vui lòng hoàn tất thanh toán để giữ lịch xe ${rental.vehicle.brand} ${rental.vehicle.model}.`
+    },
+    PENDING_CONFIRMATION: {
+      title: `Đơn thuê ${rental.bookingCode} chờ xác nhận`,
+      body: "Đơn thuê đang chờ chủ xe xác nhận."
+    },
+    CONFIRMED: {
+      title: `Đơn thuê ${rental.bookingCode} đã xác nhận`,
+      body: "Lịch xe đã được khóa thành công."
+    },
+    DRIVER_ASSIGNED: {
+      title: `Đơn ${rental.bookingCode} đã có tài xế/giao nhận`,
+      body: "Tài xế đã được phân công cho đơn thuê của bạn."
+    },
+    READY_FOR_HANDOVER: {
+      title: `Đơn ${rental.bookingCode} sẵn sàng bàn giao`,
+      body: "Xe đang được giao tới hoặc sẵn sàng làm thủ tục Check-in."
+    },
+    IN_RENTAL: {
+      title: `Đơn ${rental.bookingCode} đã bắt đầu thuê`,
+      body: "Biên bản Check-in đã được xác nhận. Chúc bạn hành trình an toàn."
+    },
+    OVERDUE: {
+      title: `Cảnh báo quá hạn trả xe (${rental.bookingCode})`,
+      body: "Đơn thuê đã quá thời gian trả xe dự kiến. Vui lòng trả xe hoặc gửi yêu cầu gia hạn."
+    },
+    RETURN_INSPECTION: {
+      title: `Đơn ${rental.bookingCode} đã lập biên bản trả xe`,
+      body: "Vui lòng kiểm tra biên bản Check-out và xác nhận quyết toán."
+    },
+    DISPUTED: {
+      title: `Đơn ${rental.bookingCode} đang khiếu nại phát sinh`,
+      body: "Đội ngũ điều hành sẽ kiểm tra và phản hồi tranh chấp sớm nhất."
+    },
+    COMPLETED: {
+      title: `Đơn ${rental.bookingCode} đã hoàn tất`,
+      body: "Hóa đơn và quyết toán tiền cọc đã được cập nhật."
+    },
+    CANCELLED_BY_CUSTOMER: { title: `Đơn ${rental.bookingCode} đã hủy`, body: "Khách hàng đã hủy đơn thuê." },
+    CANCELLED_BY_OWNER: {
+      title: `Đơn ${rental.bookingCode} đã hủy`,
+      body: "Chủ xe đã từ chối/hủy đơn thuê."
+    },
+    CANCELLED_BY_SYSTEM: {
+      title: `Đơn ${rental.bookingCode} đã hủy`,
+      body: "Hệ thống/điều hành đã hủy đơn thuê."
+    },
+    EXPIRED: { title: `Đơn ${rental.bookingCode} hết hạn thanh toán`, body: "Đơn đã hết hạn giữ lịch." }
+  };
+
+  const copy = notificationCopy[rental.status];
+  if (copy) {
+    const targets: { userId: string; url: string }[] = [{ userId: rental.customerId, url: "/customer" }];
+    if (rental.owner) targets.push({ userId: rental.owner.userId, url: "/owner" });
+    if (rental.driver) targets.push({ userId: rental.driver.userId, url: "/driver" });
+    const notifications = await Promise.all(
+      targets.map((target) =>
+        createStoredNotification({
+          userId: target.userId,
+          ...copy,
+          data: { rentalId: id, url: target.url },
+          push: true
+        })
+      )
+    );
+    notifications.forEach((n) => emitToUser(n.userId, "notification.created", n));
+  }
   emitAdmin();
 }
+
 export function revokeSockets(sessionId: string) {
   io?.in("session:" + sessionId).disconnectSockets(true);
 }

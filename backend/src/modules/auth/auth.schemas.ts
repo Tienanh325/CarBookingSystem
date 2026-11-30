@@ -33,3 +33,21 @@ export const resetPasswordSchema = z.object({
   token: z.string().min(40).max(200),
   password: z.string().min(8).max(100)
 });
+
+export const updateProfileSchema = z.object({
+  fullName: z.string().trim().min(2).max(120).optional(),
+  email: z
+    .union([z.string().trim().email().max(191), z.literal(""), z.null()])
+    .transform((v) => (v === "" ? null : v))
+    .optional(),
+  phone: z.string().trim().min(9).max(15).optional(),
+  avatarUrl: z
+    .union([z.string().trim().url().max(1000), z.literal(""), z.null()])
+    .transform((v) => (v === "" ? null : v))
+    .optional()
+});
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(6).max(100),
+  newPassword: z.string().min(6).max(100)
+});

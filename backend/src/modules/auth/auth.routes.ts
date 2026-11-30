@@ -4,16 +4,28 @@ import { requireAuth } from "../../middlewares/auth.middleware";
 import rateLimit from "express-rate-limit";
 import * as controller from "./auth.controller";
 import {
+  changePasswordSchema,
   loginSchema,
   forgotPasswordSchema,
   refreshTokenSchema,
   registerSchema,
   resetPasswordSchema,
   sendOtpSchema,
+  updateProfileSchema,
   verifyOtpSchema
 } from "./auth.schemas";
 
 export const authRouter = Router();
+
+authRouter.get("/me", requireAuth, controller.getMe);
+authRouter.patch("/me", requireAuth, validate({ body: updateProfileSchema }), controller.updateMe);
+authRouter.post(
+  "/change-password",
+  requireAuth,
+  validate({ body: changePasswordSchema }),
+  controller.changePassword
+);
+
 authRouter.use(
   rateLimit({
     windowMs: 60000,

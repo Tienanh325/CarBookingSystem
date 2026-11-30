@@ -13,7 +13,7 @@ const appOrigin = process.env.APP_ORIGIN ?? "http://localhost:3000";
 
 export const env = {
   nodeEnv,
-  appName: process.env.APP_NAME ?? "Ride Booking Backend",
+  appName: process.env.APP_NAME ?? "GoRent Vehicle Rental Backend",
   port: readNumber("PORT", 4000),
   appOrigin,
   appOrigins: appOrigin
@@ -35,11 +35,11 @@ export const env = {
   passwordResetWebhookToken: process.env.PASSWORD_RESET_WEBHOOK_TOKEN,
   webPushPublicKey: process.env.WEB_PUSH_PUBLIC_KEY,
   webPushPrivateKey: process.env.WEB_PUSH_PRIVATE_KEY,
-  webPushSubject: process.env.WEB_PUSH_SUBJECT ?? "mailto:admin@goride.local",
+  webPushSubject: process.env.WEB_PUSH_SUBJECT ?? "mailto:admin@gorent.local",
   phoneMaskingSecret: process.env.PHONE_MASKING_SECRET ?? "dev-phone-masking-secret-change-me",
   objectStorageEndpoint: process.env.OBJECT_STORAGE_ENDPOINT,
   objectStorageRegion: process.env.OBJECT_STORAGE_REGION ?? "ap-southeast-1",
-  objectStorageBucket: process.env.OBJECT_STORAGE_BUCKET ?? "goride-documents",
+  objectStorageBucket: process.env.OBJECT_STORAGE_BUCKET ?? "gorent-documents",
   objectStorageAccessKey: process.env.OBJECT_STORAGE_ACCESS_KEY,
   objectStorageSecretKey: process.env.OBJECT_STORAGE_SECRET_KEY,
   objectStorageForcePathStyle: process.env.OBJECT_STORAGE_FORCE_PATH_STYLE !== "false",
@@ -48,18 +48,17 @@ export const env = {
   mapboxAccessToken: process.env.MAPBOX_ACCESS_TOKEN,
   geocodingBaseUrl: process.env.GEOCODING_BASE_URL ?? "https://photon.komoot.io",
   geocodingApiToken: process.env.GEOCODING_API_TOKEN,
-  matchingOfferSeconds: readNumber("MATCHING_OFFER_SECONDS", 20),
-  matchingLeadMinutes: readNumber("SCHEDULE_MATCH_LEAD_MINUTES", 30),
-  matchingMaxWaitSeconds: readNumber("MATCHING_MAX_WAIT_SECONDS", 180),
   driverLocationMaxAgeSeconds: readNumber("DRIVER_LOCATION_MAX_AGE_SECONDS", 120),
-  waitingGraceMinutes: readNumber("WAITING_GRACE_MINUTES", 5),
-  cancelFeeAfterAccept: readNumber("CANCEL_FEE_AFTER_ACCEPT", 10_000),
-  cancelFeeAfterArrived: readNumber("CANCEL_FEE_AFTER_ARRIVED", 20_000),
-  rideStartPinSecret: process.env.RIDE_START_PIN_SECRET ?? "dev-ride-pin-secret-change-me",
-  platformCommissionRate: readNumber("PLATFORM_COMMISSION_RATE", 0.2),
+  rentalPaymentTtlMinutes: readNumber("RENTAL_PAYMENT_TTL_MINUTES", 30),
+  rentalPinSecret:
+    process.env.RENTAL_PIN_SECRET ?? process.env.RIDE_START_PIN_SECRET ?? "dev-rental-pin-secret-change-me",
+  platformCommissionRate: readNumber("PLATFORM_COMMISSION_RATE", 0.15),
+  driverCommissionRate: readNumber("DRIVER_COMMISSION_RATE", 0.1),
+  platformServiceFeeRate: readNumber("PLATFORM_SERVICE_FEE_RATE", 0.05),
+  lateReturnGraceMinutes: readNumber("LATE_RETURN_GRACE_MINUTES", 30),
   vietQrBankBin: process.env.VIETQR_BANK_BIN ?? "970422",
   vietQrAccountNumber: process.env.VIETQR_ACCOUNT_NUMBER ?? "0000000000",
-  vietQrAccountName: process.env.VIETQR_ACCOUNT_NAME ?? "GORIDE",
+  vietQrAccountName: process.env.VIETQR_ACCOUNT_NAME ?? "GORENT",
   vietQrTemplate: process.env.VIETQR_TEMPLATE ?? "compact2",
   vietQrQrBaseUrl: process.env.VIETQR_QR_BASE_URL ?? "https://img.vietqr.io/image",
   vietQrWebhookSecret: process.env.VIETQR_WEBHOOK_SECRET ?? "dev-vietqr-secret-change-me",
@@ -103,8 +102,8 @@ if (isProduction) {
   if (env.vietQrWebhookSecret.length < 32 || env.vietQrWebhookSecret.includes("change-me")) {
     throw new Error("VIETQR_WEBHOOK_SECRET must be a strong production secret");
   }
-  if (env.rideStartPinSecret.length < 32 || env.rideStartPinSecret.includes("change-me")) {
-    throw new Error("RIDE_START_PIN_SECRET must be a strong production secret");
+  if (env.rentalPinSecret.length < 32 || env.rentalPinSecret.includes("change-me")) {
+    throw new Error("RENTAL_PIN_SECRET must be a strong production secret");
   }
   if (env.phoneMaskingSecret.length < 32 || env.phoneMaskingSecret.includes("change-me")) {
     throw new Error("PHONE_MASKING_SECRET must be a strong production secret");

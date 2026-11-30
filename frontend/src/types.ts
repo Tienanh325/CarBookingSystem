@@ -2,74 +2,133 @@ export type User = {
   id: string;
   phone: string;
   fullName: string;
-  email?: string;
+  email?: string | null;
+  avatarUrl?: string | null;
+  status?: string;
+  createdAt?: string;
+  lastLoginAt?: string | null;
   roles: string[];
   permissions?: string[];
 };
-export type AuthResult = { user: User; tokens: { accessToken: string; refreshToken: string } };
-export type Point = { address: string; lat: number; lng: number };
-export type RouteGeometry = { type: "LineString"; coordinates: number[][] };
-export type RideStop = Point & {
-  id?: string;
-  orderIndex?: number;
-  dwellMinutes?: number;
-  fee?: string | number;
+
+export type UserProfileDetails = User & {
+  customerProfile?: { id: string; ratingAvg: string | number; createdAt: string } | null;
+  ownerProfile?: {
+    id: string;
+    businessName?: string | null;
+    identityNumber: string;
+    taxCode?: string | null;
+    taxProfileType: "INDIVIDUAL" | "BUSINESS";
+    verificationStatus: string;
+    ratingAvg: string | number;
+    totalRentals: number;
+  } | null;
+  driverProfile?: {
+    id: string;
+    licenseNumber?: string | null;
+    licenseClass?: string | null;
+    identityNumber?: string | null;
+    employmentType: "COMPANY_STAFF" | "FREELANCE_PARTNER";
+    verificationStatus: string;
+    onlineStatus: string;
+    ratingAvg: string | number;
+    totalRentals: number;
+  } | null;
 };
-export type VehicleType = { id: string; code: string; name: string; capacity: number };
-export type Ride = {
+
+export type AuthResult = {
+  user: User;
+  tokens: { accessToken: string; refreshToken: string };
+};
+
+export type Point = { address: string; lat: number; lng: number };
+
+export type VehicleType = {
   id: string;
-  status: string;
+  code: string;
+  name: string;
+  category: "MOTORBIKE" | "CAR";
+  capacity: number;
+  requiredLicenseClass: string;
+  defaultHourlyRate: string | number;
+  defaultDailyRate: string | number;
+  defaultDeposit: string | number;
+  isActive: boolean;
+};
+
+export type VehicleImage = {
+  id: string;
+  angle: string;
+  imageUrl: string;
+  sortOrder: number;
+};
+
+export type VehicleAvailabilityBlock = {
+  id: string;
+  vehicleId: string;
+  startAt: string;
+  endAt: string;
+  reason: string;
+  note?: string | null;
+};
+
+export type Vehicle = {
+  id: string;
+  ownershipType: "PLATFORM" | "PARTNER";
+  ownerId?: string | null;
+  vehicleTypeId: string;
+  vehicleType: VehicleType;
+  plateNumber: string;
+  brand: string;
+  model: string;
+  year: number;
+  color?: string | null;
+  transmission: "AUTO" | "MANUAL";
+  fuelType: "GASOLINE" | "DIESEL" | "ELECTRIC" | "HYBRID";
+  seats: number;
+  supportedModes: "SELF_DRIVE" | "WITH_DRIVER" | "BOTH";
+  supportsDelivery: boolean;
+  hourlyRate: string | number;
+  dailyRate: string | number;
+  driverHourlyRate: string | number;
+  driverDailyRate: string | number;
+  bookingDepositRate: string | number;
+  securityDepositAmount: string | number;
+  dailyKmLimit?: number | null;
+  overageFeePerKm: string | number;
+  lateFeePerHour: string | number;
+  deliveryFeePerKm: string | number;
+  bufferMinutes: number;
   pickupAddress: string;
   pickupLat: string | number;
   pickupLng: string | number;
-  dropoffAddress: string;
-  dropoffLat: string | number;
-  dropoffLng: string | number;
-  estimatedFare: string;
-  finalFare: string | null;
-  estimatedDistanceKm: string;
-  estimatedDurationMin: number;
-  actualDistanceKm?: string | null;
-  actualDurationMin?: number | null;
-  waitingMinutes?: number;
-  waitingFee?: string | number;
-  cancellationFee?: string | number;
-  discountAmount?: string | number;
-  fareBreakdown?: Record<string, unknown> | null;
-  startPin?: string;
-  requestedAt: string;
-  paymentMethod: string;
-  customer: User;
-  vehicleType: VehicleType;
-  scheduledAt?: string | null;
-  matchingStartedAt?: string | null;
-  stopFee?: string | number;
-  surchargeAmount?: string | number;
-  surchargeBreakdown?: { ruleId: string; name: string; type: string; amount: number }[];
-  routeGeometry?: RouteGeometry | null;
-  routeProvider?: string | null;
-  stops?: RideStop[];
-  offerExpiresAt?: string;
-  pickupDistanceKm?: number;
-  matchingRadiusKm?: number;
-  driver?: Driver | null;
-  rating?: { score: number; comment?: string } | null;
-  payment?: Payment | null;
-  invoice?: Invoice | null;
-  statusLogs?: { id: string; toStatus: string; createdAt: string }[];
+  description?: string | null;
+  features?: string[] | null;
+  registrationStatus: string;
+  isActive: boolean;
+  ratingAvg: string | number;
+  totalRentals: number;
+  images?: VehicleImage[];
+  owner?: { id: string; businessName?: string | null; user?: { id: string; fullName: string } } | null;
+  busyIntervals?: { startAt: string; endAt: string; source: string }[];
 };
-export type Invoice = {
+
+export type CustomerDocument = {
   id: string;
-  invoiceNumber: string;
-  subtotal: string;
-  waitingFee: string;
-  stopFee: string;
-  surchargeAmount: string;
-  discountAmount: string;
-  total: string;
-  currency: string;
-  issuedAt: string;
+  userId: string;
+  type: "IDENTITY" | "DRIVER_LICENSE" | string;
+  documentNumber: string;
+  licenseClass?: string | null;
+  fileUrl: string;
+  originalName?: string | null;
+  status: "PENDING" | "APPROVED" | "REJECTED";
+  expiresAt?: string | null;
+  rejectionReason?: string | null;
+  verifiedAt?: string | null;
+  createdAt: string;
+  user?: User;
 };
+
 export type VietQr = {
   provider: string;
   reference: string;
@@ -80,59 +139,206 @@ export type VietQr = {
   qrUrl: string;
   expiresAt: string;
 };
+
 export type Payment = {
   id: string;
-  rideId: string;
+  rentalId: string;
+  purpose: string;
   status: string;
-  amount: string;
-  authorizedAmount?: string;
-  capturedAmount?: string;
-  refundedAmount?: string;
+  amount: string | number;
+  rentalComponentAmount: string | number;
+  depositHoldAmount: string | number;
+  authorizedAmount?: string | number;
+  capturedAmount?: string | number;
+  refundedAmount?: string | number;
   method: string;
   paymentReference?: string | null;
   expiresAt?: string | null;
+  createdAt?: string;
   vietQr?: VietQr | null;
 };
+
+export type RentalInspection = {
+  id: string;
+  type: "CHECK_IN" | "CHECK_OUT";
+  odometerKm: number;
+  fuelLevelPct: number;
+  conditionNotes?: string | null;
+  customerConfirmedAt?: string | null;
+  createdAt: string;
+  inspector?: { id: string; fullName: string };
+  photos?: { id: string; angle: string; fileUrl: string }[];
+};
+
+export type RentalExtraCharge = {
+  id: string;
+  category: string;
+  description: string;
+  quantity: string | number;
+  unitPrice: string | number;
+  amount: string | number;
+  taxable: boolean;
+  vatAmount: string | number;
+  beneficiary: string;
+  status: string;
+  resolutionNote?: string | null;
+};
+
+export type RentalExtension = {
+  id: string;
+  previousReturnAt: string;
+  newReturnAt: string;
+  totalAmount: string | number;
+  status: string;
+  note?: string | null;
+  createdAt: string;
+};
+
+export type RentalInvoice = {
+  id: string;
+  invoiceNumber: string;
+  subtotal: string | number;
+  surchargeAmount: string | number;
+  driverFee: string | number;
+  deliveryFee: string | number;
+  platformServiceFee: string | number;
+  tripInsuranceFee: string | number;
+  extraChargesTotal: string | number;
+  discountAmount: string | number;
+  vatAmount: string | number;
+  total: string | number;
+  currency: string;
+  issuedAt: string;
+};
+
+export type OwnerProfile = {
+  id: string;
+  userId: string;
+  businessName?: string | null;
+  identityNumber: string;
+  taxCode?: string | null;
+  taxProfileType: "INDIVIDUAL" | "BUSINESS";
+  commissionRate?: string | number | null;
+  verificationStatus: "PENDING" | "APPROVED" | "REJECTED";
+  totalRentals: number;
+  ratingAvg: string | number;
+  approvedAt?: string | null;
+  user?: User;
+};
+
 export type Driver = {
   id: string;
   userId: string;
   user: User;
+  licenseNumber?: string | null;
+  licenseClass?: string | null;
+  identityNumber?: string | null;
+  employmentType: "COMPANY_STAFF" | "FREELANCE_PARTNER";
   verificationStatus: string;
   onlineStatus: string;
-  ratingAvg: string;
-  totalRides: number;
-  vehicles: { id: string; plateNumber: string; model?: string; color?: string; vehicleType: VehicleType }[];
+  ratingAvg: string | number;
+  totalRentals: number;
   location?: { lat: string | number; lng: string | number; updatedAt: string } | null;
-  wallet?: { availableBalance: string; heldBalance: string; pendingSettlement: string } | null;
+  wallet?: {
+    availableBalance: string | number;
+    heldBalance: string | number;
+    pendingSettlement: string | number;
+  } | null;
 };
-export type Estimate = {
-  vehicleType: VehicleType;
-  distanceKm: number;
-  durationMin: number;
-  estimatedFare: number;
-  discount: number;
-  finalFare: number;
-  stopFee: number;
-  fareBeforeSurcharge: number;
+
+export type RentalBooking = {
+  id: string;
+  bookingCode: string;
+  customerId: string;
+  vehicleId: string;
+  ownerId?: string | null;
+  driverId?: string | null;
+  rentalMode: "SELF_DRIVE" | "WITH_DRIVER";
+  pickupMethod: "SELF_PICKUP" | "DELIVERY";
+  pickupAddress: string;
+  pickupLat: string | number;
+  pickupLng: string | number;
+  returnAddress: string;
+  returnLat: string | number;
+  returnLng: string | number;
+  pickupAt: string;
+  returnAt: string;
+  actualStartAt?: string | null;
+  actualReturnAt?: string | null;
+  baseRentalFee: string | number;
+  surchargeAmount: string | number;
+  surchargeBreakdown?: { ruleId: string; name: string; type: string; amount: number }[] | null;
+  driverFee: string | number;
+  deliveryFee: string | number;
+  platformServiceFee: string | number;
+  tripInsuranceFee: string | number;
+  discountAmount: string | number;
+  promoPlatformCost: string | number;
+  promoPartnerCost: string | number;
+  subtotalBeforeTax: string | number;
+  vatRate: string | number;
+  vatAmount: string | number;
+  estimatedRentalTotal: string | number;
+  bookingDepositAmount: string | number;
+  securityDepositAmount: string | number;
+  depositHeldAmount: string | number;
+  extraChargesTotal: string | number;
+  extraTaxableTotal: string | number;
+  extraVatAmount: string | number;
+  extraPassthroughTotal: string | number;
+  cancellationFee: string | number;
+  finalTotal?: string | number | null;
+  depositDeductedAmount: string | number;
+  depositRefundedAmount: string | number;
+  platformGrossRevenue: string | number;
+  platformNetRevenue: string | number;
+  platformCommissionAmount: string | number;
+  partnerNetAmount: string | number;
+  driverNetAmount: string | number;
+  withholdingTaxAmount: string | number;
+  startPin?: string;
+  paymentMethod: string;
+  status: string;
+  createdAt: string;
+  customer: User;
+  vehicle: Vehicle;
+  owner?: OwnerProfile | null;
+  driver?: Driver | null;
+  payments?: Payment[];
+  invoice?: RentalInvoice | null;
+  rating?: { vehicleScore: number; serviceScore: number; comment?: string | null } | null;
+  inspections?: RentalInspection[];
+  extraCharges?: RentalExtraCharge[];
+  extensions?: RentalExtension[];
+  statusLogs?: { id: string; toStatus: string; note?: string | null; createdAt: string }[];
+};
+
+export type RentalQuote = {
+  vehicle: Vehicle;
+  rentalMode: "SELF_DRIVE" | "WITH_DRIVER";
+  pickupMethod: "SELF_PICKUP" | "DELIVERY";
+  deliveryDistanceKm: number;
+  duration: { totalHours: number; fullDays: number; remainingHours: number; billableDays: number };
+  baseRentalFee: number;
   surchargeAmount: number;
   surchargeBreakdown: { ruleId: string; name: string; type: string; amount: number }[];
-  weatherCondition: string;
-  routeGeometry: RouteGeometry;
-  routeProvider: string;
-  trafficAware: boolean;
-  legs: { distanceKm: number; durationMin: number }[];
+  driverFee: number;
+  deliveryFee: number;
+  platformServiceFee: number;
+  tripInsuranceFee: number;
+  grossSubtotal: number;
+  discountAmount: number;
+  promoPlatformCost: number;
+  promoPartnerCost: number;
+  subtotalBeforeTax: number;
+  vatRate: number;
+  vatAmount: number;
+  estimatedRentalTotal: number;
+  bookingDepositAmount: number;
+  securityDepositAmount: number;
+  kycStatus?: { ok: boolean; reason?: string };
 };
-export type CustomerWallet = {
-  id: string;
-  balance: number;
-  availableBalance: number;
-  heldBalance: number;
-  pendingSettlement: number;
-  platformReceivable: number;
-  currency: string;
-  transactions: WalletEntry[];
-  pendingTopUps: { id: string; amount: string; paymentReference: string; expiresAt: string }[];
-};
+
 export type WalletEntry = {
   id: string;
   amount: string;
@@ -144,6 +350,30 @@ export type WalletEntry = {
   description?: string | null;
   createdAt: string;
 };
+
+export type CustomerWallet = {
+  id: string;
+  balance: number;
+  availableBalance: number;
+  heldBalance: number;
+  pendingSettlement: number;
+  platformReceivable: number;
+  currency: string;
+  transactions: WalletEntry[];
+  pendingTopUps: { id: string; amount: string; paymentReference: string; expiresAt: string }[];
+};
+
+export type OwnerWallet = {
+  id: string;
+  availableBalance: number;
+  heldBalance: number;
+  pendingSettlement: number;
+  platformReceivable: number;
+  currency: string;
+  transactions: WalletEntry[];
+  withdrawals: Withdrawal[];
+};
+
 export type DriverWallet = {
   id: string;
   balance: number;
@@ -153,14 +383,15 @@ export type DriverWallet = {
   pendingSettlement: number;
   platformReceivable: number;
   currency: string;
-  completedRides: number;
-  commissionRate: number;
+  completedRentals: number;
   summary: Record<string, number>;
   transactions: WalletEntry[];
   withdrawals: Withdrawal[];
 };
+
 export type Withdrawal = {
   id: string;
+  payeeType: "DRIVER" | "OWNER";
   amount: string;
   bankCode: string;
   accountNumber: string;
@@ -168,8 +399,10 @@ export type Withdrawal = {
   status: string;
   rejectionReason?: string | null;
   createdAt: string;
-  driver?: Driver;
+  driver?: Driver | null;
+  owner?: OwnerProfile | null;
 };
+
 export type RefundRequest = {
   id: string;
   amount: string;
@@ -177,8 +410,9 @@ export type RefundRequest = {
   status: string;
   rejectionReason?: string | null;
   createdAt: string;
-  payment: Payment & { customer: User; ride: Ride };
+  payment: Payment & { customer: User; rental: RentalBooking };
 };
+
 export type ReconciliationItem = {
   id: string;
   providerTransactionId: string;
@@ -192,6 +426,7 @@ export type ReconciliationItem = {
   paidAt?: string | null;
   createdAt: string;
 };
+
 export type ReconciliationRun = {
   id: string;
   status: string;
@@ -202,52 +437,117 @@ export type ReconciliationRun = {
   startedAt: string;
   finishedAt?: string | null;
 };
-export type Page<T> = { items: T[]; total: number; page: number; limit: number };
-export type Pricing = {
+
+export type TaxRule = {
   id: string;
-  vehicleTypeId: string;
-  vehicleType: VehicleType;
-  baseFare: string;
-  perKmFare: string;
-  perMinuteFare: string;
-  minimumFare: string;
-  peakMultiplier: string;
+  code: string;
+  name: string;
+  taxType: "OUTPUT_VAT" | "PARTNER_VAT_WITHHOLD" | "PARTNER_PIT_WITHHOLD" | "DRIVER_WITHHOLDING";
+  appliesTo: string;
+  rate: string | number;
+  taxInclusive: boolean;
   isActive: boolean;
+  effectiveFrom: string;
 };
+
+export type OperatingExpense = {
+  id: string;
+  vehicleId?: string | null;
+  rentalId?: string | null;
+  category: string;
+  amount: string | number;
+  incurredAt: string;
+  description: string;
+  receiptUrl?: string | null;
+  vehicle?: { id: string; plateNumber: string; brand: string; model: string; ownershipType: string } | null;
+  rental?: { id: string; bookingCode: string } | null;
+};
+
 export type Promotion = {
   id: string;
   code: string;
   name: string;
   type: string;
-  value: string;
+  sponsorType: "PLATFORM" | "SPLIT" | "PARTNER";
+  platformShareRate: string | number;
+  value: string | number;
   usageLimit?: number;
   startsAt: string;
   endsAt: string;
   isActive: boolean;
-  maxDiscount?: string;
-  minRideFare?: string;
+  maxDiscount?: string | null;
+  minOrderAmount?: string | number;
 };
+
+export type Page<T> = { items: T[]; total: number; page: number; limit: number };
+
 export const money = (value: string | number | null | undefined) =>
   new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(Number(value ?? 0));
+
 export const date = (value: string) => new Date(value).toLocaleString("vi-VN");
+
 export const labels: Record<string, string> = {
-  SCHEDULED: "Đã lên lịch",
-  SEARCHING_DRIVER: "Đang tìm tài xế",
-  ACCEPTED: "Tài xế đã nhận",
-  DRIVER_ARRIVING: "Tài xế đang đến",
-  ARRIVED: "Đã đến điểm đón",
-  IN_PROGRESS: "Đang di chuyển",
+  // Rental status
+  PENDING_PAYMENT: "Chờ thanh toán",
+  PENDING_CONFIRMATION: "Chờ chủ xe duyệt",
+  CONFIRMED: "Đã xác nhận",
+  DRIVER_ASSIGNED: "Đã gán tài xế",
+  READY_FOR_HANDOVER: "Sẵn sàng bàn giao",
+  IN_RENTAL: "Đang trong chuyến thuê",
+  OVERDUE: "Quá hạn trả xe",
+  RETURN_INSPECTION: "Kiểm tra trả xe",
+  DISPUTED: "Đang tranh chấp phí",
   COMPLETED: "Hoàn thành",
   CANCELLED_BY_CUSTOMER: "Khách đã hủy",
-  CANCELLED_BY_DRIVER: "Tài xế đã hủy",
+  CANCELLED_BY_OWNER: "Chủ xe từ chối",
   CANCELLED_BY_SYSTEM: "Quản trị đã hủy",
-  NO_DRIVER_FOUND: "Không tìm thấy tài xế",
+  EXPIRED: "Hết hạn thanh toán",
+  // Modes & Vehicle attributes
+  SELF_DRIVE: "Tự lái",
+  WITH_DRIVER: "Có tài xế",
+  BOTH: "Tự lái & Có tài xế",
+  SELF_PICKUP: "Nhận tại bãi/nhà xe",
+  DELIVERY: "Giao xe tận nơi",
+  PLATFORM: "Xe Công ty (B2C)",
+  PARTNER: "Xe Đối tác (P2P)",
+  MOTORBIKE: "Xe máy",
+  CAR: "Ô tô",
+  AUTO: "Số tự động",
+  MANUAL: "Số sàn",
+  GASOLINE: "Xăng",
+  DIESEL: "Dầu",
+  ELECTRIC: "Xe điện",
+  HYBRID: "Hybrid",
+  INDIVIDUAL: "Cá nhân",
+  BUSINESS: "Doanh nghiệp",
+  COMPANY_STAFF: "Tài xế công ty",
+  FREELANCE_PARTNER: "Tài xế đối tác",
+  // Extra charges & Expenses & Tax
+  CLEANING_FEE: "Phí vệ sinh",
+  DAMAGE_FEE: "Phí hư hỏng / trầy xước",
+  TOLL_AND_FINE: "Phí cầu đường / VETC / phạt nguội",
+  FUEL_SHORTAGE: "Thiếu nhiên liệu / pin",
+  OVERAGE_KM: "Vượt giới hạn km",
+  LATE_RETURN: "Trả xe trễ giờ",
+  VEHICLE_MAINTENANCE: "Bảo dưỡng định kỳ",
+  VEHICLE_INSURANCE: "Bảo hiểm thân vỏ / TNDS",
+  VEHICLE_REGISTRATION: "Đăng kiểm & phí đường bộ",
+  VEHICLE_REPAIR: "Sửa chữa sự cố",
+  VEHICLE_CLEANING: "Rửa xe / dọn nội thất",
+  PARKING_FEE: "Phí bến bãi",
+  PROMO_SUBSIDY: "Trợ giá khuyến mãi",
+  PAYMENT_GATEWAY_FEE: "Phí cổng thanh toán",
+  CLAIM_SUPPORT: "Bồi thường / hỗ trợ",
+  OTHER: "Chi phí khác",
+  IDENTITY: "CCCD / Hộ chiếu",
+  DRIVER_LICENSE: "Giấy phép lái xe",
+  // Generic
   PENDING: "Chờ duyệt",
   APPROVED: "Đã duyệt",
   REJECTED: "Từ chối",
-  ONLINE: "Online",
-  OFFLINE: "Offline",
-  BUSY: "Đang có chuyến",
+  ONLINE: "Trực tuyến",
+  OFFLINE: "Ngoại tuyến",
+  BUSY: "Đang phục vụ",
   AUTHORIZED: "Đã giữ tiền",
   PARTIALLY_PAID: "Thanh toán thiếu",
   PAID: "Đã thanh toán",
@@ -258,26 +558,32 @@ export const labels: Record<string, string> = {
   ACTIVE: "Hoạt động",
   LOCKED: "Đã khóa",
   TOP_UP: "Nạp tiền",
-  RIDE_PAYMENT: "Thanh toán chuyến",
-  RIDE_EARNING: "Doanh thu chuyến",
+  RENTAL_PAYMENT: "Thanh toán thuê xe",
+  DEPOSIT_HOLD: "Giữ tiền cọc",
+  DEPOSIT_RELEASE: "Hoàn cọc thế chấp",
+  RENTAL_EARNING: "Doanh thu cho thuê",
+  DRIVER_EARNING: "Thu nhập tài xế",
+  WITHHOLDING_TAX: "Khấu trừ thuế tại nguồn",
   COMMISSION: "Hoa hồng nền tảng",
   CASH_COLLECTION: "Tiền mặt đã thu",
-  HOLD: "Giữ tiền",
+  HOLD: "Tạm giữ",
   CAPTURE: "Quyết toán",
-  RELEASE: "Giải phóng tiền giữ",
-  SETTLEMENT: "Chờ quyết toán",
+  RELEASE: "Giải phóng",
+  SETTLEMENT: "Chờ đối soát",
   RECEIVABLE: "Khoản phải thu",
+  REFUND: "Hoàn tiền",
+  WITHDRAWAL: "Rút tiền",
   EXACT: "Nhận đúng",
   UNDERPAID: "Nhận thiếu",
   OVERPAID: "Nhận thừa",
   REFERENCE_NOT_FOUND: "Không tìm thấy reference",
   DUPLICATE: "Trùng giao dịch",
-  EXPIRED: "Giao dịch quá hạn",
+  EXPIRED_WEBHOOK: "Giao dịch quá hạn",
   REVIEW_REQUIRED: "Cần đối soát",
   MATCHED: "Đã khớp",
   RESOLVED: "Đã xử lý",
-  IGNORED: "Đã bỏ qua",
-  WITHDRAWAL: "Rút tiền"
+  IGNORED: "Đã bỏ qua"
 };
+
 export const terminal = (status: string) =>
-  status === "COMPLETED" || status.startsWith("CANCELLED") || status === "NO_DRIVER_FOUND";
+  status === "COMPLETED" || status.startsWith("CANCELLED") || status === "EXPIRED";

@@ -1,4 +1,4 @@
-import { Prisma, PromotionType, type Promotion } from "@prisma/client";
+import { Prisma, PromotionType, type Promotion, type PromotionSponsorType } from "@prisma/client";
 import { prisma } from "../../config/prisma";
 import { ApiError } from "../../utils/api-error";
 
@@ -8,7 +8,7 @@ function asNumber(value: unknown) {
 
 export async function validatePromotionForFare(
   code: string,
-  fare: number,
+  amount: number,
   userId?: string,
   db: Prisma.TransactionClient = prisma as unknown as Prisma.TransactionClient
 ) {
@@ -21,8 +21,8 @@ export async function validatePromotionForFare(
     throw new ApiError(400, "PROMOTION_INVALID", "Ma khuyen mai khong hop le hoac da het han");
   }
 
-  if (promotion.minRideFare && fare < asNumber(promotion.minRideFare)) {
-    throw new ApiError(400, "PROMOTION_MIN_FARE_NOT_MET", "Chuyen di chua dat gia tri toi thieu");
+  if (promotion.minOrderAmount && amount < asNumber(promotion.minOrderAmount)) {
+    throw new ApiError(400, "PROMOTION_MIN_ORDER_NOT_MET", "Don thue chua dat gia tri toi thieu");
   }
 
   if (promotion.usageLimit) {
@@ -46,19 +46,26 @@ export async function validatePromotionForFare(
     }
   }
 
-  const discount = calculateDiscount(promotion, fare);
+  const discount = calculateDiscount(promotion, amount);
+  const platformShareRate =
+    promotion.sponsorType === "PLATFORM"
+      ? 1
+      : promotion.sponsorType === "PARTNER"
+        ? 0
+        : Number(promotion.platformShareRate);
 
   return {
     promotion,
     discount,
-    finalFare: Math.max(0, fare - discount)
+    platformShareRate,
+    finalFare: Math.max(0, amount - discount)
   };
 }
 
-export function calculateDiscount(promotion: Promotion, fare: number) {
+export function calculateDiscount(promotion: Promotion, amount: number) {
   let discount =
     promotion.type === PromotionType.PERCENTAGE
-      ? (fare * asNumber(promotion.value)) / 100
+      ? (amount * asNumber(promotion.value)) / 100
       : asNumber(promotion.value);
 
   if (promotion.maxDiscount) {
@@ -78,18 +85,25 @@ export async function createPromotion(input: {
   code: string;
   name: string;
   type: PromotionType;
+  sponsorType?: PromotionSponsorType;
+  platformShareRate?: number;
   value: number;
   maxDiscount?: number | null;
-  minRideFare?: number | null;
+  minOrderAmount?: number | null;
   usageLimit?: number | null;
   perUserLimit?: number | null;
   startsAt: Date;
   endsAt: Date;
   isActive?: boolean;
 }) {
+  const sponsorType = input.sponsorType ?? "PLATFORM";
+  const platformShareRate =
+    sponsorType === "PLATFORM" ? 1 : sponsorType === "PARTNER" ? 0 : (input.platformShareRate ?? 0.5);
   return prisma.promotion.create({
     data: {
       ...input,
+      sponsorType,
+      platformShareRate,
       code: input.code.trim().toUpperCase()
     }
   });
@@ -101,9 +115,11 @@ export async function updatePromotion(
     code: string;
     name: string;
     type: PromotionType;
+    sponsorType: PromotionSponsorType;
+    platformShareRate: number;
     value: number;
     maxDiscount: number | null;
-    minRideFare: number | null;
+    minOrderAmount: number | null;
     usageLimit: number | null;
     perUserLimit: number | null;
     startsAt: Date;

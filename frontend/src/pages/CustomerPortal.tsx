@@ -1,583 +1,994 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { CarFront, Clock3, LocateFixed, Plus, Star, Trash2, Wallet } from "lucide-react";
-import { AddressAutocomplete } from "../components/AddressAutocomplete";
-import { MapCanvas } from "../components/MapCanvas";
-import { Feedback, Modal, RideDetails } from "../components/LiveUI";
-import { apiRequest, mutate, refreshSession } from "../services/api";
-import { useLive, useResource, useRideRoom } from "../services/live";
 import {
-  date,
+  BadgeCheck,
+  Car,
+  Check,
+  ChevronDown,
+  CreditCard,
+  Eye,
+  Fuel,
+  Gauge,
+  History,
+  Home,
+  MapPin,
+  RotateCcw,
+  Search,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
+  Users,
+  Wallet
+} from "lucide-react";
+import { AddressAutocomplete } from "../components/AddressAutocomplete";
+import { CustomerKycTab, CustomerRentalsTab, CustomerWalletTab } from "../components/CustomerAccountViews";
+import { CustomerGuideSections } from "../components/CustomerGuideSections";
+import { CustomerHomeView } from "../components/CustomerHomeView";
+import { Feedback } from "../components/LiveUI";
+import { MapCanvas } from "../components/MapCanvas";
+import { VehicleDetailModal, VehicleThumbnail } from "../components/VehicleVisual";
+import { apiRequest, mutate } from "../services/api";
+import { useLive, useResource } from "../services/live";
+import {
   labels,
   money,
+  terminal,
+  type CustomerDocument,
   type CustomerWallet,
-  type Driver,
-  type Estimate,
+  type Page,
   type Point,
-  type Ride,
-  type RideStop,
-  type VehicleType,
-  type VietQr
+  type RentalBooking,
+  type RentalQuote,
+  type Vehicle,
+  type VehicleType
 } from "../types";
 
-type MapTarget = "pickup" | "dropoff" | `stop-${number}`;
+type Tab = "home" | "book" | "rentals" | "kyc" | "wallet";
+type PriceRange = "" | "UNDER_300K" | "300K_800K" | "800K_1200K" | "OVER_1200K";
+type SortOption = "default" | "price_asc" | "price_desc" | "deposit_asc";
 
-function localDateTimeMin() {
-  const value = new Date(Date.now() + 10 * 60_000);
-  value.setMinutes(value.getMinutes() - value.getTimezoneOffset());
-  return value.toISOString().slice(0, 16);
+const LICENSE_RANK: Record<string, string[]> = {
+  A1: ["A1", "A2", "A"],
+  A2: ["A2", "A"],
+  A: ["A"],
+  B1: ["B1", "B2", "B", "C", "D", "E", "FB2", "FC", "FD", "FE"],
+  B2: ["B2", "B", "C", "D", "E", "FB2", "FC", "FD", "FE"],
+  B: ["B", "B2", "C", "D", "E"],
+  C: ["C", "D", "E", "FC", "FD", "FE"],
+  D: ["D", "E", "FD", "FE"],
+  E: ["E", "FE"]
+};
+
+function licenseCovers(held: string | null | undefined, required: string | undefined) {
+  if (!required) return true;
+  if (!held) return false;
+  const h = held.trim().toUpperCase();
+  const r = required.trim().toUpperCase();
+  return (LICENSE_RANK[r] ?? [r]).includes(h);
+}
+
+function defaultSlot(offsetHours: number) {
+  const target = new Date(Date.now() + offsetHours * 3_600_000 + 7 * 3_600_000);
+  target.setUTCMinutes(0, 0, 0);
+  return target.toISOString().slice(0, 16);
+}
+
+function toIsoWithOffset(localValue: string) {
+  return new Date(`${localValue}:00+07:00`).toISOString();
 }
 
 export function CustomerPortal() {
-  const { auth, socket } = useLive();
-  const vehicles = useResource<VehicleType[]>("/vehicle-types");
-  const current = useResource<Ride | null>("/rides/current?as=customer");
-  const history = useResource<Ride[]>("/rides?as=customer");
+  const { socket } = useLive();
+  const [tab, setTab] = useState<Tab>("home");
+  const [rentalMode, setRentalMode] = useState<"SELF_DRIVE" | "WITH_DRIVER">("SELF_DRIVE");
+  const [pickupMethod, setPickupMethod] = useState<"SELF_PICKUP" | "DELIVERY">("SELF_PICKUP");
+  const [categoryFilter, setCategoryFilter] = useState<"" | "CAR" | "MOTORBIKE">("");
+  const [ownershipFilter, setOwnershipFilter] = useState<"" | "PLATFORM" | "PARTNER">("");
+  const [transmissionFilter, setTransmissionFilter] = useState<"" | "AUTO" | "MANUAL">("");
+  const [fuelFilter, setFuelFilter] = useState<"" | "ELECTRIC" | "GASOLINE" | "HYBRID" | "DIESEL">("");
+  const [searchKeyword, setSearchKeyword] = useState("");
+  const [priceRange, setPriceRange] = useState<PriceRange>("");
+  const [showAdvancedSearch, setShowAdvancedSearch] = useState(false);
+  const [vehicleTypeId, setVehicleTypeId] = useState("");
+  const [licenseClassFilter, setLicenseClassFilter] = useState("");
+  const [minSeats, setMinSeats] = useState("");
+  const [maxDeposit, setMaxDeposit] = useState("");
+  const [featureFilter, setFeatureFilter] = useState("");
+  const [sortBy, setSortBy] = useState<SortOption>("default");
+  const [pickupInput, setPickupInput] = useState(() => defaultSlot(4));
+  const [returnInput, setReturnInput] = useState(() => defaultSlot(28));
+  const [deliveryPoint, setDeliveryPoint] = useState<Point | null>(null);
+  const [selectedVehicleId, setSelectedVehicleId] = useState("");
+  const [inspectedVehicle, setInspectedVehicle] = useState<Vehicle | null>(null);
+  const [includeTripInsurance, setIncludeTripInsurance] = useState(true);
+  const [promoCode, setPromoCode] = useState("");
+  const [appliedPromo, setAppliedPromo] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<"WALLET" | "VIETQR" | "CASH">("WALLET");
+  const [quote, setQuote] = useState<RentalQuote | null>(null);
+  const [quoteError, setQuoteError] = useState("");
+  const [quoteBusy, setQuoteBusy] = useState(false);
+
+  const [submitBusy, setSubmitBusy] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [selectedRental, setSelectedRental] = useState<RentalBooking | null>(null);
+  const [topUpAmount, setTopUpAmount] = useState("2000000");
+
+  const vehicleTypes = useResource<VehicleType[]>("/vehicle-types");
+  const catalogParams = new URLSearchParams({
+    rentalMode,
+    pickupAt: toIsoWithOffset(pickupInput),
+    returnAt: toIsoWithOffset(returnInput),
+    ...(categoryFilter ? { category: categoryFilter } : {}),
+    ...(ownershipFilter ? { ownershipType: ownershipFilter } : {}),
+    ...(transmissionFilter ? { transmission: transmissionFilter } : {}),
+    ...(fuelFilter ? { fuelType: fuelFilter } : {}),
+    ...(searchKeyword.trim() ? { search: searchKeyword.trim() } : {}),
+    ...(vehicleTypeId ? { vehicleTypeId } : {}),
+    ...(minSeats ? { minSeats } : {}),
+    ...(pickupMethod === "DELIVERY" ? { supportsDelivery: "true" } : {}),
+    limit: "50"
+  });
+  const catalog = useResource<Page<Vehicle>>(`/vehicles/available?${catalogParams}`);
+  const rentals = useResource<RentalBooking[]>("/rentals?as=customer");
+  const docs = useResource<CustomerDocument[]>("/customers/me/documents");
   const wallet = useResource<CustomerWallet>("/customers/me/wallet");
-  const [pickup, setPickup] = useState<Point | null>(null),
-    [dropoff, setDropoff] = useState<Point | null>(null);
-  const [stops, setStops] = useState<(Point | null)[]>([]);
-  const [target, setTarget] = useState<MapTarget>("pickup");
-  const [vehicleId, setVehicleId] = useState(""),
-    [promo, setPromo] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState<"CASH" | "WALLET" | "VIETQR">("CASH");
-  const [scheduleEnabled, setScheduleEnabled] = useState(false),
-    [scheduledAt, setScheduledAt] = useState("");
-  const [estimate, setEstimate] = useState<Estimate | null>(null);
-  const [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
-  const [tab, setTab] = useState("booking");
-  const [detail, setDetail] = useState<Ride | null>(null),
-    [enroll, setEnroll] = useState(false);
-  const [topUpQr, setTopUpQr] = useState<VietQr | null>(null);
-  const [driverPosition, setDriverPosition] = useState<{ lat: number; lng: number } | null>(null);
-  const ride = current.data;
-  const selectedStops = stops.filter((stop): stop is Point => Boolean(stop));
-  const stopsKey = JSON.stringify(stops);
-  const minSchedule = useMemo(localDateTimeMin, []);
-  useRideRoom(ride?.id);
+
+  const licenseClassOptions = useMemo(() => {
+    const classes = (vehicleTypes.data ?? []).map((vt) => vt.requiredLicenseClass).filter(Boolean);
+    return Array.from(new Set(classes)).sort();
+  }, [vehicleTypes.data]);
+
+  const vehicles = useMemo(() => {
+    const raw = catalog.data?.items ?? [];
+    const filtered = raw.filter((v) => {
+      const rate = Number(v.dailyRate);
+      if (priceRange === "UNDER_300K" && rate >= 300_000) return false;
+      if (priceRange === "300K_800K" && (rate < 300_000 || rate > 800_000)) return false;
+      if (priceRange === "800K_1200K" && (rate <= 800_000 || rate > 1_200_000)) return false;
+      if (priceRange === "OVER_1200K" && rate <= 1_200_000) return false;
+      if (licenseClassFilter && v.vehicleType?.requiredLicenseClass !== licenseClassFilter) return false;
+      if (maxDeposit && Number(v.securityDepositAmount) > Number(maxDeposit)) return false;
+      if (
+        featureFilter &&
+        !(v.features ?? []).some((f) => f.toLowerCase().includes(featureFilter.toLowerCase()))
+      ) {
+        return false;
+      }
+      return true;
+    });
+    if (sortBy === "price_asc") {
+      return [...filtered].sort((a, b) => Number(a.dailyRate) - Number(b.dailyRate));
+    }
+    if (sortBy === "price_desc") {
+      return [...filtered].sort((a, b) => Number(b.dailyRate) - Number(a.dailyRate));
+    }
+    if (sortBy === "deposit_asc") {
+      return [...filtered].sort((a, b) => Number(a.securityDepositAmount) - Number(b.securityDepositAmount));
+    }
+    return filtered;
+  }, [catalog.data?.items, priceRange, licenseClassFilter, maxDeposit, featureFilter, sortBy]);
+
+  const advancedActiveCount = [
+    vehicleTypeId,
+    licenseClassFilter,
+    minSeats,
+    transmissionFilter,
+    fuelFilter,
+    maxDeposit,
+    featureFilter,
+    sortBy !== "default" ? sortBy : ""
+  ].filter(Boolean).length;
+
+  function resetAdvancedFilters() {
+    setVehicleTypeId("");
+    setLicenseClassFilter("");
+    setMinSeats("");
+    setTransmissionFilter("");
+    setFuelFilter("");
+    setMaxDeposit("");
+    setFeatureFilter("");
+    setPriceRange("");
+    setSortBy("default");
+  }
+  const selectedVehicle = vehicles.find((v) => v.id === selectedVehicleId) ?? vehicles[0] ?? null;
+  const activeRental = rentals.data?.find((r) => !terminal(r.status)) ?? null;
 
   useEffect(() => {
-    setEstimate(null);
-  }, [pickup, dropoff, vehicleId, promo, scheduledAt, scheduleEnabled, stopsKey]);
+    if (!selectedVehicle && vehicles.length) {
+      setSelectedVehicleId(vehicles[0].id);
+    } else if (selectedVehicle && selectedVehicle.id !== selectedVehicleId) {
+      setSelectedVehicleId(selectedVehicle.id);
+    }
+  }, [vehicles, selectedVehicle, selectedVehicleId]);
+
   useEffect(() => {
-    if (!vehicleId && vehicles.data?.length) setVehicleId(vehicles.data[0].id);
-  }, [vehicles.data, vehicleId]);
-  useEffect(() => {
-    const loc = ride?.driver?.location;
-    setDriverPosition(loc ? { lat: Number(loc.lat), lng: Number(loc.lng) } : null);
-    if (!socket || !ride) return;
-    const update = (payload: { rideId: string; lat: number; lng: number }) => {
-      if (payload.rideId === ride.id) setDriverPosition({ lat: payload.lat, lng: payload.lng });
-    };
-    socket.on("driver.location.updated", update);
+    if (!socket || !activeRental?.id) return;
+    socket.emit("join:rental", activeRental.id);
     return () => {
-      socket.off("driver.location.updated", update);
+      socket.emit("leave:rental", activeRental.id);
     };
-  }, [socket, ride]);
+  }, [socket, activeRental?.id]);
 
-  async function run(action: () => Promise<void>) {
-    setBusy(true);
-    setError("");
-    try {
-      await action();
-    } catch (reason) {
-      setError((reason as Error).message);
-    } finally {
-      setBusy(false);
+  useEffect(() => {
+    if (!selectedVehicle) {
+      setQuote(null);
+      return;
     }
-  }
-  async function choose(lat: number, lng: number) {
-    try {
-      const point = await apiRequest<Point>(`/maps/reverse?lat=${lat}&lng=${lng}`);
-      if (target === "pickup") setPickup(point);
-      else if (target === "dropoff") setDropoff(point);
-      else {
-        const index = Number(target.split("-")[1]);
-        setStops((values) => values.map((value, i) => (i === index ? point : value)));
-      }
-    } catch {
-      const point = { lat, lng, address: `Vị trí ${lat.toFixed(6)}, ${lng.toFixed(6)}` };
-      if (target === "pickup") setPickup(point);
-      else if (target === "dropoff") setDropoff(point);
-      else {
-        const index = Number(target.split("-")[1]);
-        setStops((values) => values.map((value, i) => (i === index ? point : value)));
-      }
+    const pickupIso = toIsoWithOffset(pickupInput);
+    const returnIso = toIsoWithOffset(returnInput);
+    if (new Date(returnIso) <= new Date(pickupIso)) {
+      setQuote(null);
+      setQuoteError("Thời gian trả xe phải sau thời gian nhận xe.");
+      return;
     }
-  }
-  function locate() {
-    navigator.geolocation?.getCurrentPosition(
-      (position) =>
-        setPickup({
-          address: "Vị trí hiện tại",
-          lat: position.coords.latitude,
-          lng: position.coords.longitude
-        }),
-      () => setError("Không lấy được vị trí hiện tại. Hãy tìm địa chỉ hoặc chọn trên bản đồ.")
-    );
-  }
-  const input = {
-    pickup,
-    dropoff,
-    stops: selectedStops.map((stop) => ({ ...stop, dwellMinutes: 5 })),
-    vehicleTypeId: vehicleId,
-    ...(promo.trim() ? { promotionCode: promo.trim() } : {}),
-    ...(scheduleEnabled && scheduledAt ? { scheduledAt: new Date(scheduledAt).toISOString() } : {})
-  };
-  async function book(event: FormEvent) {
-    event.preventDefault();
-    await run(async () => {
-      if (!pickup || !dropoff)
-        throw new Error("Hãy chọn địa chỉ từ danh sách gợi ý cho điểm đón và điểm đến.");
-      if (stops.some((stop) => !stop)) throw new Error("Hãy chọn đầy đủ địa chỉ cho các điểm dừng.");
-      if (scheduleEnabled && !scheduledAt) throw new Error("Hãy chọn thời gian đón dự kiến.");
-      if (!estimate) {
-        setEstimate(await mutate<Estimate>("/rides/estimate", input));
-        return;
-      }
-      const created = await mutate<Ride>("/rides", { ...input, paymentMethod });
-      current.setData(created);
-      setEstimate(null);
-      await Promise.all([history.reload(), wallet.reload()]);
-    });
-  }
-  async function topUp(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const amount = Number(new FormData(event.currentTarget).get("amount"));
-    await run(async () => {
-      const result = await mutate<{ vietQr: VietQr }>("/customers/me/wallet/top-ups", { amount });
-      setTopUpQr(result.vietQr);
-    });
-  }
-  async function cancel(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const reason = String(new FormData(event.currentTarget).get("reason"));
-    await run(async () => {
-      await mutate("/rides/" + ride!.id + "/cancel", { reason });
-      await current.reload();
-      await history.reload();
-    });
-  }
-  async function rate(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    await run(async () => {
-      await mutate("/rides/" + detail!.id + "/rating", {
-        score: Number(form.get("score")),
-        comment: String(form.get("comment"))
-      });
-      setDetail(await apiRequest<Ride>("/rides/" + detail!.id));
-      await history.reload();
-    });
-  }
-  async function enrollDriver(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    await run(async () => {
-      await mutate<Driver>("/drivers/register", {
-        licenseNumber: form.get("licenseNumber"),
-        identityNumber: form.get("identityNumber"),
-        vehicle: {
-          vehicleTypeId: form.get("vehicleTypeId"),
-          plateNumber: form.get("plateNumber"),
-          model: form.get("model")
+    if (pickupMethod === "DELIVERY" && !deliveryPoint) {
+      setQuote(null);
+      setQuoteError("Vui lòng chọn địa chỉ giao xe tận nơi.");
+      return;
+    }
+    let cancelled = false;
+    setQuoteBusy(true);
+    setQuoteError("");
+    void apiRequest<RentalQuote>("/rentals/estimate", {
+      method: "POST",
+      body: JSON.stringify({
+        vehicleId: selectedVehicle.id,
+        pickupAt: pickupIso,
+        returnAt: returnIso,
+        rentalMode,
+        pickupMethod,
+        ...(pickupMethod === "DELIVERY" && deliveryPoint ? { deliveryPoint } : {}),
+        ...(appliedPromo ? { promotionCode: appliedPromo } : {}),
+        includeTripInsurance
+      })
+    })
+      .then((res) => {
+        if (!cancelled) setQuote(res);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setQuote(null);
+          setQuoteError((err as Error).message);
         }
+      })
+      .finally(() => {
+        if (!cancelled) setQuoteBusy(false);
       });
-      await refreshSession();
-      setEnroll(false);
-    });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    selectedVehicle,
+    pickupInput,
+    returnInput,
+    rentalMode,
+    pickupMethod,
+    deliveryPoint,
+    appliedPromo,
+    includeTripInsurance
+  ]);
+
+  async function inspectVehicleDetail(vehicle: Vehicle) {
+    setInspectedVehicle(vehicle);
+    try {
+      const full = await apiRequest<Vehicle>(`/vehicles/${vehicle.id}`);
+      setInspectedVehicle(full);
+    } catch {
+      // Keep basic catalog details if detail endpoint fails transiently
+    }
   }
 
-  const from = ride
-    ? { address: ride.pickupAddress, lat: Number(ride.pickupLat), lng: Number(ride.pickupLng) }
-    : pickup;
-  const to = ride
-    ? { address: ride.dropoffAddress, lat: Number(ride.dropoffLat), lng: Number(ride.dropoffLng) }
-    : dropoff;
-  const mapStops: RideStop[] = ride?.stops ?? selectedStops;
-  const route = ride?.routeGeometry ?? estimate?.routeGeometry;
-  const routeProvider = ride?.routeProvider ?? estimate?.routeProvider;
+  async function bookRental(e: FormEvent) {
+    e.preventDefault();
+    if (!selectedVehicle) return;
+    setSubmitBusy(true);
+    setSubmitError("");
+    setNotice("");
+    try {
+      const created = await mutate<RentalBooking>("/rentals", {
+        vehicleId: selectedVehicle.id,
+        pickupAt: toIsoWithOffset(pickupInput),
+        returnAt: toIsoWithOffset(returnInput),
+        rentalMode,
+        pickupMethod,
+        ...(pickupMethod === "DELIVERY" && deliveryPoint ? { deliveryPoint } : {}),
+        ...(appliedPromo ? { promotionCode: appliedPromo } : {}),
+        includeTripInsurance,
+        paymentMethod
+      });
+      await Promise.all([rentals.reload(), wallet.reload(), catalog.reload()]);
+      setNotice(`Đặt xe ${created.bookingCode} thành công (${labels[created.status] ?? created.status}).`);
+      setTab("rentals");
+      setSelectedRental(created);
+    } catch (err) {
+      setSubmitError((err as Error).message);
+    } finally {
+      setSubmitBusy(false);
+    }
+  }
+
+  async function runRentalAction(path: string, body: unknown = {}, msg = "Thao tác thành công") {
+    setSubmitBusy(true);
+    setSubmitError("");
+    setNotice("");
+    try {
+      const updated = await mutate<RentalBooking>(path, body);
+      await Promise.all([rentals.reload(), wallet.reload()]);
+      if (updated?.id) setSelectedRental(updated);
+      setNotice(msg);
+    } catch (err) {
+      setSubmitError((err as Error).message);
+    } finally {
+      setSubmitBusy(false);
+    }
+  }
+
+  async function submitKyc(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setSubmitBusy(true);
+    setSubmitError("");
+    setNotice("");
+    const form = e.currentTarget;
+    const f = new FormData(form);
+    try {
+      const type = String(f.get("type"));
+      await mutate("/customers/me/documents", {
+        type,
+        documentNumber: String(f.get("documentNumber")),
+        ...(type === "DRIVER_LICENSE" ? { licenseClass: String(f.get("licenseClass") || "B2") } : {}),
+        ...(f.get("expiresAt") ? { expiresAt: new Date(String(f.get("expiresAt"))).toISOString() } : {})
+      });
+      form.reset();
+      await docs.reload();
+      setNotice("Đã gửi giấy tờ KYC, vui lòng chờ nhân viên duyệt.");
+    } catch (err) {
+      setSubmitError((err as Error).message);
+    } finally {
+      setSubmitBusy(false);
+    }
+  }
+
+  async function createTopUp(e: FormEvent) {
+    e.preventDefault();
+    setSubmitBusy(true);
+    setSubmitError("");
+    try {
+      await mutate("/customers/me/wallet/top-ups", { amount: Number(topUpAmount) });
+      await wallet.reload();
+      setNotice("Đã tạo mã VietQR nạp tiền vào ví GoRent.");
+    } catch (err) {
+      setSubmitError((err as Error).message);
+    } finally {
+      setSubmitBusy(false);
+    }
+  }
+
+  const displayedRental = selectedRental ?? activeRental;
+  const approvedId = docs.data?.some((d) => d.type === "IDENTITY" && d.status === "APPROVED") ?? false;
+  const approvedLicenses =
+    docs.data?.filter(
+      (d) =>
+        d.type === "DRIVER_LICENSE" &&
+        d.status === "APPROVED" &&
+        (!d.expiresAt || new Date(d.expiresAt) > new Date(toIsoWithOffset(returnInput)))
+    ) ?? [];
+  const requiredLicense = selectedVehicle?.vehicleType?.requiredLicenseClass;
+  const hasMatchingLicense = approvedLicenses.some((d) => licenseCovers(d.licenseClass, requiredLicense));
+  const kycBlocked =
+    rentalMode === "SELF_DRIVE" &&
+    (quote?.kycStatus ? !quote.kycStatus.ok : docs.data !== null && (!approvedId || !hasMatchingLicense));
+  const kycWarningText =
+    quote?.kycStatus && !quote.kycStatus.ok
+      ? quote.kycStatus.reason
+      : !approvedId || !approvedLicenses.length
+        ? "Cần duyệt CCCD & GPLX còn hạn trước khi đặt thuê xe tự lái."
+        : `Xe này yêu cầu GPLX hạng ${requiredLicense ?? "phù hợp"} (hiện có hạng ${approvedLicenses[0]?.licenseClass ?? "—"}).`;
+
   return (
-    <div className="portal-layout customer-layout">
-      <section className="booking-panel">
+    <div className="customer-workspace">
+      <header className="workspace-topbar">
         <div className="panel-heading">
-          <span className="eyebrow">{auth?.user.fullName}</span>
-          <h1>{ride ? "Chuyến đi hiện tại" : "Bạn muốn đi đâu?"}</h1>
+          <span className="eyebrow">GoRent 3-in-1 · Thuê xe hợp nhất</span>
+          <h1>Chọn xe phù hợp nhu cầu</h1>
+          <p>Xe máy, ô tô 4-7 chỗ, xe điện B2C & đối tác P2P — minh bạch cọc thế chấp và hóa đơn VAT.</p>
         </div>
-        <div className="live-tabs">
-          <button className={tab === "booking" ? "active" : ""} onClick={() => setTab("booking")}>
-            Đặt xe
-          </button>
-          <button className={tab === "history" ? "active" : ""} onClick={() => setTab("history")}>
-            Lịch sử
-          </button>
-          <button className={tab === "wallet" ? "active" : ""} onClick={() => setTab("wallet")}>
-            <Wallet size={16} /> Ví
-          </button>
-          <button onClick={() => setEnroll(true)}>Đăng ký tài xế</button>
-        </div>
-        <Feedback
-          error={error || current.error || vehicles.error || history.error || wallet.error}
-          loading={current.loading && !ride}
-        />
-        {tab === "wallet" ? (
-          <section>
-            <h2>GoRide Wallet</h2>
-            <div className="driver-stats">
-              <div>
-                <span>Khả dụng</span>
-                <strong>{money(wallet.data?.availableBalance)}</strong>
-              </div>
-              <div>
-                <span>Đang giữ</span>
-                <strong>{money(wallet.data?.heldBalance)}</strong>
-              </div>
-              <div>
-                <span>Chờ quyết toán</span>
-                <strong>{money(wallet.data?.pendingSettlement)}</strong>
-              </div>
-              <div>
-                <span>Phải thu</span>
-                <strong>{money(wallet.data?.platformReceivable)}</strong>
-              </div>
-              <div>
-                <span>Đang chờ nạp</span>
-                <strong>{wallet.data?.pendingTopUps.length ?? 0}</strong>
-              </div>
-            </div>
-            <form className="live-form" onSubmit={topUp}>
-              <label>
-                Số tiền nạp
-                <input
-                  name="amount"
-                  type="number"
-                  min={10000}
-                  max={100000000}
-                  step={1000}
-                  defaultValue={100000}
-                  required
-                />
-              </label>
-              <button className="primary-button" disabled={busy}>
-                Tạo mã VietQR
-              </button>
-            </form>
-            {topUpQr && <QrPayment qr={topUpQr} />}
-            <h3>Lịch sử ví</h3>
-            {wallet.data?.transactions.map((item) => (
-              <div className="history-row" key={item.id}>
-                <strong>{labels[item.type] ?? item.type}</strong>
-                <span>{money(item.amount)}</span>
-                <small>{date(item.createdAt)}</small>
-              </div>
-            ))}
-          </section>
-        ) : tab === "history" ? (
-          <section>
-            <h2>Lịch sử chuyến</h2>
-            {history.data?.length === 0 && <p className="empty-copy">Chưa có chuyến đi.</p>}
-            {history.data?.map((item) => (
-              <button key={item.id} className="history-row" onClick={() => setDetail(item)}>
-                <strong>{item.dropoffAddress}</strong>
-                <span>
-                  {labels[item.status]} · {money(item.finalFare ?? item.estimatedFare)}
-                </span>
-                <small>{date(item.scheduledAt ?? item.requestedAt)}</small>
-              </button>
-            ))}
-          </section>
-        ) : ride ? (
-          <section>
-            <h2>{labels[ride.status]}</h2>
-            <RideDetails ride={ride} />
-            {ride.driver && (
-              <div className="driver-summary">
-                <div className="driver-identity">
-                  <strong>{ride.driver.user.fullName}</strong>
-                  <span>{ride.driver.ratingAvg}/5</span>
-                  <a className="secondary-button" href={"tel:" + ride.driver.user.phone}>
-                    Gọi tài xế
-                  </a>
-                </div>
-              </div>
-            )}
-            {ride.payment?.method === "VIETQR" &&
-              ride.payment.status === "PENDING" &&
-              ride.payment.vietQr && <QrPayment qr={ride.payment.vietQr} />}
-            {["SCHEDULED", "SEARCHING_DRIVER", "ACCEPTED", "DRIVER_ARRIVING", "ARRIVED"].includes(
-              ride.status
-            ) && (
-              <form className="live-form" onSubmit={cancel}>
-                {["ACCEPTED", "DRIVER_ARRIVING", "ARRIVED"].includes(ride.status) && (
-                  <p className="empty-copy">
-                    Hủy ở giai đoạn này có thể phát sinh phí theo trạng thái hiện tại.
-                  </p>
-                )}
-                <label>
-                  Lý do hủy
-                  <input name="reason" required minLength={3} maxLength={191} />
-                </label>
-                <button className="secondary-button danger-text" disabled={busy}>
-                  Hủy chuyến
-                </button>
-              </form>
-            )}
-          </section>
-        ) : (
-          <form onSubmit={book} className="live-form booking-form">
-            <fieldset>
-              <legend>Chọn nhanh trên bản đồ</legend>
-              <div className="live-tabs">
-                <label>
-                  <input
-                    type="radio"
-                    name="mapTarget"
-                    checked={target === "pickup"}
-                    onChange={() => setTarget("pickup")}
-                  />{" "}
-                  Điểm đón
-                </label>
-                <label>
-                  <input
-                    type="radio"
-                    name="mapTarget"
-                    checked={target === "dropoff"}
-                    onChange={() => setTarget("dropoff")}
-                  />{" "}
-                  Điểm đến
-                </label>
-                {stops.map((_, index) => (
-                  <label key={index}>
-                    <input
-                      type="radio"
-                      name="mapTarget"
-                      checked={target === `stop-${index}`}
-                      onChange={() => setTarget(`stop-${index}`)}
-                    />{" "}
-                    Dừng {index + 1}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-            <AddressAutocomplete label="Điểm đón" value={pickup} onChange={setPickup} />
-            <button type="button" className="text-button" onClick={locate}>
-              <LocateFixed size={17} /> Dùng vị trí hiện tại
+
+        <nav className="live-tabs" aria-label="Cổng khách thuê">
+          {(
+            [
+              ["home", "Trang chủ", Home],
+              ["book", "Đặt xe", Car],
+              ["rentals", `Đơn thuê (${rentals.data?.length ?? 0})`, History],
+              ["kyc", "KYC & GPLX", BadgeCheck],
+              ["wallet", "Ví & Cọc", Wallet]
+            ] as const
+          ).map(([id, label, Icon]) => (
+            <button key={id} type="button" className={tab === id ? "active" : ""} onClick={() => setTab(id)}>
+              <Icon size={15} /> {label}
             </button>
-            {stops.map((stop, index) => (
-              <div className="stop-row" key={index}>
-                <AddressAutocomplete
-                  label={`Điểm dừng ${index + 1}`}
-                  value={stop}
-                  bias={pickup}
-                  onChange={(point) =>
-                    setStops((values) => values.map((value, i) => (i === index ? point : value)))
-                  }
-                />
-                <button
-                  type="button"
-                  className="icon-button danger-text"
-                  aria-label={`Xóa điểm dừng ${index + 1}`}
-                  onClick={() => {
-                    setStops((values) => values.filter((_, i) => i !== index));
-                    setTarget("pickup");
-                  }}
-                >
-                  <Trash2 size={17} />
-                </button>
-              </div>
-            ))}
-            {stops.length < 2 && (
+          ))}
+        </nav>
+      </header>
+
+      {notice && <p className="inline-success">{notice}</p>}
+      <Feedback error={submitError || catalog.error || rentals.error} />
+
+      {tab === "home" && (
+        <CustomerHomeView
+          vehicles={catalog.data?.items ?? []}
+          vehicleTypes={vehicleTypes.data ?? []}
+          onNavigateToBook={(params) => {
+            if (params?.rentalMode) setRentalMode(params.rentalMode);
+            if (params?.locationKeyword) setSearchKeyword(params.locationKeyword);
+            if (params?.category) setCategoryFilter(params.category);
+            if (params?.vehicleTypeId) setVehicleTypeId(params.vehicleTypeId);
+            setTab("book");
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
+          onInspectVehicle={inspectVehicleDetail}
+          onSelectVehicle={(vehicleId) => {
+            setSelectedVehicleId(vehicleId);
+            setTab("book");
+          }}
+        />
+      )}
+
+      {tab === "book" && (
+        <>
+          <section className="search-filter-card" aria-label="Bộ lọc tìm xe trống lịch">
+            <div className="segmented-control" role="group" aria-label="Chế độ thuê xe">
               <button
                 type="button"
-                className="secondary-button add-stop"
-                onClick={() => {
-                  setStops((values) => [...values, null]);
-                  setTarget(`stop-${stops.length}`);
-                }}
+                className={rentalMode === "SELF_DRIVE" ? "active" : ""}
+                onClick={() => setRentalMode("SELF_DRIVE")}
               >
-                <Plus size={17} /> Thêm điểm dừng
+                Tự lái (cần KYC + Cọc)
               </button>
-            )}
-            <AddressAutocomplete label="Điểm đến" value={dropoff} bias={pickup} onChange={setDropoff} />
-            <label className="check-label">
-              <input
-                type="checkbox"
-                checked={scheduleEnabled}
-                onChange={(event) => {
-                  setScheduleEnabled(event.target.checked);
-                  if (!event.target.checked) setScheduledAt("");
-                }}
-              />
-              <Clock3 size={17} /> Đặt xe theo lịch hẹn
-            </label>
-            {scheduleEnabled && (
+              <button
+                type="button"
+                className={rentalMode === "WITH_DRIVER" ? "active" : ""}
+                onClick={() => setRentalMode("WITH_DRIVER")}
+              >
+                Có tài xế (Miễn cọc xe)
+              </button>
+            </div>
+
+            <div className="search-primary-row">
               <label>
-                Thời gian đón
+                Tìm theo tên xe / khu vực
+                <span className="address-input-wrap" style={{ minHeight: 42 }}>
+                  <Search size={15} />
+                  <input
+                    value={searchKeyword}
+                    onChange={(e) => setSearchKeyword(e.target.value)}
+                    placeholder="VinFast, City, Quận 1..."
+                  />
+                </span>
+              </label>
+              <label>
+                Nhận xe lúc
                 <input
                   type="datetime-local"
-                  min={minSchedule}
-                  value={scheduledAt}
-                  onChange={(event) => setScheduledAt(event.target.value)}
+                  value={pickupInput}
                   required
+                  onChange={(e) => setPickupInput(e.target.value)}
                 />
               </label>
-            )}
-            <label>
-              Loại xe
-              <select value={vehicleId} onChange={(event) => setVehicleId(event.target.value)} required>
-                <option value="">Chọn loại xe</option>
-                {vehicles.data?.map((vehicle) => (
-                  <option value={vehicle.id} key={vehicle.id}>
-                    {vehicle.name} · {vehicle.capacity} chỗ
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Mã khuyến mãi
-              <input
-                value={promo}
-                onChange={(event) => setPromo(event.target.value.toUpperCase())}
-                maxLength={40}
-              />
-            </label>
-            <label>
-              Thanh toán
-              <select
-                value={paymentMethod}
-                onChange={(event) => setPaymentMethod(event.target.value as typeof paymentMethod)}
-              >
-                <option value="CASH">Tiền mặt</option>
-                <option value="WALLET">GoRide Wallet · {money(wallet.data?.availableBalance)}</option>
-                <option value="VIETQR">VietQR</option>
-              </select>
-            </label>
-            {estimate && (
-              <div className="booking-total">
-                <div>
-                  <span>
-                    Giá dự kiến · {estimate.distanceKm} km · {estimate.durationMin} phút ·{" "}
-                    {estimate.routeProvider.toUpperCase()}
-                  </span>
-                  <strong>{money(estimate.finalFare)}</strong>
-                  <span>
-                    Phí dừng {money(estimate.stopFee)} · Phụ phí {money(estimate.surchargeAmount)} · Giảm{" "}
-                    {money(estimate.discount)}
-                    {estimate.trafficAware ? " · ETA theo giao thông" : ""}
-                  </span>
-                  {estimate.surchargeBreakdown.map((item) => (
-                    <small key={item.ruleId}>
-                      {item.name}: {money(item.amount)}
-                    </small>
-                  ))}
-                </div>
-              </div>
-            )}
-            <button
-              className="primary-button booking-submit"
-              disabled={busy || !vehicleId || !!current.error || current.loading}
-            >
-              <CarFront size={18} />
-              {busy
-                ? "Đang xử lý..."
-                : estimate
-                  ? scheduleEnabled
-                    ? "Xác nhận lịch hẹn"
-                    : "Đặt xe"
-                  : "Tính giá & lộ trình"}
-            </button>
-          </form>
-        )}
-      </section>
-      <section className="map-region">
-        <MapCanvas
-          pickup={from}
-          dropoff={to}
-          stops={mapStops}
-          route={route}
-          routeProvider={routeProvider}
-          trafficAware={estimate?.trafficAware}
-          driver={driverPosition}
-          onPick={ride ? undefined : (lat, lng) => void choose(lat, lng)}
-        />
-      </section>
-      {detail && (
-        <Modal title="Chi tiết chuyến" close={() => setDetail(null)}>
-          <RideDetails ride={detail} />
-          {detail.status === "COMPLETED" && !detail.rating && (
-            <form className="live-form" onSubmit={rate}>
               <label>
-                Đánh giá
-                <select name="score">
-                  {[5, 4, 3, 2, 1].map((number) => (
-                    <option key={number}>{number}</option>
-                  ))}
+                Trả xe lúc
+                <input
+                  type="datetime-local"
+                  value={returnInput}
+                  required
+                  onChange={(e) => setReturnInput(e.target.value)}
+                />
+              </label>
+              <label>
+                Nhóm phương tiện
+                <select
+                  value={categoryFilter}
+                  onChange={(e) => setCategoryFilter(e.target.value as typeof categoryFilter)}
+                >
+                  <option value="">Tất cả (Ô tô & Xe máy)</option>
+                  <option value="CAR">Ô tô</option>
+                  <option value="MOTORBIKE">Xe máy</option>
                 </select>
               </label>
               <label>
-                Nhận xét
-                <input name="comment" maxLength={191} />
+                Nguồn xe
+                <select
+                  value={ownershipFilter}
+                  onChange={(e) => setOwnershipFilter(e.target.value as typeof ownershipFilter)}
+                >
+                  <option value="">Tất cả xe (B2C + P2P)</option>
+                  <option value="PLATFORM">Đội xe GoRent (Duyệt ngay)</option>
+                  <option value="PARTNER">Xe Đối tác (Chủ xe duyệt)</option>
+                </select>
               </label>
-              <Feedback error={error} />
-              <button className="primary-button" disabled={busy}>
-                <Star size={17} /> Gửi đánh giá
-              </button>
-            </form>
-          )}
-        </Modal>
-      )}
-      {enroll && (
-        <Modal title="Đăng ký tài xế" close={() => setEnroll(false)}>
-          <form className="live-form" onSubmit={enrollDriver}>
-            <label>
-              Số giấy phép lái xe
-              <input name="licenseNumber" required minLength={4} maxLength={40} />
-            </label>
-            <label>
-              Số CCCD
-              <input name="identityNumber" required minLength={6} maxLength={30} />
-            </label>
-            <label>
-              Loại xe
-              <select name="vehicleTypeId" required>
-                {vehicles.data?.map((vehicle) => (
-                  <option key={vehicle.id} value={vehicle.id}>
-                    {vehicle.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Biển số
-              <input name="plateNumber" required minLength={5} maxLength={20} />
-            </label>
-            <label>
-              Mẫu xe
-              <input name="model" required maxLength={80} />
-            </label>
-            <Feedback error={error} />
-            <button className="primary-button" disabled={busy}>
-              Gửi hồ sơ
-            </button>
-          </form>
-        </Modal>
-      )}
-    </div>
-  );
-}
+            </div>
 
-function QrPayment({ qr }: { qr: VietQr }) {
-  return (
-    <div className="qr-payment">
-      <img src={qr.qrUrl} alt={`VietQR ${qr.reference}`} />
-      <div>
-        <strong>{money(qr.amount)}</strong>
-        <span>
-          {qr.accountName} · {qr.accountNumber}
-        </span>
-        <code>{qr.reference}</code>
-        <small>Hết hạn {date(qr.expiresAt)}</small>
-      </div>
+            <div className="search-secondary-row">
+              <div className="filter-pills">
+                <button
+                  type="button"
+                  className={`filter-chip ${transmissionFilter === "AUTO" ? "active" : ""}`}
+                  onClick={() => setTransmissionFilter((p) => (p === "AUTO" ? "" : "AUTO"))}
+                >
+                  Số tự động
+                </button>
+                <button
+                  type="button"
+                  className={`filter-chip ${fuelFilter === "ELECTRIC" ? "active" : ""}`}
+                  onClick={() => setFuelFilter((p) => (p === "ELECTRIC" ? "" : "ELECTRIC"))}
+                >
+                  Xe điện
+                </button>
+                <button
+                  type="button"
+                  className={`filter-chip ${pickupMethod === "DELIVERY" ? "active" : ""}`}
+                  onClick={() => setPickupMethod((p) => (p === "DELIVERY" ? "SELF_PICKUP" : "DELIVERY"))}
+                >
+                  Hỗ trợ giao tận nơi
+                </button>
+              </div>
+              <div className="search-secondary-controls">
+                <label className="inline-select-label">
+                  <span>Giá tiền:</span>
+                  <select
+                    aria-label="Giá tiền"
+                    value={priceRange}
+                    onChange={(e) => setPriceRange(e.target.value as PriceRange)}
+                  >
+                    <option value="">Tất cả mức giá</option>
+                    <option value="UNDER_300K">Dưới 300.000đ/ngày</option>
+                    <option value="300K_800K">300.000đ – 800.000đ/ngày</option>
+                    <option value="800K_1200K">800.000đ – 1.200.000đ/ngày</option>
+                    <option value="OVER_1200K">Trên 1.200.000đ/ngày</option>
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  className={`filter-chip ${showAdvancedSearch || advancedActiveCount > 0 ? "active" : ""}`}
+                  aria-expanded={showAdvancedSearch}
+                  onClick={() => setShowAdvancedSearch((prev) => !prev)}
+                >
+                  <SlidersHorizontal size={14} />
+                  <span>Tìm kiếm nâng cao{advancedActiveCount > 0 ? ` (${advancedActiveCount})` : ""}</span>
+                  <ChevronDown
+                    size={14}
+                    style={{
+                      transform: showAdvancedSearch ? "rotate(180deg)" : "rotate(0deg)",
+                      transition: "transform 150ms ease"
+                    }}
+                  />
+                </button>
+              </div>
+            </div>
+
+            {showAdvancedSearch && (
+              <div className="advanced-search-panel" aria-label="Tìm kiếm nâng cao">
+                <div className="advanced-search-grid">
+                  <label>
+                    Phân khúc xe
+                    <select value={vehicleTypeId} onChange={(e) => setVehicleTypeId(e.target.value)}>
+                      <option value="">Mọi phân khúc ({vehicleTypes.data?.length ?? 0})</option>
+                      {vehicleTypes.data?.map((vt) => (
+                        <option key={vt.id} value={vt.id}>
+                          {vt.name} ({vt.capacity} chỗ)
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Hạng bằng lái (GPLX)
+                    <select
+                      value={licenseClassFilter}
+                      onChange={(e) => setLicenseClassFilter(e.target.value)}
+                    >
+                      <option value="">Tất cả hạng bằng</option>
+                      {licenseClassOptions.map((cls) => (
+                        <option key={cls} value={cls}>
+                          Hạng {cls}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Số chỗ tối thiểu
+                    <select value={minSeats} onChange={(e) => setMinSeats(e.target.value)}>
+                      <option value="">Bất kỳ</option>
+                      <option value="2">Từ 2 chỗ</option>
+                      <option value="4">Từ 4 chỗ</option>
+                      <option value="5">Từ 5 chỗ</option>
+                      <option value="7">Từ 7 chỗ</option>
+                    </select>
+                  </label>
+                  <label>
+                    Hộp số
+                    <select
+                      value={transmissionFilter}
+                      onChange={(e) => setTransmissionFilter(e.target.value as typeof transmissionFilter)}
+                    >
+                      <option value="">Tất cả hộp số</option>
+                      <option value="AUTO">Số tự động</option>
+                      <option value="MANUAL">Số sàn</option>
+                    </select>
+                  </label>
+                  <label>
+                    Nhiên liệu
+                    <select
+                      value={fuelFilter}
+                      onChange={(e) => setFuelFilter(e.target.value as typeof fuelFilter)}
+                    >
+                      <option value="">Tất cả nhiên liệu</option>
+                      <option value="GASOLINE">Xăng</option>
+                      <option value="ELECTRIC">Xe điện</option>
+                      <option value="HYBRID">Hybrid</option>
+                      <option value="DIESEL">Dầu</option>
+                    </select>
+                  </label>
+                  <label>
+                    Cọc thế chấp tối đa
+                    <select value={maxDeposit} onChange={(e) => setMaxDeposit(e.target.value)}>
+                      <option value="">Không giới hạn</option>
+                      <option value="2000000">≤ 2.000.000đ</option>
+                      <option value="3000000">≤ 3.000.000đ</option>
+                      <option value="5000000">≤ 5.000.000đ</option>
+                    </select>
+                  </label>
+                  <label>
+                    Trang bị / Tiện ích
+                    <select value={featureFilter} onChange={(e) => setFeatureFilter(e.target.value)}>
+                      <option value="">Tất cả trang bị</option>
+                      <option value="Camera 360">Camera 360</option>
+                      <option value="ADAS">Hỗ trợ lái ADAS</option>
+                      <option value="CarPlay">Apple CarPlay</option>
+                      <option value="ABS">Phanh ABS</option>
+                      <option value="VETC">Thu phí tự động VETC</option>
+                    </select>
+                  </label>
+                  <label>
+                    Sắp xếp kết quả
+                    <select value={sortBy} onChange={(e) => setSortBy(e.target.value as SortOption)}>
+                      <option value="default">Đề xuất & Đánh giá cao</option>
+                      <option value="price_asc">Giá ngày: Thấp → Cao</option>
+                      <option value="price_desc">Giá ngày: Cao → Thấp</option>
+                      <option value="deposit_asc">Cọc thế chấp thấp nhất</option>
+                    </select>
+                  </label>
+                </div>
+                <div className="advanced-search-footer">
+                  <span className="muted-copy">
+                    Tìm thấy <strong>{vehicles.length}</strong> xe phù hợp với tiêu chí chi tiết
+                  </span>
+                  <button type="button" className="text-button" onClick={resetAdvancedFilters}>
+                    <RotateCcw size={14} /> Đặt lại bộ lọc
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
+
+          <div className="catalog-split">
+            <section className="catalog-main" aria-label="Danh sách xe trống lịch">
+              <div className="section-title-row">
+                <h2>Xe trống lịch ({vehicles.length})</h2>
+                <span>Đã loại trừ xe trùng lịch thuê & bảo dưỡng</span>
+              </div>
+
+              <Feedback loading={catalog.loading && !vehicles.length} />
+
+              <div className="vehicle-grid">
+                {vehicles.map((v) => {
+                  const isSelected = selectedVehicle?.id === v.id;
+                  return (
+                    <article
+                      key={v.id}
+                      className={`vehicle-option ${isSelected ? "selected" : ""}`}
+                      onClick={() => setSelectedVehicleId(v.id)}
+                    >
+                      <VehicleThumbnail vehicle={v} />
+                      <div className="vehicle-card-body">
+                        <div className="vehicle-card-header">
+                          <div>
+                            <h3>
+                              {v.brand} {v.model} ({v.year})
+                            </h3>
+                          </div>
+                          <span className="plate-pill">{v.plateNumber}</span>
+                        </div>
+
+                        <div className="vehicle-specs-row">
+                          <span className="spec-chip">
+                            <Users size={12} /> {v.seats} chỗ
+                          </span>
+                          <span className="spec-chip">{labels[v.transmission] ?? v.transmission}</span>
+                          <span className="spec-chip">
+                            <Fuel size={12} /> {labels[v.fuelType] ?? v.fuelType}
+                          </span>
+                          {v.dailyKmLimit && (
+                            <span className="spec-chip">
+                              <Gauge size={12} /> {v.dailyKmLimit}km/ngày
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="vehicle-location-line" title={v.pickupAddress}>
+                          <MapPin size={14} style={{ flexShrink: 0, color: "var(--brand)" }} />
+                          <span>{v.pickupAddress}</span>
+                        </div>
+
+                        <div className="vehicle-card-footer">
+                          <div className="vehicle-price-block">
+                            <strong>{money(v.dailyRate)}/ngày</strong>
+                            <small>
+                              {money(v.hourlyRate)}/giờ · Cọc {money(v.securityDepositAmount)}
+                            </small>
+                          </div>
+                          <div className="vehicle-card-actions" onClick={(e) => e.stopPropagation()}>
+                            <button
+                              type="button"
+                              className="secondary-button compact"
+                              onClick={() => void inspectVehicleDetail(v)}
+                            >
+                              <Eye size={14} /> Chi tiết
+                            </button>
+                            <button
+                              type="button"
+                              className={isSelected ? "primary-button compact" : "secondary-button compact"}
+                              onClick={() => setSelectedVehicleId(v.id)}
+                            >
+                              {isSelected ? (
+                                <>
+                                  <Check size={14} /> Đã chọn
+                                </>
+                              ) : (
+                                "Chọn xe"
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+
+              {!catalog.loading && !vehicles.length && (
+                <div className="surface-card empty-copy">
+                  Không có xe trống lịch phù hợp bộ lọc trong khung giờ này. Hãy thử mở rộng thời gian hoặc
+                  đổi phân khúc xe.
+                </div>
+              )}
+            </section>
+
+            <aside className="checkout-dock" aria-label="Bản đồ và tóm tắt đặt xe">
+              <div className="dock-map-box">
+                <MapCanvas
+                  vehicles={vehicles}
+                  selectedVehicleId={selectedVehicle?.id}
+                  onSelectVehicle={setSelectedVehicleId}
+                  pickup={
+                    selectedVehicle
+                      ? {
+                          address: selectedVehicle.pickupAddress,
+                          lat: Number(selectedVehicle.pickupLat),
+                          lng: Number(selectedVehicle.pickupLng)
+                        }
+                      : null
+                  }
+                  delivery={pickupMethod === "DELIVERY" ? deliveryPoint : null}
+                />
+              </div>
+
+              <form className="checkout-card live-form" onSubmit={bookRental} style={{ margin: 0 }}>
+                {selectedVehicle ? (
+                  <div className="selected-vehicle-banner">
+                    <div>
+                      <strong>
+                        {selectedVehicle.brand} {selectedVehicle.model} ({selectedVehicle.plateNumber})
+                      </strong>
+                      <small>
+                        {labels[selectedVehicle.ownershipType]} ·{" "}
+                        {selectedVehicle.ownershipType === "PLATFORM"
+                          ? "Duyệt tự động"
+                          : "Chủ xe duyệt nhanh"}
+                      </small>
+                    </div>
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={() => void inspectVehicleDetail(selectedVehicle)}
+                    >
+                      Thông số
+                    </button>
+                  </div>
+                ) : (
+                  <p className="muted-copy">Chọn một xe từ danh sách để tính giá & đặt thuê.</p>
+                )}
+
+                <div className="segmented-control" role="group" aria-label="Phương thức nhận xe">
+                  <button
+                    type="button"
+                    className={pickupMethod === "SELF_PICKUP" ? "active" : ""}
+                    onClick={() => setPickupMethod("SELF_PICKUP")}
+                  >
+                    Nhận tại bãi/nhà xe
+                  </button>
+                  <button
+                    type="button"
+                    disabled={selectedVehicle ? !selectedVehicle.supportsDelivery : false}
+                    className={pickupMethod === "DELIVERY" ? "active" : ""}
+                    onClick={() => setPickupMethod("DELIVERY")}
+                  >
+                    Giao xe tận nơi
+                  </button>
+                </div>
+
+                {pickupMethod === "DELIVERY" && (
+                  <AddressAutocomplete
+                    label="Địa chỉ giao xe tận nơi"
+                    value={deliveryPoint}
+                    onChange={setDeliveryPoint}
+                  />
+                )}
+
+                <label className="check-label">
+                  <input
+                    type="checkbox"
+                    checked={includeTripInsurance}
+                    onChange={(e) => setIncludeTripInsurance(e.target.checked)}
+                  />
+                  <span>Bảo hiểm chuyến thuê (60.000đ/ngày, bảo vệ thân vỏ & tai nạn)</span>
+                </label>
+
+                <div className="promo-control">
+                  <input
+                    value={promoCode}
+                    onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
+                    placeholder="Mã giảm giá (vd: RENT10)"
+                  />
+                  <button
+                    type="button"
+                    className="secondary-button compact"
+                    onClick={() => setAppliedPromo(promoCode.trim())}
+                  >
+                    <Sparkles size={15} /> Áp dụng
+                  </button>
+                </div>
+
+                <div className="segmented-control payment-control" role="group" aria-label="Thanh toán">
+                  {(
+                    [
+                      ["WALLET", "Ví GoRent"],
+                      ["VIETQR", "VietQR"],
+                      ["CASH", "Tiền mặt"]
+                    ] as const
+                  ).map(([m, label]) => (
+                    <button
+                      type="button"
+                      key={m}
+                      className={paymentMethod === m ? "active" : ""}
+                      onClick={() => setPaymentMethod(m)}
+                    >
+                      <CreditCard size={14} /> {label}
+                    </button>
+                  ))}
+                </div>
+
+                <Feedback error={quoteError} loading={quoteBusy} />
+
+                {quote && (
+                  <div className="booking-total">
+                    <div>
+                      <span>
+                        Tiền thuê ({quote.duration.totalHours}h · {quote.duration.billableDays} ngày)
+                      </span>
+                      <strong>{money(quote.baseRentalFee)}</strong>
+                    </div>
+                    {quote.surchargeAmount > 0 && (
+                      <div>
+                        <span>Phụ phí cuối tuần / lễ</span>
+                        <strong>{money(quote.surchargeAmount)}</strong>
+                      </div>
+                    )}
+                    {quote.driverFee > 0 && (
+                      <div>
+                        <span>Phí tài xế riêng</span>
+                        <strong>{money(quote.driverFee)}</strong>
+                      </div>
+                    )}
+                    {quote.deliveryFee > 0 && (
+                      <div>
+                        <span>Phí giao xe ({quote.deliveryDistanceKm.toFixed(1)} km)</span>
+                        <strong>{money(quote.deliveryFee)}</strong>
+                      </div>
+                    )}
+                    <div>
+                      <span>Phí nền tảng + Bảo hiểm</span>
+                      <strong>{money(quote.platformServiceFee + quote.tripInsuranceFee)}</strong>
+                    </div>
+                    {quote.discountAmount > 0 && (
+                      <div>
+                        <span>Khuyến mãi {appliedPromo}</span>
+                        <strong style={{ color: "var(--brand-strong)" }}>
+                          −{money(quote.discountAmount)}
+                        </strong>
+                      </div>
+                    )}
+                    <div className="total-highlight">
+                      <span>
+                        Tổng tiền thuê dự kiến <small>(VAT {money(quote.vatAmount)})</small>
+                      </span>
+                      <strong>{money(quote.estimatedRentalTotal)}</strong>
+                    </div>
+                    <div className="deposit-highlight">
+                      <span>
+                        <ShieldCheck size={14} style={{ verticalAlign: "text-bottom", marginRight: 4 }} />
+                        Cọc thế chấp hoàn lại
+                      </span>
+                      <strong>{money(quote.securityDepositAmount)}</strong>
+                    </div>
+                  </div>
+                )}
+
+                {kycBlocked && (
+                  <div
+                    className="error-line"
+                    style={{ margin: 0, justifyContent: "space-between", alignItems: "center" }}
+                  >
+                    <span>{kycWarningText}</span>
+                    <button type="button" className="text-button" onClick={() => setTab("kyc")}>
+                      Nộp KYC ngay
+                    </button>
+                  </div>
+                )}
+
+                <button
+                  className="primary-button booking-submit"
+                  disabled={submitBusy || !selectedVehicle || !quote || kycBlocked}
+                >
+                  Xác nhận đặt thuê xe {quote ? `(${money(quote.estimatedRentalTotal)})` : ""}
+                </button>
+              </form>
+            </aside>
+          </div>
+
+          <CustomerGuideSections />
+        </>
+      )}
+
+      {tab === "rentals" && (
+        <CustomerRentalsTab
+          rentals={rentals.data ?? []}
+          displayedRental={displayedRental}
+          onSelectRental={setSelectedRental}
+          onAction={runRentalAction}
+          busy={submitBusy}
+          toIsoWithOffset={toIsoWithOffset}
+        />
+      )}
+
+      {tab === "kyc" && <CustomerKycTab docs={docs.data ?? []} onSubmit={submitKyc} busy={submitBusy} />}
+
+      {tab === "wallet" && wallet.data && (
+        <CustomerWalletTab
+          wallet={wallet.data}
+          topUpAmount={topUpAmount}
+          setTopUpAmount={setTopUpAmount}
+          onTopUp={createTopUp}
+          busy={submitBusy}
+        />
+      )}
+
+      {inspectedVehicle && (
+        <VehicleDetailModal
+          vehicle={inspectedVehicle}
+          selected={selectedVehicle?.id === inspectedVehicle.id}
+          onSelect={() => setSelectedVehicleId(inspectedVehicle.id)}
+          close={() => setInspectedVehicle(null)}
+        />
+      )}
     </div>
   );
 }

@@ -4,26 +4,28 @@ import { env } from "../../config/env";
 import { prisma } from "../../config/prisma";
 import { ApiError } from "../../utils/api-error";
 import { createNotification } from "../notifications/notification.service";
-import { emitAdmin, emitToRide } from "../../realtime/socket";
+import { emitAdmin, emitToRental } from "../../realtime/socket";
 
 const staffRoles: RoleName[] = ["ADMIN", "OPERATOR", "SUPPORT"];
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 
-async function rideAccess(rideId: string, userId: string, roles: RoleName[], staff = false) {
-  const ride = await prisma.ride.findUnique({
-    where: { id: rideId },
+async function rentalAccess(rentalId: string, userId: string, roles: RoleName[], staff = false) {
+  const rental = await prisma.rentalBooking.findUnique({
+    where: { id: rentalId },
     include: {
       customer: { select: { id: true, fullName: true, phone: true } },
+      owner: { include: { user: { select: { id: true, fullName: true, phone: true } } } },
       driver: { include: { user: { select: { id: true, fullName: true, phone: true } } } },
-      vehicleType: true
+      vehicle: { include: { vehicleType: true } }
     }
   });
-  if (!ride) throw new ApiError(404, "RIDE_NOT_FOUND", "Khong tim thay chuyen di");
-  const participant = ride.customerId === userId || ride.driver?.userId === userId;
+  if (!rental) throw new ApiError(404, "RENTAL_NOT_FOUND", "Khong tim thay don thue xe");
+  const participant =
+    rental.customerId === userId || rental.owner?.userId === userId || rental.driver?.userId === userId;
   if (!participant && !(staff && roles.some((role) => staffRoles.includes(role)))) {
-    throw new ApiError(403, "RIDE_ACCESS_DENIED", "Khong co quyen truy cap chuyen di");
+    throw new ApiError(403, "RENTAL_ACCESS_DENIED", "Khong co quyen truy cap don thue");
   }
-  return ride;
+  return rental;
 }
 
 export function listEmergencyContacts(userId: string) {
@@ -54,9 +56,9 @@ export async function deleteEmergencyContact(userId: string, id: string) {
 export async function createSos(
   userId: string,
   roles: RoleName[],
-  input: { rideId?: string; lat?: number; lng?: number; message?: string }
+  input: { rentalId?: string; lat?: number; lng?: number; message?: string }
 ) {
-  if (input.rideId) await rideAccess(input.rideId, userId, roles);
+  if (input.rentalId) await rentalAccess(input.rentalId, userId, roles);
   const alert = await prisma.sosAlert.create({ data: { userId, ...input } });
   const responders = await prisma.user.findMany({
     where: { status: "ACTIVE", roles: { some: { role: { name: { in: staffRoles } } } } },
@@ -68,13 +70,13 @@ export async function createSos(
         userId: responder.id,
         title: "Cảnh báo SOS mới",
         body: input.message || "Một người dùng vừa kích hoạt SOS.",
-        data: { sosId: alert.id, rideId: input.rideId ?? null, url: "/admin" },
+        data: { sosId: alert.id, rentalId: input.rentalId ?? null, url: "/admin" },
         push: true
       })
     )
   );
   emitAdmin();
-  if (input.rideId) emitToRide(input.rideId, "safety.sos.created", alert);
+  if (input.rentalId) emitToRental(input.rentalId, "safety.sos.created", alert);
   return alert;
 }
 
@@ -89,7 +91,7 @@ export async function listSos(query: {
       where,
       include: {
         user: { select: { id: true, fullName: true } },
-        ride: true,
+        rental: true,
         resolvedBy: { select: { id: true, fullName: true } }
       },
       orderBy: { createdAt: "desc" },
@@ -127,17 +129,17 @@ export async function updateSosStatus(id: string, status: "ACKNOWLEDGED" | "RESO
   return alert;
 }
 
-export async function createRideShare(
-  rideId: string,
+export async function createRentalShare(
+  rentalId: string,
   userId: string,
   roles: RoleName[],
   expiresInHours: number
 ) {
-  await rideAccess(rideId, userId, roles);
+  await rentalAccess(rentalId, userId, roles);
   const token = randomBytes(32).toString("base64url");
-  const link = await prisma.rideShareLink.create({
+  const link = await prisma.rentalShareLink.create({
     data: {
-      rideId,
+      rentalId,
       createdById: userId,
       tokenHash: hash(token),
       expiresAt: new Date(Date.now() + expiresInHours * 60 * 60_000)
@@ -146,19 +148,14 @@ export async function createRideShare(
   return { id: link.id, token, expiresAt: link.expiresAt };
 }
 
-export async function getSharedRide(token: string) {
-  const link = await prisma.rideShareLink.findUnique({
+export async function getSharedRental(token: string) {
+  const link = await prisma.rentalShareLink.findUnique({
     where: { tokenHash: hash(token) },
     include: {
-      ride: {
+      rental: {
         include: {
-          driver: {
-            include: {
-              user: { select: { fullName: true } },
-              vehicles: { where: { isActive: true }, take: 1 }
-            }
-          },
-          vehicleType: true,
+          driver: { include: { user: { select: { fullName: true } } } },
+          vehicle: { include: { vehicleType: true } },
           locationPoints: {
             orderBy: { recordedAt: "desc" },
             take: 1,
@@ -169,51 +166,60 @@ export async function getSharedRide(token: string) {
     }
   });
   if (!link || link.revokedAt || link.expiresAt <= new Date()) {
-    throw new ApiError(404, "RIDE_SHARE_NOT_FOUND", "Lien ket chia se khong ton tai hoac da het han");
+    throw new ApiError(404, "RENTAL_SHARE_NOT_FOUND", "Lien ket chia se khong ton tai hoac da het han");
   }
-  const ride = link.ride;
+  const rental = link.rental;
   return {
-    rideId: ride.id,
-    status: ride.status,
-    pickupAddress: ride.pickupAddress,
-    dropoffAddress: ride.dropoffAddress,
-    vehicleType: ride.vehicleType.name,
-    driver: ride.driver
-      ? { fullName: ride.driver.user.fullName, plateNumber: ride.driver.vehicles[0]?.plateNumber ?? null }
-      : null,
-    latestLocation: ride.locationPoints[0] ?? null,
-    updatedAt: ride.updatedAt,
+    rentalId: rental.id,
+    bookingCode: rental.bookingCode,
+    status: rental.status,
+    pickupAddress: rental.pickupAddress,
+    returnAddress: rental.returnAddress,
+    vehicleType: rental.vehicle.vehicleType.name,
+    vehicleName: `${rental.vehicle.brand} ${rental.vehicle.model}`,
+    plateNumber: rental.vehicle.plateNumber,
+    driver: rental.driver ? { fullName: rental.driver.user.fullName } : null,
+    latestLocation: rental.locationPoints[0] ?? null,
+    updatedAt: rental.updatedAt,
     expiresAt: link.expiresAt
   };
 }
 
-export async function listRideMessages(rideId: string, userId: string, roles: RoleName[]) {
-  await rideAccess(rideId, userId, roles, true);
-  return prisma.rideMessage.findMany({
-    where: { rideId },
+export async function listRentalMessages(rentalId: string, userId: string, roles: RoleName[]) {
+  await rentalAccess(rentalId, userId, roles, true);
+  return prisma.rentalMessage.findMany({
+    where: { rentalId },
     include: { sender: { select: { id: true, fullName: true } } },
     orderBy: { createdAt: "asc" },
     take: 200
   });
 }
 
-export async function sendRideMessage(rideId: string, userId: string, roles: RoleName[], body: string) {
-  const ride = await rideAccess(rideId, userId, roles, true);
-  const message = await prisma.rideMessage.create({
-    data: { rideId, senderId: userId, body },
+export async function sendRentalMessage(rentalId: string, userId: string, roles: RoleName[], body: string) {
+  const rental = await rentalAccess(rentalId, userId, roles, true);
+  const message = await prisma.rentalMessage.create({
+    data: { rentalId, senderId: userId, body },
     include: { sender: { select: { id: true, fullName: true } } }
   });
-  emitToRide(rideId, "ride.message.created", message);
-  const recipients = [ride.customerId, ride.driver?.userId].filter((id): id is string =>
-    Boolean(id && id !== userId)
+  emitToRental(rentalId, "rental.message.created", message);
+  const recipients = [rental.customerId, rental.owner?.userId, rental.driver?.userId].filter(
+    (id): id is string => Boolean(id && id !== userId)
   );
   await Promise.all(
-    recipients.map((recipient) =>
+    [...new Set(recipients)].map((recipient) =>
       createNotification({
         userId: recipient,
-        title: "Tin nhắn chuyến đi mới",
+        title: `Tin nhắn đơn thuê ${rental.bookingCode}`,
         body,
-        data: { rideId, url: recipient === ride.customerId ? "/customer" : "/driver" },
+        data: {
+          rentalId,
+          url:
+            recipient === rental.customerId
+              ? "/customer"
+              : recipient === rental.owner?.userId
+                ? "/owner"
+                : "/driver"
+        },
         push: true
       })
     )
@@ -221,9 +227,9 @@ export async function sendRideMessage(rideId: string, userId: string, roles: Rol
   return message;
 }
 
-function maskedNumber(rideId: string, userId: string) {
+function maskedNumber(rentalId: string, userId: string) {
   const digits = createHmac("sha256", env.phoneMaskingSecret)
-    .update(`${rideId}:${userId}`)
+    .update(`${rentalId}:${userId}`)
     .digest("hex")
     .replace(/[^0-9]/g, "")
     .padEnd(7, "0")
@@ -231,18 +237,17 @@ function maskedNumber(rideId: string, userId: string) {
   return `1900${digits}`;
 }
 
-export async function rideContact(rideId: string, userId: string, roles: RoleName[]) {
-  const ride = await rideAccess(rideId, userId, roles, true);
-  if (ride.customerId === userId && ride.driver) {
-    return { displayName: ride.driver.user.fullName, maskedNumber: maskedNumber(rideId, ride.driver.userId) };
-  }
-  if (ride.driver?.userId === userId) {
-    return { displayName: ride.customer.fullName, maskedNumber: maskedNumber(rideId, ride.customerId) };
+export async function rentalContact(rentalId: string, userId: string, roles: RoleName[]) {
+  const rental = await rentalAccess(rentalId, userId, roles, true);
+  if (rental.customerId === userId) {
+    const partner = rental.driver?.user ?? rental.owner?.user;
+    return {
+      displayName: partner?.fullName ?? "Tổng đài GoRent",
+      maskedNumber: maskedNumber(rentalId, partner?.id ?? rental.id)
+    };
   }
   return {
-    customer: { displayName: ride.customer.fullName, maskedNumber: maskedNumber(rideId, ride.customerId) },
-    driver: ride.driver
-      ? { displayName: ride.driver.user.fullName, maskedNumber: maskedNumber(rideId, ride.driver.userId) }
-      : null
+    displayName: rental.customer.fullName,
+    maskedNumber: maskedNumber(rentalId, rental.customerId)
   };
 }

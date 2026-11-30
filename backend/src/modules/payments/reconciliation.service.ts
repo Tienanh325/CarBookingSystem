@@ -2,11 +2,15 @@ import { Prisma, type ReconciliationClassification, type ReconciliationStatus } 
 import { env } from "../../config/env";
 import { withDistributedLock } from "../../config/redis";
 import { prisma } from "../../config/prisma";
-import { emitToUser, notifyRide } from "../../realtime/socket";
+import { emitToUser, notifyRental } from "../../realtime/socket";
 import { ApiError } from "../../utils/api-error";
 import { writeFinancialAudit } from "../wallets/finance-audit";
-import { settleDriverPendingBalances } from "../wallets/wallet.service";
-import { ingestProviderTransaction, type ProviderTransactionInput } from "./payment.service";
+import { settleDriverPendingBalances, settleOwnerPendingBalances } from "../wallets/wallet.service";
+import {
+  activateRentalAfterPaymentTx,
+  ingestProviderTransaction,
+  type ProviderTransactionInput
+} from "./payment.service";
 
 type ProviderResponse = ProviderTransactionInput[] | { transactions: ProviderTransactionInput[] };
 
@@ -31,7 +35,7 @@ async function fetchProviderTransactions(from: Date, to: Date) {
 async function expirePendingPayments(now: Date) {
   const [payments, topUps] = await prisma.$transaction([
     prisma.payment.updateMany({
-      where: { status: "PENDING", expiresAt: { lt: now } },
+      where: { status: "PENDING", method: "VIETQR", expiresAt: { lt: now } },
       data: { status: "FAILED" }
     }),
     prisma.walletTopUp.updateMany({
@@ -55,7 +59,10 @@ export async function runReconciliation(actorId?: string) {
       results.push(await ingestProviderTransaction(transaction, "PROVIDER_POLL"));
     }
     const expired = await expirePendingPayments(windowTo);
-    const driverSettlement = await settleDriverPendingBalances();
+    const [driverSettlement, ownerSettlement] = await Promise.all([
+      settleDriverPendingBalances(),
+      settleOwnerPendingBalances()
+    ]);
     const exactCount = results.filter((item) => item.classification === "EXACT").length;
     const duplicateCount = results.filter((item) => item.classification === "DUPLICATE").length;
     const exceptionCount = results.length - exactCount;
@@ -83,12 +90,13 @@ export async function runReconciliation(actorId?: string) {
           duplicateCount,
           expired,
           driverSettlement,
+          ownerSettlement,
           providerConfigured: Boolean(env.vietQrReconciliationUrl)
         }
       });
       return updated;
     });
-    return { ...completed, expired, driverSettlement };
+    return { ...completed, expired, driverSettlement, ownerSettlement };
   } catch (error) {
     const message = error instanceof Error ? error.message.slice(0, 191) : "Unknown reconciliation error";
     await prisma.$transaction(async (tx) => {
@@ -170,7 +178,7 @@ export async function resolveReconciliationItem(
   actorId: string,
   input: { action: "ACCEPT" | "IGNORE"; note: string }
 ) {
-  let rideId: string | undefined;
+  let rentalId: string | undefined;
   let customerId: string | undefined;
   const resolved = await prisma.$transaction(
     async (tx) => {
@@ -191,7 +199,7 @@ export async function resolveReconciliationItem(
         const amount = Number(event.amount);
         if (event.targetType === "PAYMENT") {
           const payment = await tx.payment.findUniqueOrThrow({ where: { id: event.targetId } });
-          rideId = payment.rideId;
+          rentalId = payment.rentalId;
           await tx.payment.update({
             where: { id: payment.id },
             data: {
@@ -201,6 +209,9 @@ export async function resolveReconciliationItem(
               paidAt: event.paidAt ?? new Date()
             }
           });
+          if (amount >= Number(payment.amount)) {
+            await activateRentalAfterPaymentTx(tx, payment.rentalId);
+          }
         } else if (event.targetType === "WALLET_TOP_UP") {
           const topUp = await tx.walletTopUp.findUniqueOrThrow({ where: { id: event.targetId } });
           if (topUp.status === "PAID") {
@@ -264,7 +275,7 @@ export async function resolveReconciliationItem(
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
   );
-  if (rideId) await notifyRide(rideId, "payment.updated");
+  if (rentalId) await notifyRental(rentalId, "payment.updated");
   if (customerId) emitToUser(customerId, "wallet.updated", { reconciliationId: id });
   return resolved;
 }

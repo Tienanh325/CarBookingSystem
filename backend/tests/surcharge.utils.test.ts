@@ -30,6 +30,19 @@ describe("calculateSurcharges", () => {
     expect(result.applied).toHaveLength(1);
   });
 
+  it("applies weekend surcharge when a multi-day rental spans Saturday/Sunday", () => {
+    const result = calculateSurcharges(
+      1_000_000,
+      [rule({ type: "WEEKEND", multiplier: 1.15, fixedAmount: 0, daysOfWeek: "0,6" })],
+      {
+        at: new Date("2026-10-16T03:00:00.000Z"), // Friday 10:00 ICT
+        endAt: new Date("2026-10-18T10:00:00.000Z"), // Sunday 17:00 ICT
+        weatherCondition: "NORMAL"
+      }
+    );
+    expect(result.amount).toBe(150_000);
+  });
+
   it("supports a late-night range crossing midnight", () => {
     const result = calculateSurcharges(
       100_000,

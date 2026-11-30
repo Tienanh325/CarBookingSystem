@@ -1,39 +1,34 @@
 import { Router } from "express";
+import { adminRouter } from "../modules/admin/admin.routes";
 import { authRouter } from "../modules/auth/auth.routes";
 import { customerRouter } from "../modules/customers/customer.routes";
 import { driverRouter } from "../modules/drivers/driver.routes";
-import { rideRouter } from "../modules/rides/ride.routes";
-import { adminRouter } from "../modules/admin/admin.routes";
-import { pricingRouter } from "../modules/pricing/pricing.routes";
-import { promotionRouter } from "../modules/promotions/promotion.routes";
-import { prisma } from "../config/prisma";
-import { asyncHandler } from "../utils/async-handler";
-import { ok } from "../utils/response";
 import { mapRouter } from "../modules/maps/map.routes";
-import { paymentRouter } from "../modules/payments/payment.routes";
-import { surchargeRouter } from "../modules/pricing/surcharge.routes";
 import { notificationRouter } from "../modules/notifications/notification.routes";
+import { ownerRouter } from "../modules/owners/owner.routes";
+import { paymentRouter } from "../modules/payments/payment.routes";
+import { taxRuleRouter } from "../modules/pricing/pricing.routes";
+import { surchargeRouter } from "../modules/pricing/surcharge.routes";
+import { promotionRouter } from "../modules/promotions/promotion.routes";
+import { rentalRouter } from "../modules/rentals/rental.routes";
 import { safetyRouter } from "../modules/safety/safety.routes";
 import { supportRouter } from "../modules/support/support.routes";
+import * as vehicleController from "../modules/vehicles/vehicle.controller";
+import { vehicleRouter } from "../modules/vehicles/vehicle.routes";
 
 export const apiRouter = Router();
-apiRouter.get(
-  "/vehicle-types",
-  asyncHandler(async (_req, res) => {
-    res.json(
-      ok(await prisma.vehicleType.findMany({ where: { isActive: true }, orderBy: { capacity: "asc" } }))
-    );
-  })
-);
 
+apiRouter.get("/vehicle-types", vehicleController.listVehicleTypes);
+apiRouter.use("/vehicles", vehicleRouter);
 apiRouter.use("/auth", authRouter);
 apiRouter.use("/customers", customerRouter);
+apiRouter.use("/owners", ownerRouter);
 apiRouter.use("/drivers", driverRouter);
-apiRouter.use("/rides", rideRouter);
+apiRouter.use("/rentals", rentalRouter);
 apiRouter.use("/maps", mapRouter);
 apiRouter.use("/payments", paymentRouter);
 apiRouter.use("/admin", adminRouter);
-apiRouter.use("/admin/pricing-rules", pricingRouter);
+apiRouter.use("/admin/tax-rules", taxRuleRouter);
 apiRouter.use("/admin/surcharges", surchargeRouter);
 apiRouter.use("/promotions", promotionRouter);
 apiRouter.use("/notifications", notificationRouter);

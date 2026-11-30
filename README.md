@@ -1,83 +1,40 @@
-# CarBookingSystem - GoRide
+# GoRent — Nền tảng Thuê Xe Trực Tuyến Hợp Nhất (Unified 3-in-1 Vehicle Rental Platform)
 
-He thong dat xe va quan ly van hanh online tuong tu Xanh SM. Workspace da co backend, MySQL migration, REST API, Socket.IO va ba giao dien Customer, Driver, Admin ket noi du lieu that.
+**GoRent** là hệ thống cho thuê nhiều loại phương tiện (xe máy, ô tô 4 chỗ, SUV 5 chỗ, MPV 7 chỗ, ô tô điện, bán tải) hợp nhất **3 mô hình kinh doanh** trên cùng một lõi tài khoản, ví 4 ngăn, định giá, thanh toán và điều hành:
 
-## Thanh phan da hoan thien
+1. **Mô hình A (P2P Marketplace — Xe Đối tác)**: Chủ xe (`OWNER`) đăng ký xe, quản lý lịch bận (`VehicleAvailabilityBlock`), xác nhận đơn, bàn giao Check-in/Check-out; sàn khấu trừ hoa hồng và kê khai khấu trừ thuế tại nguồn cho chủ xe cá nhân (`TaxWithholding`).
+2. **Mô hình B (B2C Company Fleet — Đội xe Công ty)**: Admin vận hành đội xe tự doanh (`PLATFORM`), xác nhận tự động ngay lập tức, 100% doanh thu thuộc về sàn và quản lý chi phí vận hành/khấu hao theo từng xe (`OperatingExpense`).
+3. **Mô hình C (Hybrid Tự lái & Có tài xế)**: Mỗi xe hỗ trợ linh hoạt theo giờ/ngày, tự lái (`SELF_DRIVE` kiểm tra KYC `CustomerDocument` + bằng lái + giữ cọc thế chấp) hoặc có tài xế (`WITH_DRIVER` miễn cọc thế chấp, điều phối tài xế `DRIVER` & tracking GPS), nhận tại bãi (`SELF_PICKUP`) hoặc giao xe tận nơi (`DELIVERY`).
 
-- Backend modular monolith: Express 5, TypeScript, Prisma, MySQL.
-- Access token + refresh session luu database, RBAC va thu hoi socket khi logout.
-- Tinh gia, lich hen, matching theo ban kinh, PIN bat dau, GPS thuc te, phi cho/huy, hoa don va rating.
-- Thanh toan CASH/VietQR/GoRide Wallet voi hold/capture, ledger 4 bucket va IPN idempotent.
-- Doi soat VietQR dinh ky, phan loai sai lech, refund co phe duyet va audit tai chinh day du.
-- Bang ke thu nhap/hoa hong, quy trinh rut tien va bao cao CSV theo ngay/thang.
-- Phu phi linh hoat theo khung gio va tinh trang thoi tiet.
-- Duyet tai xe, quan ly user/chuyen, bang gia, khuyen mai, payment va dashboard doanh thu.
-- Realtime request/status/location qua Socket.IO voi room duoc phan quyen.
-- Frontend responsive desktop/mobile; khong con demo data fallback.
-- Kiem thu REST + MySQL + Socket.IO va Playwright cho ba portal.
+## Kiến trúc Tài chính, Thuế & Chi phí Phát sinh
 
-## Chay nhanh tren Windows
+- **Tách bạch GMV vs Tiền cọc thế chấp vs Doanh thu sàn**: Tiền cọc (`securityDepositAmount`) được giữ trong `CustomerWallet.heldBalance` và **không tính vào doanh thu**. Khi trả xe an toàn, cọc được hoàn lại cho khách; chỉ phần khấu trừ phí hư hỏng/vệ sinh/trễ giờ hoặc hoàn phí thu hộ mới tất toán.
+- **Thuế (`TaxRule` & `TaxWithholding`)**: Tách bạch VAT đầu ra của sàn (`OUTPUT_VAT 10%`), thuế GTGT/TNCN khấu trừ hộ chủ xe cá nhân (`5% + 5%`) và tài xế tự do (`4.5%`). Doanh nghiệp và tài xế biên chế công ty không bị khấu trừ hộ.
+- **Chi phí phát sinh 2 chiều**:
+  - Khách thuê lúc trả xe (`RentalExtraCharge`): Tự động tính vượt km, trễ giờ, thiếu nhiên liệu/pin, kèm phí vệ sinh/hư hỏng (chịu thuế) hoặc **thu hộ cầu đường/VETC/phạt nguội (`TOLL_AND_FINE`)** miễn tính vào doanh thu chịu thuế của sàn; hỗ trợ quy trình khiếu nại (`DISPUTED`) và Admin phán quyết (`resolve-dispute`).
+  - Sàn vận hành (`OperatingExpense` & `promoPlatformCost`): Bảo dưỡng, bảo hiểm, đăng kiểm, trợ giá khuyến mãi được khấu trừ để tính **Lợi nhuận ròng thực tế (`netOperatingProfit`)**.
 
-Yeu cau Node.js va MySQL 8 da cai tai vi tri mac dinh.
+## Cấu trúc dự án
+
+- `docs/` — Hồ sơ thiết kế chuẩn đồ án (`00` đến `09`, bao gồm [docs/09_TAI_CHINH_THUE_CHI_PHI.md](docs/09_TAI_CHINH_THUE_CHI_PHI.md)).
+- `backend/` — Node.js + Express + Prisma (MySQL 8) + Socket.IO + OpenAPI (`backend/openapi.yaml` — 161 operations).
+- `frontend/` — React + TypeScript + Vite + Recharts + Leaflet (4 cổng: Khách thuê, Chủ xe, Tài xế, Quản trị & Điều hành).
+
+## Khởi chạy nhanh
+
+Xem hướng dẫn chi tiết từng bước tại [docs/08_LOCAL_RUNBOOK.md](docs/08_LOCAL_RUNBOOK.md):
 
 ```powershell
+# 1. Database + Seed
 cd backend
-npm install
 powershell -ExecutionPolicy Bypass -File scripts/local-mysql.ps1
-node scripts/bootstrap-local.cjs
-npm run prisma:generate
 npm run prisma:deploy
 npm run db:seed
+
+# 2. Backend (port 4000)
 npm run dev
-```
 
-Mo terminal thu hai:
-
-```powershell
-cd frontend
-npm install
+# 3. Frontend (port 5173)
+cd ..\frontend
 npm run dev -- --host 127.0.0.1
 ```
-
-- Web: `http://127.0.0.1:5173`
-- API: `http://localhost:4000/api`
-- Readiness: `http://localhost:4000/ready`
-- OpenAPI/Swagger: `http://localhost:4000/api-docs`
-- Admin local: `0900000000` / `Admin@123456`
-
-MySQL rieng cua project chay tai `127.0.0.1:3307`, data nam trong `.local/mysql` va khong anh huong service MySQL tai `3306`.
-
-## Kiem tra
-
-```powershell
-cd backend
-npm run typecheck
-npm run lint
-npm run format:check
-npm test
-npm run build
-npm run verify:live
-
-cd ..\frontend
-npm run typecheck
-npm run build
-npm run test:e2e
-```
-
-## Tai lieu
-
-1. [Phan tich yeu cau](docs/01_PHAN_TICH_YEU_CAU.md)
-2. [Actor va Use Case](docs/02_ACTOR_USE_CASE.md)
-3. [User Flow](docs/03_USER_FLOW.md)
-4. [Wireframe / UI UX](docs/04_WIREFRAME_UI_UX.md)
-5. [Database Design](docs/05_DATABASE_DESIGN.md)
-6. [API / Backend Design](docs/06_API_BACKEND_DESIGN.md)
-7. [UI Design Contract](docs/07_UI_DESIGN_SPEC.md)
-8. [Local Runbook](docs/08_LOCAL_RUNBOOK.md)
-
-## Gioi han hien tai
-
-- VietQR da co QR, IPN HMAC va adapter doi soat HTTP cau hinh duoc; production van can chot payload, retry, han muc va SLA voi provider/ngan hang thuc te.
-- GPS chi lay mau khi tai xe cap nhat vi tri; diem nhay bat hop ly duoc loai va fallback ve uoc tinh.
-- OTP SMS, push notification, object storage va Redis/queue la cac tich hop production tiep theo.
-- OSRM, Photon va OpenStreetMap public phu hop demo; production nen dung provider/instance co SLA.

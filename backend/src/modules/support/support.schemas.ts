@@ -2,7 +2,7 @@ import { z } from "zod";
 
 export const ticketParamSchema = z.object({ id: z.string().uuid() });
 export const createTicketSchema = z.object({
-  rideId: z.string().uuid().optional(),
+  rentalId: z.string().uuid().optional(),
   subject: z.string().trim().min(3).max(191),
   description: z.string().trim().min(5).max(5000),
   priority: z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]).default("MEDIUM")

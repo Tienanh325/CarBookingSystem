@@ -3,10 +3,10 @@ import { asyncHandler } from "../../utils/async-handler";
 import { ok } from "../../utils/response";
 import * as service from "./payment.service";
 import * as reconciliation from "./reconciliation.service";
-import { requestRideRefund } from "../wallets/wallet.service";
+import { requestRentalRefund } from "../wallets/wallet.service";
 
-export const getRidePayment = asyncHandler(async (req: Request, res: Response) => {
-  res.json(ok(await service.getRidePayment(req.auth!.userId, req.params.id as string, req.auth!.roles)));
+export const getRentalPayment = asyncHandler(async (req: Request, res: Response) => {
+  res.json(ok(await service.getRentalPayment(req.auth!.userId, req.params.id as string, req.auth!.roles)));
 });
 
 export const vietQrWebhook = asyncHandler(async (req: Request, res: Response) => {
@@ -18,7 +18,7 @@ export const createRefund = asyncHandler(async (req: Request, res: Response) => 
     .status(201)
     .json(
       ok(
-        await requestRideRefund(req.auth!.userId, req.params.id as string, req.body),
+        await requestRentalRefund(req.auth!.userId, req.params.id as string, req.body),
         "Yeu cau hoan tien da duoc tao"
       )
     );

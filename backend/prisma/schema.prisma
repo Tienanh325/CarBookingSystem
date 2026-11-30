@@ -13,11 +13,21 @@ enum UserStatus {
   DELETED
 }
 
-enum DriverVerificationStatus {
+enum VerificationStatus {
   PENDING
   APPROVED
   REJECTED
   SUSPENDED
+}
+
+enum TaxProfileType {
+  INDIVIDUAL
+  BUSINESS
+}
+
+enum DriverEmploymentType {
+  COMPANY_STAFF
+  FREELANCE_PARTNER
 }
 
 enum DriverOnlineStatus {
@@ -26,39 +36,117 @@ enum DriverOnlineStatus {
   BUSY
 }
 
+enum VehicleCategory {
+  MOTORBIKE
+  CAR
+}
+
+enum OwnershipType {
+  PLATFORM
+  PARTNER
+}
+
+enum TransmissionType {
+  AUTO
+  MANUAL
+}
+
+enum FuelType {
+  GASOLINE
+  DIESEL
+  ELECTRIC
+  HYBRID
+}
+
+enum RentalModeSupport {
+  SELF_DRIVE
+  WITH_DRIVER
+  BOTH
+}
+
+enum RentalMode {
+  SELF_DRIVE
+  WITH_DRIVER
+}
+
+enum PickupMethod {
+  SELF_PICKUP
+  DELIVERY
+}
+
 enum VehicleRegistrationStatus {
   PENDING
   APPROVED
   REJECTED
+  SUSPENDED
 }
 
-enum DriverDocumentStatus {
+enum DocumentStatus {
   PENDING
   APPROVED
   REJECTED
   EXPIRED
 }
 
-enum RideStatus {
-  SCHEDULED
-  REQUESTED
-  SEARCHING_DRIVER
-  ACCEPTED
-  DRIVER_ARRIVING
-  ARRIVED
-  IN_PROGRESS
-  COMPLETED
-  CANCELLED_BY_CUSTOMER
-  CANCELLED_BY_DRIVER
-  CANCELLED_BY_SYSTEM
-  NO_DRIVER_FOUND
+enum BlockReason {
+  MAINTENANCE
+  OWNER_USE
+  REPAIR
+  OTHER
 }
 
-enum DriverOfferStatus {
-  PENDING
-  ACCEPTED
-  REJECTED
+enum RentalStatus {
+  PENDING_PAYMENT
+  PENDING_CONFIRMATION
+  CONFIRMED
+  DRIVER_ASSIGNED
+  READY_FOR_HANDOVER
+  IN_RENTAL
+  OVERDUE
+  RETURN_INSPECTION
+  DISPUTED
+  COMPLETED
+  CANCELLED_BY_CUSTOMER
+  CANCELLED_BY_OWNER
+  CANCELLED_BY_SYSTEM
   EXPIRED
+}
+
+enum InspectionType {
+  CHECK_IN
+  CHECK_OUT
+}
+
+enum ExtraChargeCategory {
+  EXTENSION_FEE
+  OVERAGE_KM
+  LATE_RETURN
+  FUEL_SHORTAGE
+  CLEANING_FEE
+  DAMAGE_FEE
+  TOLL_AND_FINE
+  CANCELLATION_FEE
+}
+
+enum ChargeBeneficiary {
+  PLATFORM
+  OWNER
+  DRIVER
+  THIRD_PARTY
+}
+
+enum ExtraChargeStatus {
+  PROPOSED
+  CONFIRMED
+  DISPUTED
+  WAIVED
+  RESOLVED
+}
+
+enum ExtensionStatus {
+  PENDING
+  APPROVED
+  REJECTED
   CANCELLED
 }
 
@@ -67,6 +155,12 @@ enum PaymentMethod {
   CARD
   WALLET
   VIETQR
+}
+
+enum PaymentPurpose {
+  RENTAL_INITIAL
+  EXTENSION
+  EXTRA_SETTLEMENT
 }
 
 enum PaymentStatus {
@@ -85,9 +179,37 @@ enum PromotionType {
   FIXED_AMOUNT
 }
 
-enum WalletTransactionType {
-  RIDE_EARNING
+enum PromotionSponsorType {
+  PLATFORM
+  PARTNER
+  SPLIT
+}
+
+enum TaxType {
+  OUTPUT_VAT
+  PARTNER_VAT_WITHHOLD
+  PARTNER_PIT_WITHHOLD
+  DRIVER_WITHHOLDING
+}
+
+enum OperatingExpenseCategory {
+  VEHICLE_MAINTENANCE
+  VEHICLE_INSURANCE
+  VEHICLE_REGISTRATION
+  VEHICLE_REPAIR
+  VEHICLE_CLEANING
+  PARKING_FEE
+  PROMO_SUBSIDY
+  PAYMENT_GATEWAY_FEE
+  CLAIM_SUPPORT
+  OTHER
+}
+
+enum PartnerLedgerType {
+  RENTAL_EARNING
+  EXTRA_CHARGE_EARNING
   COMMISSION
+  TAX_WITHHOLDING
   CASH_COLLECTION
   HOLD
   CAPTURE
@@ -104,11 +226,16 @@ enum CustomerWalletTransactionType {
   HOLD
   CAPTURE
   RELEASE
-  RIDE_PAYMENT
+  RENTAL_PAYMENT
   SETTLEMENT
   RECEIVABLE
   REFUND
   ADJUSTMENT
+}
+
+enum PayeeType {
+  OWNER
+  DRIVER
 }
 
 enum RefundStatus {
@@ -151,6 +278,9 @@ enum WithdrawalStatus {
 }
 
 enum SurchargeType {
+  WEEKEND
+  HOLIDAY
+  OUT_OF_HOURS
   PEAK_HOUR
   LATE_NIGHT
   WEATHER
@@ -209,31 +339,38 @@ model User {
   createdAt    DateTime   @default(now()) @map("created_at")
   updatedAt    DateTime   @updatedAt @map("updated_at")
 
-  roles             UserRole[]
-  customerProfile   CustomerProfile?
-  driverProfile     DriverProfile?
-  addresses         Address[]
-  rides             Ride[]               @relation("CustomerRides")
-  statusLogs        RideStatusLog[]      @relation("RideStatusChangedBy")
-  ratingsGiven      Rating[]             @relation("RatingsGiven")
-  ratingsReceived   Rating[]             @relation("RatingsReceived")
-  supportTickets    SupportTicket[]      @relation("CustomerTickets")
-  assignedTickets   SupportTicket[]      @relation("AssignedTickets")
-  notifications     Notification[]
-  auditLogs         AuditLog[]
-  promotionUsages   PromotionUsage[]
-  payments          Payment[]
-  sessions          AuthSession[]
-  passwordResets    PasswordResetToken[]
-  pushSubscriptions PushSubscription[]
-  customerWallet    CustomerWallet?
-  walletTopUps      WalletTopUp[]
-  emergencyContacts EmergencyContact[]
-  sosAlerts         SosAlert[]           @relation("SosCreatedBy")
-  resolvedSosAlerts SosAlert[]           @relation("SosResolvedBy")
-  rideShares        RideShareLink[]
-  rideMessages      RideMessage[]
-  ticketMessages    TicketMessage[]
+  roles              UserRole[]
+  customerProfile    CustomerProfile?
+  customerDocuments  CustomerDocument[]
+  ownerProfile       OwnerProfile?
+  driverProfile      DriverProfile?
+  addresses          Address[]
+  rentals            RentalBooking[]            @relation("CustomerRentals")
+  rentalStatusLogs   RentalStatusLog[]          @relation("RentalStatusChangedBy")
+  inspections        RentalInspection[]         @relation("InspectionActor")
+  rentalExtensions   RentalExtension[]          @relation("ExtensionRequester")
+  ratingsGiven       Rating[]                   @relation("RatingsGiven")
+  ratingsReceived    Rating[]                   @relation("RatingsReceived")
+  supportTickets     SupportTicket[]            @relation("CustomerTickets")
+  assignedTickets    SupportTicket[]            @relation("AssignedTickets")
+  notifications      Notification[]
+  auditLogs          AuditLog[]
+  promotionUsages    PromotionUsage[]
+  payments           Payment[]
+  sessions           AuthSession[]
+  passwordResets     PasswordResetToken[]
+  pushSubscriptions  PushSubscription[]
+  customerWallet     CustomerWallet?
+  walletTopUps       WalletTopUp[]
+  emergencyContacts  EmergencyContact[]
+  sosAlerts          SosAlert[]                 @relation("SosCreatedBy")
+  resolvedSosAlerts  SosAlert[]                 @relation("SosResolvedBy")
+  rentalShares       RentalShareLink[]
+  rentalMessages     RentalMessage[]
+  ticketMessages     TicketMessage[]
+  availabilityBlocks VehicleAvailabilityBlock[] @relation("BlockCreator")
+  operatingExpenses  OperatingExpense[]         @relation("ExpenseRecorder")
+  taxWithholdings    TaxWithholding[]           @relation("WithholdingPayee")
 
   @@map("users")
 }
@@ -295,92 +432,231 @@ model CustomerProfile {
   @@map("customer_profiles")
 }
 
-model DriverProfile {
-  id                 String                   @id @default(uuid()) @db.Char(36)
-  userId             String                   @unique @map("user_id") @db.Char(36)
-  licenseNumber      String?                  @map("license_number")
-  identityNumber     String?                  @map("identity_number")
-  verificationStatus DriverVerificationStatus @default(PENDING) @map("verification_status")
-  onlineStatus       DriverOnlineStatus       @default(OFFLINE) @map("online_status")
-  ratingAvg          Decimal                  @default(5.0) @map("rating_avg") @db.Decimal(3, 2)
-  totalRides         Int                      @default(0) @map("total_rides")
-  approvedAt         DateTime?                @map("approved_at")
-  createdAt          DateTime                 @default(now()) @map("created_at")
-  updatedAt          DateTime                 @updatedAt @map("updated_at")
+model CustomerDocument {
+  id              String         @id @default(uuid()) @db.Char(36)
+  userId          String         @map("user_id") @db.Char(36)
+  type            String         @db.VarChar(80)
+  documentNumber  String         @map("document_number") @db.VarChar(60)
+  licenseClass    String?        @map("license_class") @db.VarChar(20)
+  fileUrl         String         @map("file_url") @db.VarChar(1000)
+  objectKey       String?        @map("object_key") @db.VarChar(500)
+  originalName    String?        @map("original_name") @db.VarChar(255)
+  mimeType        String?        @map("mime_type") @db.VarChar(120)
+  fileSize        Int?           @map("file_size")
+  status          DocumentStatus @default(PENDING)
+  expiresAt       DateTime?      @map("expires_at")
+  rejectionReason String?        @map("rejection_reason") @db.VarChar(500)
+  reviewedById    String?        @map("reviewed_by_id") @db.Char(36)
+  reviewedAt      DateTime?      @map("reviewed_at")
+  verifiedAt      DateTime?      @map("verified_at")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type, status, expiresAt])
+  @@index([status, expiresAt])
+  @@map("customer_documents")
+}
+
+model OwnerProfile {
+  id                 String             @id @default(uuid()) @db.Char(36)
+  userId             String             @unique @map("user_id") @db.Char(36)
+  businessName       String?            @map("business_name") @db.VarChar(150)
+  identityNumber     String             @map("identity_number") @db.VarChar(40)
+  taxCode            String?            @map("tax_code") @db.VarChar(40)
+  taxProfileType     TaxProfileType     @default(INDIVIDUAL) @map("tax_profile_type")
+  commissionRate     Decimal?           @map("commission_rate") @db.Decimal(5, 4)
+  verificationStatus VerificationStatus @default(PENDING) @map("verification_status")
+  totalRentals       Int                @default(0) @map("total_rentals")
+  ratingAvg          Decimal            @default(5.0) @map("rating_avg") @db.Decimal(3, 2)
+  approvedAt         DateTime?          @map("approved_at")
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
 
   user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
   vehicles    Vehicle[]
+  rentals     RentalBooking[]
+  wallet      OwnerWallet?
+  withdrawals WithdrawalRequest[] @relation("OwnerWithdrawals")
+  tickets     SupportTicket[]     @relation("OwnerTickets")
+
+  @@index([verificationStatus])
+  @@map("owner_profiles")
+}
+
+model DriverProfile {
+  id                 String               @id @default(uuid()) @db.Char(36)
+  userId             String               @unique @map("user_id") @db.Char(36)
+  licenseNumber      String?              @map("license_number")
+  licenseClass       String?              @map("license_class") @db.VarChar(20)
+  identityNumber     String?              @map("identity_number")
+  employmentType     DriverEmploymentType @default(FREELANCE_PARTNER) @map("employment_type")
+  verificationStatus VerificationStatus   @default(PENDING) @map("verification_status")
+  onlineStatus       DriverOnlineStatus   @default(OFFLINE) @map("online_status")
+  ratingAvg          Decimal              @default(5.0) @map("rating_avg") @db.Decimal(3, 2)
+  totalRentals       Int                  @default(0) @map("total_rentals")
+  approvedAt         DateTime?            @map("approved_at")
+  createdAt          DateTime             @default(now()) @map("created_at")
+  updatedAt          DateTime             @updatedAt @map("updated_at")
+
+  user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
   documents   DriverDocument[]
-  rides       Ride[]
+  rentals     RentalBooking[]
   location    DriverLocation?
   wallet      DriverWallet?
-  withdrawals WithdrawalRequest[]
+  withdrawals WithdrawalRequest[] @relation("DriverWithdrawals")
   tickets     SupportTicket[]     @relation("DriverTickets")
-  rejections  RideRejection[]
-  offers      DriverOffer[]
 
   @@index([onlineStatus, verificationStatus])
   @@map("driver_profiles")
 }
 
 model VehicleType {
-  id            String   @id @default(uuid()) @db.Char(36)
-  code          String   @unique
-  name          String
-  capacity      Int
-  baseFare      Decimal  @map("base_fare") @db.Decimal(12, 2)
-  perKmFare     Decimal  @map("per_km_fare") @db.Decimal(12, 2)
-  perMinuteFare Decimal  @map("per_minute_fare") @db.Decimal(12, 2)
-  isActive      Boolean  @default(true) @map("is_active")
-  createdAt     DateTime @default(now()) @map("created_at")
-  updatedAt     DateTime @updatedAt @map("updated_at")
+  id                   String          @id @default(uuid()) @db.Char(36)
+  code                 String          @unique
+  name                 String
+  category             VehicleCategory @default(CAR)
+  capacity             Int
+  requiredLicenseClass String          @default("B1") @map("required_license_class") @db.VarChar(20)
+  defaultHourlyRate    Decimal         @default(100000) @map("default_hourly_rate") @db.Decimal(12, 2)
+  defaultDailyRate     Decimal         @default(700000) @map("default_daily_rate") @db.Decimal(12, 2)
+  defaultDeposit       Decimal         @default(3000000) @map("default_deposit") @db.Decimal(12, 2)
+  isActive             Boolean         @default(true) @map("is_active")
+  createdAt            DateTime        @default(now()) @map("created_at")
+  updatedAt            DateTime        @updatedAt @map("updated_at")
 
   vehicles       Vehicle[]
-  rides          Ride[]
-  pricingRules   PricingRule[]
   surchargeRules SurchargeRule[]
 
   @@map("vehicle_types")
 }
 
 model Vehicle {
-  id                 String                    @id @default(uuid()) @db.Char(36)
-  driverId           String                    @map("driver_id") @db.Char(36)
-  vehicleTypeId      String                    @map("vehicle_type_id") @db.Char(36)
-  plateNumber        String                    @unique @map("plate_number")
-  brand              String?
-  model              String?
-  color              String?
-  registrationStatus VehicleRegistrationStatus @default(PENDING) @map("registration_status")
-  isActive           Boolean                   @default(true) @map("is_active")
-  createdAt          DateTime                  @default(now()) @map("created_at")
-  updatedAt          DateTime                  @updatedAt @map("updated_at")
+  id                    String                    @id @default(uuid()) @db.Char(36)
+  ownershipType         OwnershipType             @default(PARTNER) @map("ownership_type")
+  ownerId               String?                   @map("owner_id") @db.Char(36)
+  vehicleTypeId         String                    @map("vehicle_type_id") @db.Char(36)
+  plateNumber           String                    @unique @map("plate_number")
+  brand                 String
+  model                 String
+  year                  Int                       @default(2024)
+  color                 String?
+  transmission          TransmissionType          @default(AUTO)
+  fuelType              FuelType                  @default(GASOLINE) @map("fuel_type")
+  seats                 Int                       @default(4)
+  supportedModes        RentalModeSupport         @default(BOTH) @map("supported_modes")
+  supportsDelivery      Boolean                   @default(true) @map("supports_delivery")
+  hourlyRate            Decimal                   @map("hourly_rate") @db.Decimal(12, 2)
+  dailyRate             Decimal                   @map("daily_rate") @db.Decimal(12, 2)
+  driverHourlyRate      Decimal                   @default(50000) @map("driver_hourly_rate") @db.Decimal(12, 2)
+  driverDailyRate       Decimal                   @default(350000) @map("driver_daily_rate") @db.Decimal(12, 2)
+  bookingDepositRate    Decimal                   @default(0.3) @map("booking_deposit_rate") @db.Decimal(5, 4)
+  securityDepositAmount Decimal                   @default(3000000) @map("security_deposit_amount") @db.Decimal(12, 2)
+  dailyKmLimit          Int?                      @default(250) @map("daily_km_limit")
+  overageFeePerKm       Decimal                   @default(3000) @map("overage_fee_per_km") @db.Decimal(12, 2)
+  lateFeePerHour        Decimal                   @default(100000) @map("late_fee_per_hour") @db.Decimal(12, 2)
+  deliveryFeePerKm      Decimal                   @default(15000) @map("delivery_fee_per_km") @db.Decimal(12, 2)
+  bufferMinutes         Int                       @default(60) @map("buffer_minutes")
+  pickupAddress         String                    @map("pickup_address")
+  pickupLat             Decimal                   @map("pickup_lat") @db.Decimal(10, 7)
+  pickupLng             Decimal                   @map("pickup_lng") @db.Decimal(10, 7)
+  description           String?                   @db.Text
+  features              Json?
+  registrationStatus    VehicleRegistrationStatus @default(PENDING) @map("registration_status")
+  isActive              Boolean                   @default(true) @map("is_active")
+  ratingAvg             Decimal                   @default(5.0) @map("rating_avg") @db.Decimal(3, 2)
+  totalRentals          Int                       @default(0) @map("total_rentals")
+  createdAt             DateTime                  @default(now()) @map("created_at")
+  updatedAt             DateTime                  @updatedAt @map("updated_at")
 
-  driver      DriverProfile @relation(fields: [driverId], references: [id], onDelete: Cascade)
-  vehicleType VehicleType   @relation(fields: [vehicleTypeId], references: [id])
+  owner              OwnerProfile?              @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  vehicleType        VehicleType                @relation(fields: [vehicleTypeId], references: [id])
+  images             VehicleImage[]
+  documents          VehicleDocument[]
+  availabilityBlocks VehicleAvailabilityBlock[]
+  rentals            RentalBooking[]
+  ratings            Rating[]
+  expenses           OperatingExpense[]
 
-  @@index([driverId, isActive])
-  @@index([vehicleTypeId])
+  @@index([registrationStatus, isActive, ownershipType, supportedModes, vehicleTypeId])
+  @@index([ownerId])
   @@map("vehicles")
 }
 
+model VehicleImage {
+  id        String   @id @default(uuid()) @db.Char(36)
+  vehicleId String   @map("vehicle_id") @db.Char(36)
+  angle     String   @default("EXTERIOR") @db.VarChar(40)
+  imageUrl  String   @map("image_url") @db.VarChar(1000)
+  objectKey String?  @map("object_key") @db.VarChar(500)
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@index([vehicleId, sortOrder])
+  @@map("vehicle_images")
+}
+
+model VehicleDocument {
+  id              String         @id @default(uuid()) @db.Char(36)
+  vehicleId       String         @map("vehicle_id") @db.Char(36)
+  type            String         @db.VarChar(80)
+  fileUrl         String         @map("file_url") @db.VarChar(1000)
+  objectKey       String?        @map("object_key") @db.VarChar(500)
+  originalName    String?        @map("original_name") @db.VarChar(255)
+  mimeType        String?        @map("mime_type") @db.VarChar(120)
+  fileSize        Int?           @map("file_size")
+  status          DocumentStatus @default(PENDING)
+  expiresAt       DateTime?      @map("expires_at")
+  rejectionReason String?        @map("rejection_reason") @db.VarChar(500)
+  reviewedById    String?        @map("reviewed_by_id") @db.Char(36)
+  reviewedAt      DateTime?      @map("reviewed_at")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@index([vehicleId, status])
+  @@index([status, expiresAt])
+  @@map("vehicle_documents")
+}
+
+model VehicleAvailabilityBlock {
+  id          String      @id @default(uuid()) @db.Char(36)
+  vehicleId   String      @map("vehicle_id") @db.Char(36)
+  startAt     DateTime    @map("start_at")
+  endAt       DateTime    @map("end_at")
+  reason      BlockReason @default(MAINTENANCE)
+  note        String?     @db.VarChar(255)
+  createdById String?     @map("created_by_id") @db.Char(36)
+  createdAt   DateTime    @default(now()) @map("created_at")
+
+  vehicle   Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  createdBy User?   @relation("BlockCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([vehicleId, startAt, endAt])
+  @@map("vehicle_availability_blocks")
+}
+
 model DriverDocument {
-  id              String               @id @default(uuid()) @db.Char(36)
-  driverId        String               @map("driver_id") @db.Char(36)
-  type            String               @db.VarChar(80)
-  fileUrl         String               @map("file_url") @db.VarChar(1000)
-  objectKey       String?              @map("object_key") @db.VarChar(500)
-  originalName    String?              @map("original_name") @db.VarChar(255)
-  mimeType        String?              @map("mime_type") @db.VarChar(120)
-  fileSize        Int?                 @map("file_size")
-  status          DriverDocumentStatus @default(PENDING)
-  expiresAt       DateTime?            @map("expires_at")
-  rejectionReason String?              @map("rejection_reason") @db.VarChar(500)
-  reviewedById    String?              @map("reviewed_by_id") @db.Char(36)
-  reviewedAt      DateTime?            @map("reviewed_at")
-  verifiedAt      DateTime?            @map("verified_at")
-  createdAt       DateTime             @default(now()) @map("created_at")
-  updatedAt       DateTime             @updatedAt @map("updated_at")
+  id              String         @id @default(uuid()) @db.Char(36)
+  driverId        String         @map("driver_id") @db.Char(36)
+  type            String         @db.VarChar(80)
+  fileUrl         String         @map("file_url") @db.VarChar(1000)
+  objectKey       String?        @map("object_key") @db.VarChar(500)
+  originalName    String?        @map("original_name") @db.VarChar(255)
+  mimeType        String?        @map("mime_type") @db.VarChar(120)
+  fileSize        Int?           @map("file_size")
+  status          DocumentStatus @default(PENDING)
+  expiresAt       DateTime?      @map("expires_at")
+  rejectionReason String?        @map("rejection_reason") @db.VarChar(500)
+  reviewedById    String?        @map("reviewed_by_id") @db.Char(36)
+  reviewedAt      DateTime?      @map("reviewed_at")
+  verifiedAt      DateTime?      @map("verified_at")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
 
   driver DriverProfile @relation(fields: [driverId], references: [id], onDelete: Cascade)
 
@@ -403,142 +679,213 @@ model Address {
   @@map("addresses")
 }
 
-model Ride {
-  id                   String        @id @default(uuid()) @db.Char(36)
-  customerId           String        @map("customer_id") @db.Char(36)
-  driverId             String?       @map("driver_id") @db.Char(36)
-  vehicleTypeId        String        @map("vehicle_type_id") @db.Char(36)
-  pickupAddress        String        @map("pickup_address")
-  pickupLat            Decimal       @map("pickup_lat") @db.Decimal(10, 7)
-  pickupLng            Decimal       @map("pickup_lng") @db.Decimal(10, 7)
-  dropoffAddress       String        @map("dropoff_address")
-  dropoffLat           Decimal       @map("dropoff_lat") @db.Decimal(10, 7)
-  dropoffLng           Decimal       @map("dropoff_lng") @db.Decimal(10, 7)
-  estimatedDistanceKm  Decimal?      @map("estimated_distance_km") @db.Decimal(10, 2)
-  estimatedDurationMin Int?          @map("estimated_duration_min")
-  estimatedFare        Decimal?      @map("estimated_fare") @db.Decimal(12, 2)
-  actualDistanceKm     Decimal?      @map("actual_distance_km") @db.Decimal(10, 2)
-  actualDurationMin    Int?          @map("actual_duration_min")
-  waitingMinutes       Int           @default(0) @map("waiting_minutes")
-  waitingFee           Decimal       @default(0) @map("waiting_fee") @db.Decimal(12, 2)
-  stopFee              Decimal       @default(0) @map("stop_fee") @db.Decimal(12, 2)
-  surchargeAmount      Decimal       @default(0) @map("surcharge_amount") @db.Decimal(12, 2)
-  surchargeBreakdown   Json?         @map("surcharge_breakdown")
-  discountAmount       Decimal       @default(0) @map("discount_amount") @db.Decimal(12, 2)
-  cancellationFee      Decimal       @default(0) @map("cancellation_fee") @db.Decimal(12, 2)
-  pricingSnapshot      Json?         @map("pricing_snapshot")
-  fareBreakdown        Json?         @map("fare_breakdown")
-  driverCancelCount    Int           @default(0) @map("driver_cancel_count")
-  commissionRate       Decimal       @default(0.2) @map("commission_rate") @db.Decimal(5, 4)
-  finalFare            Decimal?      @map("final_fare") @db.Decimal(12, 2)
-  promotionId          String?       @map("promotion_id") @db.Char(36)
-  paymentMethod        PaymentMethod @default(CASH) @map("payment_method")
-  status               RideStatus    @default(REQUESTED)
-  scheduledAt          DateTime?     @map("scheduled_at")
-  matchingStartedAt    DateTime?     @map("matching_started_at")
-  routeGeometry        Json?         @map("route_geometry")
-  routeProvider        String?       @map("route_provider")
-  requestedAt          DateTime      @default(now()) @map("requested_at")
-  acceptedAt           DateTime?     @map("accepted_at")
-  arrivedAt            DateTime?     @map("arrived_at")
-  startedAt            DateTime?     @map("started_at")
-  completedAt          DateTime?     @map("completed_at")
-  cancelledAt          DateTime?     @map("cancelled_at")
-  cancelReason         String?       @map("cancel_reason")
-  createdAt            DateTime      @default(now()) @map("created_at")
-  updatedAt            DateTime      @updatedAt @map("updated_at")
+model RentalBooking {
+  id                       String        @id @default(uuid()) @db.Char(36)
+  bookingCode              String        @unique @map("booking_code") @db.VarChar(32)
+  customerId               String        @map("customer_id") @db.Char(36)
+  vehicleId                String        @map("vehicle_id") @db.Char(36)
+  ownerId                  String?       @map("owner_id") @db.Char(36)
+  driverId                 String?       @map("driver_id") @db.Char(36)
+  rentalMode               RentalMode    @map("rental_mode")
+  pickupMethod             PickupMethod  @default(SELF_PICKUP) @map("pickup_method")
+  pickupAddress            String        @map("pickup_address")
+  pickupLat                Decimal       @map("pickup_lat") @db.Decimal(10, 7)
+  pickupLng                Decimal       @map("pickup_lng") @db.Decimal(10, 7)
+  returnAddress            String        @map("return_address")
+  returnLat                Decimal       @map("return_lat") @db.Decimal(10, 7)
+  returnLng                Decimal       @map("return_lng") @db.Decimal(10, 7)
+  pickupAt                 DateTime      @map("pickup_at")
+  returnAt                 DateTime      @map("return_at")
+  actualStartAt            DateTime?     @map("actual_start_at")
+  actualReturnAt           DateTime?     @map("actual_return_at")
+  baseRentalFee            Decimal       @map("base_rental_fee") @db.Decimal(12, 2)
+  surchargeAmount          Decimal       @default(0) @map("surcharge_amount") @db.Decimal(12, 2)
+  surchargeBreakdown       Json?         @map("surcharge_breakdown")
+  driverFee                Decimal       @default(0) @map("driver_fee") @db.Decimal(12, 2)
+  deliveryFee              Decimal       @default(0) @map("delivery_fee") @db.Decimal(12, 2)
+  platformServiceFee       Decimal       @default(0) @map("platform_service_fee") @db.Decimal(12, 2)
+  tripInsuranceFee         Decimal       @default(0) @map("trip_insurance_fee") @db.Decimal(12, 2)
+  discountAmount           Decimal       @default(0) @map("discount_amount") @db.Decimal(12, 2)
+  promotionId              String?       @map("promotion_id") @db.Char(36)
+  promoPlatformCost        Decimal       @default(0) @map("promo_platform_cost") @db.Decimal(12, 2)
+  promoPartnerCost         Decimal       @default(0) @map("promo_partner_cost") @db.Decimal(12, 2)
+  subtotalBeforeTax        Decimal       @default(0) @map("subtotal_before_tax") @db.Decimal(12, 2)
+  vatRate                  Decimal       @default(0.1) @map("vat_rate") @db.Decimal(5, 4)
+  vatAmount                Decimal       @default(0) @map("vat_amount") @db.Decimal(12, 2)
+  estimatedRentalTotal     Decimal       @map("estimated_rental_total") @db.Decimal(12, 2)
+  bookingDepositAmount     Decimal       @default(0) @map("booking_deposit_amount") @db.Decimal(12, 2)
+  securityDepositAmount    Decimal       @default(0) @map("security_deposit_amount") @db.Decimal(12, 2)
+  depositHeldAmount        Decimal       @default(0) @map("deposit_held_amount") @db.Decimal(12, 2)
+  extraChargesTotal        Decimal       @default(0) @map("extra_charges_total") @db.Decimal(12, 2)
+  extraTaxableTotal        Decimal       @default(0) @map("extra_taxable_total") @db.Decimal(12, 2)
+  extraVatAmount           Decimal       @default(0) @map("extra_vat_amount") @db.Decimal(12, 2)
+  extraPassthroughTotal    Decimal       @default(0) @map("extra_passthrough_total") @db.Decimal(12, 2)
+  cancellationFee          Decimal       @default(0) @map("cancellation_fee") @db.Decimal(12, 2)
+  finalTotal               Decimal?      @map("final_total") @db.Decimal(12, 2)
+  depositDeductedAmount    Decimal       @default(0) @map("deposit_deducted_amount") @db.Decimal(12, 2)
+  depositRefundedAmount    Decimal       @default(0) @map("deposit_refunded_amount") @db.Decimal(12, 2)
+  commissionRate           Decimal       @default(0.15) @map("commission_rate") @db.Decimal(5, 4)
+  platformGrossRevenue     Decimal       @default(0) @map("platform_gross_revenue") @db.Decimal(12, 2)
+  platformNetRevenue       Decimal       @default(0) @map("platform_net_revenue") @db.Decimal(12, 2)
+  platformCommissionAmount Decimal       @default(0) @map("platform_commission_amount") @db.Decimal(12, 2)
+  partnerNetAmount         Decimal       @default(0) @map("partner_net_amount") @db.Decimal(12, 2)
+  driverNetAmount          Decimal       @default(0) @map("driver_net_amount") @db.Decimal(12, 2)
+  withholdingTaxAmount     Decimal       @default(0) @map("withholding_tax_amount") @db.Decimal(12, 2)
+  pricingSnapshot          Json?         @map("pricing_snapshot")
+  taxSnapshot              Json?         @map("tax_snapshot")
+  fareBreakdown            Json?         @map("fare_breakdown")
+  paymentMethod            PaymentMethod @default(WALLET) @map("payment_method")
+  status                   RentalStatus  @default(PENDING_CONFIRMATION)
+  paymentExpiresAt         DateTime?     @map("payment_expires_at")
+  confirmedAt              DateTime?     @map("confirmed_at")
+  completedAt              DateTime?     @map("completed_at")
+  cancelledAt              DateTime?     @map("cancelled_at")
+  cancelReason             String?       @map("cancel_reason")
+  createdAt                DateTime      @default(now()) @map("created_at")
+  updatedAt                DateTime      @updatedAt @map("updated_at")
 
-  customer           User                @relation("CustomerRides", fields: [customerId], references: [id])
-  driver             DriverProfile?      @relation(fields: [driverId], references: [id])
-  vehicleType        VehicleType         @relation(fields: [vehicleTypeId], references: [id])
-  promotion          Promotion?          @relation(fields: [promotionId], references: [id])
-  statusLogs         RideStatusLog[]
-  payment            Payment?
-  rating             Rating?
-  supportTickets     SupportTicket[]
-  sosAlerts          SosAlert[]
-  shareLinks         RideShareLink[]
-  messages           RideMessage[]
-  walletTransactions WalletTransaction[]
-  promotionUsages    PromotionUsage[]
-  rejections         RideRejection[]
-  stops              RideStop[]
-  offers             DriverOffer[]
-  locationPoints     RideLocationPoint[]
-  invoice            Invoice?
+  customer          User                     @relation("CustomerRentals", fields: [customerId], references: [id])
+  vehicle           Vehicle                  @relation(fields: [vehicleId], references: [id])
+  owner             OwnerProfile?            @relation(fields: [ownerId], references: [id])
+  driver            DriverProfile?           @relation(fields: [driverId], references: [id])
+  promotion         Promotion?               @relation(fields: [promotionId], references: [id])
+  statusLogs        RentalStatusLog[]
+  inspections       RentalInspection[]
+  extraCharges      RentalExtraCharge[]
+  extensions        RentalExtension[]
+  payments          Payment[]
+  invoice           Invoice?
+  rating            Rating?
+  supportTickets    SupportTicket[]
+  sosAlerts         SosAlert[]
+  shareLinks        RentalShareLink[]
+  messages          RentalMessage[]
+  locationPoints    RentalLocationPoint[]
+  driverLedgerItems WalletTransaction[]
+  ownerLedgerItems  OwnerWalletTransaction[]
+  promotionUsages   PromotionUsage[]
+  taxWithholdings   TaxWithholding[]
+  operatingExpenses OperatingExpense[]
 
-  @@index([customerId, requestedAt])
-  @@index([driverId, requestedAt])
-  @@index([status, requestedAt])
-  @@map("rides")
+  @@index([vehicleId, status, pickupAt, returnAt])
+  @@index([driverId, status, pickupAt, returnAt])
+  @@index([customerId, createdAt])
+  @@index([ownerId, status, pickupAt])
+  @@index([status, pickupAt])
+  @@map("rental_bookings")
 }
 
-model RideLocationPoint {
+model RentalStatusLog {
+  id          String        @id @default(uuid()) @db.Char(36)
+  rentalId    String        @map("rental_id") @db.Char(36)
+  fromStatus  RentalStatus? @map("from_status")
+  toStatus    RentalStatus  @map("to_status")
+  note        String?
+  changedById String?       @map("changed_by_id") @db.Char(36)
+  createdAt   DateTime      @default(now()) @map("created_at")
+
+  rental    RentalBooking @relation(fields: [rentalId], references: [id], onDelete: Cascade)
+  changedBy User?         @relation("RentalStatusChangedBy", fields: [changedById], references: [id])
+
+  @@index([rentalId, createdAt])
+  @@map("rental_status_logs")
+}
+
+model RentalInspection {
+  id                  String         @id @default(uuid()) @db.Char(36)
+  rentalId            String         @map("rental_id") @db.Char(36)
+  type                InspectionType
+  inspectorId         String         @map("inspector_id") @db.Char(36)
+  odometerKm          Int            @map("odometer_km")
+  fuelLevelPct        Int            @map("fuel_level_pct")
+  conditionNotes      String?        @map("condition_notes") @db.Text
+  customerConfirmedAt DateTime?      @map("customer_confirmed_at")
+  createdAt           DateTime       @default(now()) @map("created_at")
+  updatedAt           DateTime       @updatedAt @map("updated_at")
+
+  rental    RentalBooking           @relation(fields: [rentalId], references: [id], onDelete: Cascade)
+  inspector User                    @relation("InspectionActor", fields: [inspectorId], references: [id])
+  photos    RentalInspectionPhoto[]
+
+  @@unique([rentalId, type])
+  @@map("rental_inspections")
+}
+
+model RentalInspectionPhoto {
+  id           String   @id @default(uuid()) @db.Char(36)
+  inspectionId String   @map("inspection_id") @db.Char(36)
+  angle        String   @db.VarChar(40)
+  fileUrl      String   @map("file_url") @db.VarChar(1000)
+  objectKey    String?  @map("object_key") @db.VarChar(500)
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  inspection RentalInspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+
+  @@index([inspectionId])
+  @@map("rental_inspection_photos")
+}
+
+model RentalExtraCharge {
+  id             String              @id @default(uuid()) @db.Char(36)
+  rentalId       String              @map("rental_id") @db.Char(36)
+  category       ExtraChargeCategory
+  description    String              @db.VarChar(500)
+  quantity       Decimal             @default(1) @db.Decimal(10, 2)
+  unitPrice      Decimal             @map("unit_price") @db.Decimal(12, 2)
+  amount         Decimal             @db.Decimal(12, 2)
+  taxable        Boolean             @default(true)
+  vatAmount      Decimal             @default(0) @map("vat_amount") @db.Decimal(12, 2)
+  beneficiary    ChargeBeneficiary   @default(PLATFORM)
+  status         ExtraChargeStatus   @default(PROPOSED)
+  evidenceUrls   Json?               @map("evidence_urls")
+  proposedById   String?             @map("proposed_by_id") @db.Char(36)
+  resolvedById   String?             @map("resolved_by_id") @db.Char(36)
+  resolutionNote String?             @map("resolution_note") @db.VarChar(500)
+  createdAt      DateTime            @default(now()) @map("created_at")
+  updatedAt      DateTime            @updatedAt @map("updated_at")
+
+  rental RentalBooking @relation(fields: [rentalId], references: [id], onDelete: Cascade)
+
+  @@index([rentalId, status])
+  @@map("rental_extra_charges")
+}
+
+model RentalExtension {
+  id                String          @id @default(uuid()) @db.Char(36)
+  rentalId          String          @map("rental_id") @db.Char(36)
+  previousReturnAt  DateTime        @map("previous_return_at")
+  newReturnAt       DateTime        @map("new_return_at")
+  additionalBaseFee Decimal         @map("additional_base_fee") @db.Decimal(12, 2)
+  surchargeAmount   Decimal         @default(0) @map("surcharge_amount") @db.Decimal(12, 2)
+  driverFee         Decimal         @default(0) @map("driver_fee") @db.Decimal(12, 2)
+  vatAmount         Decimal         @default(0) @map("vat_amount") @db.Decimal(12, 2)
+  totalAmount       Decimal         @map("total_amount") @db.Decimal(12, 2)
+  status            ExtensionStatus @default(PENDING)
+  requestedById     String          @map("requested_by_id") @db.Char(36)
+  reviewedById      String?         @map("reviewed_by_id") @db.Char(36)
+  note              String?         @db.VarChar(500)
+  createdAt         DateTime        @default(now()) @map("created_at")
+  updatedAt         DateTime        @updatedAt @map("updated_at")
+
+  rental      RentalBooking @relation(fields: [rentalId], references: [id], onDelete: Cascade)
+  requestedBy User          @relation("ExtensionRequester", fields: [requestedById], references: [id])
+
+  @@index([rentalId, status])
+  @@map("rental_extensions")
+}
+
+model RentalLocationPoint {
   id         BigInt   @id @default(autoincrement())
-  rideId     String   @map("ride_id") @db.Char(36)
+  rentalId   String   @map("rental_id") @db.Char(36)
   lat        Decimal  @db.Decimal(10, 7)
   lng        Decimal  @db.Decimal(10, 7)
   speed      Decimal? @db.Decimal(6, 2)
   recordedAt DateTime @default(now()) @map("recorded_at")
 
-  ride Ride @relation(fields: [rideId], references: [id], onDelete: Cascade)
+  rental RentalBooking @relation(fields: [rentalId], references: [id], onDelete: Cascade)
 
-  @@index([rideId, recordedAt])
-  @@map("ride_location_points")
-}
-
-model RideStop {
-  id           String   @id @default(uuid()) @db.Char(36)
-  rideId       String   @map("ride_id") @db.Char(36)
-  orderIndex   Int      @map("order_index")
-  address      String
-  lat          Decimal  @db.Decimal(10, 7)
-  lng          Decimal  @db.Decimal(10, 7)
-  dwellMinutes Int      @default(5) @map("dwell_minutes")
-  fee          Decimal  @default(0) @db.Decimal(12, 2)
-  createdAt    DateTime @default(now()) @map("created_at")
-
-  ride Ride @relation(fields: [rideId], references: [id], onDelete: Cascade)
-
-  @@unique([rideId, orderIndex])
-  @@map("ride_stops")
-}
-
-model DriverOffer {
-  id               String            @id @default(uuid()) @db.Char(36)
-  rideId           String            @map("ride_id") @db.Char(36)
-  driverId         String            @map("driver_id") @db.Char(36)
-  radiusKm         Decimal           @map("radius_km") @db.Decimal(5, 2)
-  pickupDistanceKm Decimal           @map("pickup_distance_km") @db.Decimal(8, 2)
-  status           DriverOfferStatus @default(PENDING)
-  expiresAt        DateTime          @map("expires_at")
-  respondedAt      DateTime?         @map("responded_at")
-  createdAt        DateTime          @default(now()) @map("created_at")
-  updatedAt        DateTime          @updatedAt @map("updated_at")
-
-  ride   Ride          @relation(fields: [rideId], references: [id], onDelete: Cascade)
-  driver DriverProfile @relation(fields: [driverId], references: [id], onDelete: Cascade)
-
-  @@unique([rideId, driverId])
-  @@index([driverId, status, expiresAt])
-  @@index([rideId, status])
-  @@map("driver_offers")
-}
-
-model RideStatusLog {
-  id          String      @id @default(uuid()) @db.Char(36)
-  rideId      String      @map("ride_id") @db.Char(36)
-  fromStatus  RideStatus? @map("from_status")
-  toStatus    RideStatus  @map("to_status")
-  note        String?
-  changedById String?     @map("changed_by_id") @db.Char(36)
-  createdAt   DateTime    @default(now()) @map("created_at")
-
-  ride      Ride  @relation(fields: [rideId], references: [id], onDelete: Cascade)
-  changedBy User? @relation("RideStatusChangedBy", fields: [changedById], references: [id])
-
-  @@index([rideId, createdAt])
-  @@map("ride_status_logs")
+  @@index([rentalId, recordedAt])
+  @@map("rental_location_points")
 }
 
 model DriverLocation {
@@ -553,27 +900,6 @@ model DriverLocation {
   driver DriverProfile @relation(fields: [driverId], references: [id], onDelete: Cascade)
 
   @@map("driver_locations")
-}
-
-model PricingRule {
-  id                  String    @id @default(uuid()) @db.Char(36)
-  vehicleTypeId       String    @map("vehicle_type_id") @db.Char(36)
-  baseFare            Decimal   @map("base_fare") @db.Decimal(12, 2)
-  perKmFare           Decimal   @map("per_km_fare") @db.Decimal(12, 2)
-  perMinuteFare       Decimal   @map("per_minute_fare") @db.Decimal(12, 2)
-  minimumFare         Decimal   @map("minimum_fare") @db.Decimal(12, 2)
-  waitingFeePerMinute Decimal   @default(0) @map("waiting_fee_per_minute") @db.Decimal(12, 2)
-  peakMultiplier      Decimal   @default(1.0) @map("peak_multiplier") @db.Decimal(4, 2)
-  activeFrom          DateTime  @default(now()) @map("active_from")
-  activeTo            DateTime? @map("active_to")
-  isActive            Boolean   @default(true) @map("is_active")
-  createdAt           DateTime  @default(now()) @map("created_at")
-  updatedAt           DateTime  @updatedAt @map("updated_at")
-
-  vehicleType VehicleType @relation(fields: [vehicleTypeId], references: [id])
-
-  @@index([vehicleTypeId, isActive])
-  @@map("pricing_rules")
 }
 
 model SurchargeRule {
@@ -608,24 +934,84 @@ model PricingContext {
   @@map("pricing_contexts")
 }
 
-model Promotion {
-  id           String        @id @default(uuid()) @db.Char(36)
-  code         String        @unique
-  name         String
-  type         PromotionType
-  value        Decimal       @db.Decimal(12, 2)
-  maxDiscount  Decimal?      @map("max_discount") @db.Decimal(12, 2)
-  minRideFare  Decimal?      @map("min_ride_fare") @db.Decimal(12, 2)
-  usageLimit   Int?          @map("usage_limit")
-  perUserLimit Int?          @map("per_user_limit")
-  startsAt     DateTime      @map("starts_at")
-  endsAt       DateTime      @map("ends_at")
-  isActive     Boolean       @default(true) @map("is_active")
-  createdAt    DateTime      @default(now()) @map("created_at")
-  updatedAt    DateTime      @updatedAt @map("updated_at")
+model TaxRule {
+  id            String    @id @default(uuid()) @db.Char(36)
+  code          String    @unique @db.VarChar(60)
+  name          String    @db.VarChar(150)
+  taxType       TaxType   @map("tax_type")
+  rate          Decimal   @db.Decimal(5, 4)
+  appliesTo     String    @map("applies_to") @db.VarChar(80)
+  taxInclusive  Boolean   @default(true) @map("tax_inclusive")
+  effectiveFrom DateTime  @default(now()) @map("effective_from")
+  effectiveTo   DateTime? @map("effective_to")
+  isActive      Boolean   @default(true) @map("is_active")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
 
-  rides  Ride[]
-  usages PromotionUsage[]
+  @@index([taxType, isActive])
+  @@map("tax_rules")
+}
+
+model TaxWithholding {
+  id          String    @id @default(uuid()) @db.Char(36)
+  rentalId    String    @map("rental_id") @db.Char(36)
+  payeeType   PayeeType @map("payee_type")
+  payeeUserId String    @map("payee_user_id") @db.Char(36)
+  taxRuleCode String    @map("tax_rule_code") @db.VarChar(60)
+  taxableBase Decimal   @map("taxable_base") @db.Decimal(12, 2)
+  taxRate     Decimal   @map("tax_rate") @db.Decimal(5, 4)
+  taxAmount   Decimal   @map("tax_amount") @db.Decimal(12, 2)
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  rental    RentalBooking @relation(fields: [rentalId], references: [id], onDelete: Cascade)
+  payeeUser User          @relation("WithholdingPayee", fields: [payeeUserId], references: [id])
+
+  @@index([payeeUserId, createdAt])
+  @@index([rentalId])
+  @@map("tax_withholdings")
+}
+
+model OperatingExpense {
+  id           String                   @id @default(uuid()) @db.Char(36)
+  vehicleId    String?                  @map("vehicle_id") @db.Char(36)
+  rentalId     String?                  @map("rental_id") @db.Char(36)
+  category     OperatingExpenseCategory
+  amount       Decimal                  @db.Decimal(12, 2)
+  incurredAt   DateTime                 @default(now()) @map("incurred_at")
+  description  String                   @db.VarChar(500)
+  receiptUrl   String?                  @map("receipt_url") @db.VarChar(1000)
+  recordedById String?                  @map("recorded_by_id") @db.Char(36)
+  createdAt    DateTime                 @default(now()) @map("created_at")
+
+  vehicle    Vehicle?       @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  rental     RentalBooking? @relation(fields: [rentalId], references: [id], onDelete: SetNull)
+  recordedBy User?          @relation("ExpenseRecorder", fields: [recordedById], references: [id], onDelete: SetNull)
+
+  @@index([vehicleId, category, incurredAt])
+  @@index([category, incurredAt])
+  @@map("operating_expenses")
+}
+
+model Promotion {
+  id                String               @id @default(uuid()) @db.Char(36)
+  code              String               @unique
+  name              String
+  type              PromotionType
+  sponsorType       PromotionSponsorType @default(PLATFORM) @map("sponsor_type")
+  platformShareRate Decimal              @default(1.0) @map("platform_share_rate") @db.Decimal(5, 4)
+  value             Decimal              @db.Decimal(12, 2)
+  maxDiscount       Decimal?             @map("max_discount") @db.Decimal(12, 2)
+  minOrderAmount    Decimal?             @map("min_order_amount") @db.Decimal(12, 2)
+  usageLimit        Int?                 @map("usage_limit")
+  perUserLimit      Int?                 @map("per_user_limit")
+  startsAt          DateTime             @map("starts_at")
+  endsAt            DateTime             @map("ends_at")
+  isActive          Boolean              @default(true) @map("is_active")
+  createdAt         DateTime             @default(now()) @map("created_at")
+  updatedAt         DateTime             @updatedAt @map("updated_at")
+
+  rentals RentalBooking[]
+  usages  PromotionUsage[]
 
   @@map("promotions")
 }
@@ -634,61 +1020,73 @@ model PromotionUsage {
   id          String   @id @default(uuid()) @db.Char(36)
   promotionId String   @map("promotion_id") @db.Char(36)
   userId      String   @map("user_id") @db.Char(36)
-  rideId      String?  @map("ride_id") @db.Char(36)
+  rentalId    String?  @map("rental_id") @db.Char(36)
   discount    Decimal  @db.Decimal(12, 2)
   usedAt      DateTime @default(now()) @map("used_at")
 
-  promotion Promotion @relation(fields: [promotionId], references: [id])
-  user      User      @relation(fields: [userId], references: [id])
-  ride      Ride?     @relation(fields: [rideId], references: [id])
+  promotion Promotion      @relation(fields: [promotionId], references: [id])
+  user      User           @relation(fields: [userId], references: [id])
+  rental    RentalBooking? @relation(fields: [rentalId], references: [id])
 
   @@index([promotionId, userId])
+  @@index([rentalId])
   @@map("promotion_usages")
 }
 
 model Payment {
-  id                    String        @id @default(uuid()) @db.Char(36)
-  rideId                String        @unique @map("ride_id") @db.Char(36)
-  customerId            String        @map("customer_id") @db.Char(36)
-  amount                Decimal       @db.Decimal(12, 2)
+  id                    String         @id @default(uuid()) @db.Char(36)
+  rentalId              String         @map("rental_id") @db.Char(36)
+  customerId            String         @map("customer_id") @db.Char(36)
+  purpose               PaymentPurpose @default(RENTAL_INITIAL)
+  amount                Decimal        @db.Decimal(12, 2)
+  rentalComponentAmount Decimal        @default(0) @map("rental_component_amount") @db.Decimal(12, 2)
+  depositHoldAmount     Decimal        @default(0) @map("deposit_hold_amount") @db.Decimal(12, 2)
   method                PaymentMethod
   provider              String?
-  providerTransactionId String?       @map("provider_transaction_id")
-  paymentReference      String?       @unique @map("payment_reference") @db.VarChar(50)
-  expiresAt             DateTime?     @map("expires_at")
-  status                PaymentStatus @default(PENDING)
-  authorizedAmount      Decimal       @default(0) @map("authorized_amount") @db.Decimal(12, 2)
-  capturedAmount        Decimal       @default(0) @map("captured_amount") @db.Decimal(12, 2)
-  refundedAmount        Decimal       @default(0) @map("refunded_amount") @db.Decimal(12, 2)
-  paidAt                DateTime?     @map("paid_at")
-  createdAt             DateTime      @default(now()) @map("created_at")
-  updatedAt             DateTime      @updatedAt @map("updated_at")
+  providerTransactionId String?        @map("provider_transaction_id")
+  paymentReference      String?        @unique @map("payment_reference") @db.VarChar(50)
+  expiresAt             DateTime?      @map("expires_at")
+  status                PaymentStatus  @default(PENDING)
+  authorizedAmount      Decimal        @default(0) @map("authorized_amount") @db.Decimal(12, 2)
+  capturedAmount        Decimal        @default(0) @map("captured_amount") @db.Decimal(12, 2)
+  refundedAmount        Decimal        @default(0) @map("refunded_amount") @db.Decimal(12, 2)
+  paidAt                DateTime?      @map("paid_at")
+  createdAt             DateTime       @default(now()) @map("created_at")
+  updatedAt             DateTime       @updatedAt @map("updated_at")
 
-  ride           Ride            @relation(fields: [rideId], references: [id])
+  rental         RentalBooking   @relation(fields: [rentalId], references: [id])
   customer       User            @relation(fields: [customerId], references: [id])
   refundRequests RefundRequest[]
 
+  @@index([rentalId, purpose])
   @@index([status, createdAt])
   @@map("payments")
 }
 
 model Invoice {
-  id              String   @id @default(uuid()) @db.Char(36)
-  invoiceNumber   String   @unique @map("invoice_number") @db.VarChar(40)
-  rideId          String   @unique @map("ride_id") @db.Char(36)
-  customerId      String   @map("customer_id") @db.Char(36)
-  subtotal        Decimal  @db.Decimal(12, 2)
-  waitingFee      Decimal  @default(0) @map("waiting_fee") @db.Decimal(12, 2)
-  stopFee         Decimal  @default(0) @map("stop_fee") @db.Decimal(12, 2)
-  surchargeAmount Decimal  @default(0) @map("surcharge_amount") @db.Decimal(12, 2)
-  discountAmount  Decimal  @default(0) @map("discount_amount") @db.Decimal(12, 2)
-  total           Decimal  @db.Decimal(12, 2)
-  currency        String   @default("VND")
-  fareBreakdown   Json?    @map("fare_breakdown")
-  issuedAt        DateTime @default(now()) @map("issued_at")
-  createdAt       DateTime @default(now()) @map("created_at")
+  id                     String   @id @default(uuid()) @db.Char(36)
+  invoiceNumber          String   @unique @map("invoice_number") @db.VarChar(40)
+  rentalId               String   @unique @map("rental_id") @db.Char(36)
+  customerId             String   @map("customer_id") @db.Char(36)
+  subtotalBeforeTax      Decimal  @map("subtotal_before_tax") @db.Decimal(12, 2)
+  surchargeAmount        Decimal  @default(0) @map("surcharge_amount") @db.Decimal(12, 2)
+  driverFee              Decimal  @default(0) @map("driver_fee") @db.Decimal(12, 2)
+  deliveryFee            Decimal  @default(0) @map("delivery_fee") @db.Decimal(12, 2)
+  extraTaxableAmount     Decimal  @default(0) @map("extra_taxable_amount") @db.Decimal(12, 2)
+  extraPassthroughAmount Decimal  @default(0) @map("extra_passthrough_amount") @db.Decimal(12, 2)
+  discountAmount         Decimal  @default(0) @map("discount_amount") @db.Decimal(12, 2)
+  vatRate                Decimal  @default(0.1) @map("vat_rate") @db.Decimal(5, 4)
+  vatAmount              Decimal  @default(0) @map("vat_amount") @db.Decimal(12, 2)
+  depositHeld            Decimal  @default(0) @map("deposit_held") @db.Decimal(12, 2)
+  depositDeducted        Decimal  @default(0) @map("deposit_deducted") @db.Decimal(12, 2)
+  depositRefunded        Decimal  @default(0) @map("deposit_refunded") @db.Decimal(12, 2)
+  total                  Decimal  @db.Decimal(12, 2)
+  currency               String   @default("VND")
+  fareBreakdown          Json?    @map("fare_breakdown")
+  issuedAt               DateTime @default(now()) @map("issued_at")
+  createdAt              DateTime @default(now()) @map("created_at")
 
-  ride Ride @relation(fields: [rideId], references: [id], onDelete: Cascade)
+  rental RentalBooking @relation(fields: [rentalId], references: [id], onDelete: Cascade)
 
   @@index([customerId, issuedAt])
   @@map("invoices")
@@ -714,7 +1112,7 @@ model CustomerWallet {
 model CustomerWalletTransaction {
   id                      String                        @id @default(uuid()) @db.Char(36)
   walletId                String                        @map("wallet_id") @db.Char(36)
-  rideId                  String?                       @map("ride_id") @db.Char(36)
+  rentalId                String?                       @map("rental_id") @db.Char(36)
   topUpId                 String?                       @map("top_up_id") @db.Char(36)
   amount                  Decimal                       @db.Decimal(12, 2)
   availableDelta          Decimal                       @default(0) @map("available_delta") @db.Decimal(12, 2)
@@ -730,7 +1128,7 @@ model CustomerWalletTransaction {
   topUp  WalletTopUp?   @relation(fields: [topUpId], references: [id])
 
   @@index([walletId, createdAt])
-  @@index([rideId])
+  @@index([rentalId])
   @@map("customer_wallet_transactions")
 }
 
@@ -780,6 +1178,45 @@ model PaymentWebhookEvent {
   @@map("payment_webhook_events")
 }
 
+model OwnerWallet {
+  id                 String   @id @default(uuid()) @db.Char(36)
+  ownerId            String   @unique @map("owner_id") @db.Char(36)
+  availableBalance   Decimal  @default(0) @map("available_balance") @db.Decimal(12, 2)
+  heldBalance        Decimal  @default(0) @map("held_balance") @db.Decimal(12, 2)
+  pendingSettlement  Decimal  @default(0) @map("pending_settlement") @db.Decimal(12, 2)
+  platformReceivable Decimal  @default(0) @map("platform_receivable") @db.Decimal(12, 2)
+  currency           String   @default("VND")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  owner        OwnerProfile             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  transactions OwnerWalletTransaction[]
+
+  @@map("owner_wallets")
+}
+
+model OwnerWalletTransaction {
+  id                      String                  @id @default(uuid()) @db.Char(36)
+  walletId                String                  @map("wallet_id") @db.Char(36)
+  rentalId                String?                 @map("rental_id") @db.Char(36)
+  amount                  Decimal                 @db.Decimal(12, 2)
+  availableDelta          Decimal                 @default(0) @map("available_delta") @db.Decimal(12, 2)
+  heldDelta               Decimal                 @default(0) @map("held_delta") @db.Decimal(12, 2)
+  pendingSettlementDelta  Decimal                 @default(0) @map("pending_settlement_delta") @db.Decimal(12, 2)
+  platformReceivableDelta Decimal                 @default(0) @map("platform_receivable_delta") @db.Decimal(12, 2)
+  type                    PartnerLedgerType
+  status                  WalletTransactionStatus @default(COMPLETED)
+  description             String?
+  createdAt               DateTime                @default(now()) @map("created_at")
+
+  wallet OwnerWallet    @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  rental RentalBooking? @relation(fields: [rentalId], references: [id])
+
+  @@index([walletId, createdAt])
+  @@index([rentalId])
+  @@map("owner_wallet_transactions")
+}
+
 model DriverWallet {
   id                 String   @id @default(uuid()) @db.Char(36)
   driverId           String   @unique @map("driver_id") @db.Char(36)
@@ -800,28 +1237,29 @@ model DriverWallet {
 model WalletTransaction {
   id                      String                  @id @default(uuid()) @db.Char(36)
   walletId                String                  @map("wallet_id") @db.Char(36)
-  rideId                  String?                 @map("ride_id") @db.Char(36)
+  rentalId                String?                 @map("rental_id") @db.Char(36)
   amount                  Decimal                 @db.Decimal(12, 2)
   availableDelta          Decimal                 @default(0) @map("available_delta") @db.Decimal(12, 2)
   heldDelta               Decimal                 @default(0) @map("held_delta") @db.Decimal(12, 2)
   pendingSettlementDelta  Decimal                 @default(0) @map("pending_settlement_delta") @db.Decimal(12, 2)
   platformReceivableDelta Decimal                 @default(0) @map("platform_receivable_delta") @db.Decimal(12, 2)
-  type                    WalletTransactionType
+  type                    PartnerLedgerType
   status                  WalletTransactionStatus @default(COMPLETED)
   description             String?
   createdAt               DateTime                @default(now()) @map("created_at")
 
-  wallet DriverWallet @relation(fields: [walletId], references: [id], onDelete: Cascade)
-  ride   Ride?        @relation(fields: [rideId], references: [id])
+  wallet DriverWallet   @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  rental RentalBooking? @relation(fields: [rentalId], references: [id])
 
   @@index([walletId, createdAt])
+  @@index([rentalId])
   @@map("wallet_transactions")
 }
 
 model RefundRequest {
   id              String       @id @default(uuid()) @db.Char(36)
   paymentId       String       @map("payment_id") @db.Char(36)
-  rideId          String       @map("ride_id") @db.Char(36)
+  rentalId        String       @map("rental_id") @db.Char(36)
   customerId      String       @map("customer_id") @db.Char(36)
   amount          Decimal      @db.Decimal(12, 2)
   reason          String
@@ -861,7 +1299,9 @@ model ReconciliationRun {
 
 model WithdrawalRequest {
   id              String           @id @default(uuid()) @db.Char(36)
-  driverId        String           @map("driver_id") @db.Char(36)
+  payeeType       PayeeType        @default(DRIVER) @map("payee_type")
+  ownerId         String?          @map("owner_id") @db.Char(36)
+  driverId        String?          @map("driver_id") @db.Char(36)
   amount          Decimal          @db.Decimal(12, 2)
   bankCode        String           @map("bank_code") @db.VarChar(30)
   accountNumber   String           @map("account_number") @db.VarChar(50)
@@ -873,34 +1313,41 @@ model WithdrawalRequest {
   createdAt       DateTime         @default(now()) @map("created_at")
   updatedAt       DateTime         @updatedAt @map("updated_at")
 
-  driver DriverProfile @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  owner  OwnerProfile?  @relation("OwnerWithdrawals", fields: [ownerId], references: [id], onDelete: Cascade)
+  driver DriverProfile? @relation("DriverWithdrawals", fields: [driverId], references: [id], onDelete: Cascade)
 
+  @@index([ownerId, status, createdAt])
   @@index([driverId, status, createdAt])
   @@index([status, createdAt])
   @@map("withdrawal_requests")
 }
 
 model Rating {
-  id         String   @id @default(uuid()) @db.Char(36)
-  rideId     String   @unique @map("ride_id") @db.Char(36)
-  fromUserId String   @map("from_user_id") @db.Char(36)
-  toUserId   String   @map("to_user_id") @db.Char(36)
-  score      Int
-  comment    String?
-  createdAt  DateTime @default(now()) @map("created_at")
+  id           String   @id @default(uuid()) @db.Char(36)
+  rentalId     String   @unique @map("rental_id") @db.Char(36)
+  vehicleId    String   @map("vehicle_id") @db.Char(36)
+  fromUserId   String   @map("from_user_id") @db.Char(36)
+  toUserId     String?  @map("to_user_id") @db.Char(36)
+  vehicleScore Int      @map("vehicle_score")
+  serviceScore Int      @default(5) @map("service_score")
+  comment      String?
+  createdAt    DateTime @default(now()) @map("created_at")
 
-  ride     Ride @relation(fields: [rideId], references: [id], onDelete: Cascade)
-  fromUser User @relation("RatingsGiven", fields: [fromUserId], references: [id])
-  toUser   User @relation("RatingsReceived", fields: [toUserId], references: [id])
+  rental   RentalBooking @relation(fields: [rentalId], references: [id], onDelete: Cascade)
+  vehicle  Vehicle       @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  fromUser User          @relation("RatingsGiven", fields: [fromUserId], references: [id])
+  toUser   User?         @relation("RatingsReceived", fields: [toUserId], references: [id])
 
+  @@index([vehicleId, createdAt])
   @@map("ratings")
 }
 
 model SupportTicket {
   id           String         @id @default(uuid()) @db.Char(36)
   ticketNo     String         @unique @map("ticket_no")
-  rideId       String?        @map("ride_id") @db.Char(36)
+  rentalId     String?        @map("rental_id") @db.Char(36)
   customerId   String?        @map("customer_id") @db.Char(36)
+  ownerId      String?        @map("owner_id") @db.Char(36)
   driverId     String?        @map("driver_id") @db.Char(36)
   assignedToId String?        @map("assigned_to_id") @db.Char(36)
   subject      String
@@ -911,8 +1358,9 @@ model SupportTicket {
   createdAt    DateTime       @default(now()) @map("created_at")
   updatedAt    DateTime       @updatedAt @map("updated_at")
 
-  ride       Ride?           @relation(fields: [rideId], references: [id])
+  rental     RentalBooking?  @relation(fields: [rentalId], references: [id])
   customer   User?           @relation("CustomerTickets", fields: [customerId], references: [id])
+  owner      OwnerProfile?   @relation("OwnerTickets", fields: [ownerId], references: [id])
   driver     DriverProfile?  @relation("DriverTickets", fields: [driverId], references: [id])
   assignedTo User?           @relation("AssignedTickets", fields: [assignedToId], references: [id])
   messages   TicketMessage[]
@@ -954,7 +1402,7 @@ model EmergencyContact {
 model SosAlert {
   id           String    @id @default(uuid()) @db.Char(36)
   userId       String    @map("user_id") @db.Char(36)
-  rideId       String?   @map("ride_id") @db.Char(36)
+  rentalId     String?   @map("rental_id") @db.Char(36)
   status       SosStatus @default(ACTIVE)
   lat          Decimal?  @db.Decimal(10, 7)
   lng          Decimal?  @db.Decimal(10, 7)
@@ -964,43 +1412,43 @@ model SosAlert {
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
 
-  user       User  @relation("SosCreatedBy", fields: [userId], references: [id], onDelete: Cascade)
-  ride       Ride? @relation(fields: [rideId], references: [id], onDelete: SetNull)
-  resolvedBy User? @relation("SosResolvedBy", fields: [resolvedById], references: [id])
+  user       User           @relation("SosCreatedBy", fields: [userId], references: [id], onDelete: Cascade)
+  rental     RentalBooking? @relation(fields: [rentalId], references: [id], onDelete: SetNull)
+  resolvedBy User?          @relation("SosResolvedBy", fields: [resolvedById], references: [id])
 
   @@index([status, createdAt])
   @@index([userId, createdAt])
   @@map("sos_alerts")
 }
 
-model RideShareLink {
+model RentalShareLink {
   id          String    @id @default(uuid()) @db.Char(36)
-  rideId      String    @map("ride_id") @db.Char(36)
+  rentalId    String    @map("rental_id") @db.Char(36)
   createdById String    @map("created_by_id") @db.Char(36)
   tokenHash   String    @unique @map("token_hash") @db.Char(64)
   expiresAt   DateTime  @map("expires_at")
   revokedAt   DateTime? @map("revoked_at")
   createdAt   DateTime  @default(now()) @map("created_at")
 
-  ride      Ride @relation(fields: [rideId], references: [id], onDelete: Cascade)
-  createdBy User @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  rental    RentalBooking @relation(fields: [rentalId], references: [id], onDelete: Cascade)
+  createdBy User          @relation(fields: [createdById], references: [id], onDelete: Cascade)
 
-  @@index([rideId, expiresAt])
-  @@map("ride_share_links")
+  @@index([rentalId, expiresAt])
+  @@map("rental_share_links")
 }
 
-model RideMessage {
+model RentalMessage {
   id        String   @id @default(uuid()) @db.Char(36)
-  rideId    String   @map("ride_id") @db.Char(36)
+  rentalId  String   @map("rental_id") @db.Char(36)
   senderId  String   @map("sender_id") @db.Char(36)
   body      String   @db.VarChar(1000)
   createdAt DateTime @default(now()) @map("created_at")
 
-  ride   Ride @relation(fields: [rideId], references: [id], onDelete: Cascade)
-  sender User @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  rental RentalBooking @relation(fields: [rentalId], references: [id], onDelete: Cascade)
+  sender User          @relation(fields: [senderId], references: [id], onDelete: Cascade)
 
-  @@index([rideId, createdAt])
-  @@map("ride_messages")
+  @@index([rentalId, createdAt])
+  @@map("rental_messages")
 }
 
 model Notification {
@@ -1075,14 +1523,4 @@ model AuthSession {
 
   @@index([userId])
   @@map("auth_sessions")
-}
-
-model RideRejection {
-  rideId   String        @db.Char(36)
-  driverId String        @db.Char(36)
-  ride     Ride          @relation(fields: [rideId], references: [id], onDelete: Cascade)
-  driver   DriverProfile @relation(fields: [driverId], references: [id], onDelete: Cascade)
-
-  @@id([rideId, driverId])
-  @@map("ride_rejections")
 }

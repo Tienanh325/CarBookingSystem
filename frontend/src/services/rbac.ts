@@ -1,11 +1,17 @@
 export type AdminSection =
   | "overview"
-  | "rides"
+  | "rentals"
+  | "fleet"
+  | "vehicle-types"
+  | "owners"
   | "drivers"
-  | "pricing"
+  | "kyc"
+  | "documents"
+  | "vehicles"
+  | "tax-rules"
   | "surcharges"
+  | "expenses"
   | "promotions"
-  | "users"
   | "payments"
   | "withdrawals"
   | "refunds"
@@ -13,38 +19,42 @@ export type AdminSection =
   | "reports"
   | "safety"
   | "support"
-  | "documents"
-  | "vehicles"
+  | "users"
   | "access"
   | "audit";
 
-export type AdminAction = "cancelRide" | "manageDrivers" | "manageUsers" | "manageSurchargeRules";
+export type AdminAction = "manageRentals" | "manageDrivers" | "manageUsers" | "manageSurchargeRules";
 
-export const OPERATIONS_ROLES = ["ADMIN", "OPERATOR", "SUPPORT", "ACCOUNTANT"] as const;
+export const OPERATIONS_ROLES = ["ADMIN", "OPERATOR", "SUPPORT"] as const;
 
 const sectionRoles: Record<AdminSection, readonly string[]> = {
-  overview: ["ADMIN", "OPERATOR", "ACCOUNTANT"],
-  rides: ["ADMIN", "OPERATOR", "SUPPORT", "ACCOUNTANT"],
+  overview: ["ADMIN", "OPERATOR"],
+  rentals: ["ADMIN", "OPERATOR", "SUPPORT"],
+  fleet: ["ADMIN", "OPERATOR"],
+  "vehicle-types": ["ADMIN"],
+  owners: ["ADMIN", "OPERATOR"],
   drivers: ["ADMIN", "OPERATOR"],
-  pricing: ["ADMIN"],
-  surcharges: ["ADMIN", "OPERATOR"],
-  promotions: ["ADMIN"],
-  users: ["ADMIN", "SUPPORT"],
-  payments: ["ADMIN", "ACCOUNTANT"],
-  withdrawals: ["ADMIN", "ACCOUNTANT"],
-  refunds: ["ADMIN", "ACCOUNTANT"],
-  reconciliation: ["ADMIN", "ACCOUNTANT"],
-  reports: ["ADMIN", "ACCOUNTANT"],
-  safety: ["ADMIN", "OPERATOR", "SUPPORT"],
-  support: ["ADMIN", "SUPPORT"],
+  kyc: ["ADMIN", "OPERATOR", "SUPPORT"],
   documents: ["ADMIN", "OPERATOR"],
   vehicles: ["ADMIN", "OPERATOR"],
+  "tax-rules": ["ADMIN"],
+  surcharges: ["ADMIN", "OPERATOR"],
+  expenses: ["ADMIN"],
+  promotions: ["ADMIN"],
+  payments: ["ADMIN"],
+  withdrawals: ["ADMIN"],
+  refunds: ["ADMIN"],
+  reconciliation: ["ADMIN"],
+  reports: ["ADMIN"],
+  safety: ["ADMIN", "OPERATOR", "SUPPORT"],
+  support: ["ADMIN", "SUPPORT"],
+  users: ["ADMIN", "SUPPORT"],
   access: ["ADMIN"],
-  audit: ["ADMIN", "SUPPORT", "ACCOUNTANT"]
+  audit: ["ADMIN", "SUPPORT"]
 };
 
 const actionRoles: Record<AdminAction, readonly string[]> = {
-  cancelRide: ["ADMIN", "OPERATOR"],
+  manageRentals: ["ADMIN", "OPERATOR"],
   manageDrivers: ["ADMIN"],
   manageUsers: ["ADMIN"],
   manageSurchargeRules: ["ADMIN"]
@@ -52,12 +62,18 @@ const actionRoles: Record<AdminAction, readonly string[]> = {
 
 const sectionPermissions: Record<AdminSection, string> = {
   overview: "dashboard.view",
-  rides: "rides.view",
+  rentals: "rentals.view",
+  fleet: "vehicles.view",
+  "vehicle-types": "pricing.manage",
+  owners: "owners.view",
   drivers: "drivers.view",
-  pricing: "pricing.manage",
+  kyc: "kyc.view",
+  documents: "documents.view",
+  vehicles: "vehicles.view",
+  "tax-rules": "taxes.manage",
   surcharges: "pricing.manage",
+  expenses: "expenses.manage",
   promotions: "pricing.manage",
-  users: "users.view",
   payments: "finance.view",
   withdrawals: "finance.view",
   refunds: "finance.view",
@@ -65,14 +81,13 @@ const sectionPermissions: Record<AdminSection, string> = {
   reports: "finance.view",
   safety: "safety.manage",
   support: "support.manage",
-  documents: "documents.view",
-  vehicles: "vehicles.view",
+  users: "users.view",
   access: "access.manage",
   audit: "audit.view"
 };
 
 const actionPermissions: Record<AdminAction, string> = {
-  cancelRide: "rides.manage",
+  manageRentals: "rentals.manage",
   manageDrivers: "drivers.review",
   manageUsers: "users.manage",
   manageSurchargeRules: "pricing.manage"
@@ -87,7 +102,9 @@ export function hasPermission(permissions: readonly string[] | undefined, permis
 }
 
 export function canAccessOperationsPortal(roles: readonly string[], permissions?: readonly string[]) {
-  if (permissions !== undefined) return Object.values(sectionPermissions).some((key) => permissions.includes(key));
+  if (permissions !== undefined) {
+    return Object.values(sectionPermissions).some((key) => permissions.includes(key));
+  }
   return hasAnyRole(roles, OPERATIONS_ROLES);
 }
 
