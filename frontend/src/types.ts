@@ -41,7 +41,7 @@ export type AuthResult = {
   tokens: { accessToken: string; refreshToken: string };
 };
 
-export type Point = { address: string; lat: number; lng: number };
+export type Point = { address: string; lat?: number; lng?: number };
 
 export type VehicleType = {
   id: string;

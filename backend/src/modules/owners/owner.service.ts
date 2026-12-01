@@ -3,6 +3,7 @@ import { prisma } from "../../config/prisma";
 import { storageReference } from "../../integrations/object-storage.service";
 import { emitAdmin, notifyRental } from "../../realtime/socket";
 import { ApiError } from "../../utils/api-error";
+import { resolvePointFromAddress } from "../../utils/geo";
 import { activeRentalLockWhere } from "../vehicles/vehicle.service";
 import { settleCancelledRentalPayment } from "../wallets/wallet.service";
 
@@ -88,9 +89,12 @@ export async function listMyVehicles(userId: string) {
 export async function createMyVehicle(userId: string, input: any) {
   const owner = await ownerProfile(userId);
   const { imageUrl, ...data } = input;
+  const resolved = resolvePointFromAddress(String(data.pickupAddress ?? ""));
   const created = await prisma.vehicle.create({
     data: {
       ...data,
+      pickupLat: data.pickupLat ?? resolved.lat,
+      pickupLng: data.pickupLng ?? resolved.lng,
       ownershipType: "PARTNER",
       ownerId: owner.id,
       registrationStatus: "PENDING",
@@ -107,9 +111,19 @@ export async function updateMyVehicle(userId: string, vehicleId: string, input: 
   const current = await prisma.vehicle.findFirst({ where: { id: vehicleId, ownerId: owner.id } });
   if (!current) throw new ApiError(404, "VEHICLE_NOT_FOUND", "Khong tim thay xe");
   const { imageUrl: _ignored, ...data } = input;
+  const resolvedCoords =
+    data.pickupAddress && data.pickupLat === undefined && data.pickupLng === undefined
+      ? resolvePointFromAddress(String(data.pickupAddress), {
+          lat: Number(current.pickupLat),
+          lng: Number(current.pickupLng)
+        })
+      : null;
   return prisma.vehicle.update({
     where: { id: vehicleId },
-    data,
+    data: {
+      ...data,
+      ...(resolvedCoords ? { pickupLat: resolvedCoords.lat, pickupLng: resolvedCoords.lng } : {})
+    },
     include: { vehicleType: true, images: true }
   });
 }

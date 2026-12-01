@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { apiRequest, mutate } from "../services/api";
+import { apiRequest } from "../services/api";
+import { mutate } from "../services/api";
 import { useResource } from "../services/live";
 import { money, type AvailableDriver, type Point, type RentalBooking, type RentalQuote } from "../types";
-import { AddressAutocomplete } from "./AddressAutocomplete";
+import { AddressInput } from "./AddressInput";
 import { Feedback } from "./LiveUI";
 
 type PackageId = "HOURLY" | "DAILY" | "INTERCITY";
@@ -192,22 +193,6 @@ export function PrivateDriverView({
     setPkg(next);
     const found = PACKAGES.find((p) => p.id === next);
     if (found) setDurationHours(found.defaultHours);
-  }
-
-  function detectCurrentLocation() {
-    if (!navigator.geolocation) return;
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setPickupPoint({
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          address: `Vị trí hiện tại (${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)})`
-        });
-      },
-      () => {
-        setPickupPoint(QUICK_HUBS[0].point);
-      }
-    );
   }
 
   async function submitBooking(e: FormEvent) {
@@ -462,19 +447,12 @@ export function PrivateDriverView({
                         <span>
                           Điểm đón khách (Địa chỉ xe đậu) <span className="text-error">*</span>
                         </span>
-                        <button
-                          type="button"
-                          onClick={detectCurrentLocation}
-                          className="text-secondary font-label-sm text-label-sm hover:underline flex items-center gap-0.5 cursor-pointer"
-                        >
-                          <span className="material-symbols-outlined text-[14px]">my_location</span> Vị trí
-                          hiện tại
-                        </button>
                       </div>
-                      <AddressAutocomplete
+                      <AddressInput
                         label=""
                         value={pickupPoint}
                         onChange={setPickupPoint}
+                        placeholder="Nhập địa chỉ đón khách / nơi đậu xe..."
                       />
 
                       {/* Quick Address Chips */}
@@ -511,10 +489,11 @@ export function PrivateDriverView({
                         </button>
                       </div>
                       {showMultistop && (
-                        <AddressAutocomplete
+                        <AddressInput
                           label=""
                           value={returnPoint}
                           onChange={setReturnPoint}
+                          placeholder="Nhập địa chỉ điểm đến dự kiến..."
                           required={false}
                         />
                       )}

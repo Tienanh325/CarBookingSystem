@@ -41,8 +41,8 @@ export const createVehicleSchema = z.object({
   deliveryFeePerKm: z.number().int().min(0).default(15_000),
   bufferMinutes: z.number().int().min(0).max(720).default(60),
   pickupAddress: z.string().trim().min(5).max(191),
-  pickupLat: z.number().min(-90).max(90),
-  pickupLng: z.number().min(-180).max(180),
+  pickupLat: z.number().min(-90).max(90).optional(),
+  pickupLng: z.number().min(-180).max(180).optional(),
   description: z.string().trim().max(2000).optional(),
   features: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
   imageUrl: z.string().trim().url().optional()

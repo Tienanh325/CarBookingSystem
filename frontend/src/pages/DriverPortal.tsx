@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { DriverAssets } from "../components/DriverAssets";
 import { Feedback, RentalDetails } from "../components/LiveUI";
-import { MapCanvas } from "../components/MapCanvas";
 import { PortalUserMenu } from "../components/PortalUserMenu";
 import { StatusBadge, statusTone } from "../components/StatusBadge";
 import { mutate } from "../services/api";
@@ -576,60 +575,33 @@ export function DriverPortal() {
                       </div>
                     </div>
 
-                    {/* Live GPS MapCanvas with Floating Telemetry Overlay */}
-                    <div className="relative rounded-xl overflow-hidden border border-slate-700/80 shadow-inner">
-                      <div className="h-[260px]">
-                        <MapCanvas
-                          pickup={{
-                            lat: Number(active.pickupLat),
-                            lng: Number(active.pickupLng),
-                            address: active.pickupAddress
-                          }}
-                          delivery={{
-                            lat: Number(active.returnLat),
-                            lng: Number(active.returnLng),
-                            address: active.returnAddress
-                          }}
-                          driver={activeCoords}
-                        />
-                      </div>
-                      <div className="absolute top-3 left-3 z-[400] bg-[#0f172a]/90 backdrop-blur-md border border-slate-700/80 px-4 py-2 rounded-xl text-white flex items-center gap-4 shadow-lg">
-                        <div className="flex items-center gap-2">
-                          <span className="material-symbols-outlined text-[#e5b95f] text-[18px]">
-                            near_me
+                    {/* Pickup & Return Address Summary */}
+                    <div className="rounded-xl border border-slate-700/80 bg-slate-900/70 p-4 space-y-3">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3">
+                          <span className="text-[10px] text-slate-400 uppercase font-bold block">
+                            Địa điểm giao / đón khách
                           </span>
-                          <div className="flex flex-col">
-                            <span className="text-[10px] text-slate-400 uppercase font-bold">
-                              Thời gian đến
-                            </span>
-                            <span className="font-heading font-extrabold text-[#fde599] text-xs">
-                              12 Phút nữa
-                            </span>
-                          </div>
+                          <p className="text-sm font-semibold text-white mt-1">{active.pickupAddress}</p>
                         </div>
-                        <div className="w-px h-5 bg-slate-700" />
-                        <div className="flex flex-col">
-                          <span className="text-[10px] text-slate-400 uppercase font-bold">
-                            Khoảng cách
+                        <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3">
+                          <span className="text-[10px] text-slate-400 uppercase font-bold block">
+                            Địa điểm trả xe
                           </span>
-                          <span className="font-heading font-extrabold text-white text-xs">
-                            4.2 km
-                          </span>
-                        </div>
-                        <div className="hidden sm:flex items-center gap-1 text-emerald-400 text-[11px] font-semibold">
-                          <span className="material-symbols-outlined text-[14px]">traffic</span>
-                          <span>Đường thông thoáng</span>
+                          <p className="text-sm font-semibold text-white mt-1">{active.returnAddress}</p>
                         </div>
                       </div>
-                      <a
-                        href={`https://maps.google.com/?q=${active.pickupLat},${active.pickupLng}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="absolute bottom-3 right-3 z-[400] bg-white/95 hover:bg-white text-slate-900 px-3 py-1.5 rounded-xl font-heading text-xs font-bold flex items-center gap-1.5 shadow-md"
-                      >
-                        <span className="material-symbols-outlined text-[16px] text-red-600">map</span>
-                        <span>Mở Google Maps</span>
-                      </a>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
+                        <span className="font-mono">
+                          Tọa độ tài xế:{" "}
+                          {activeCoords
+                            ? `${activeCoords.lat.toFixed(4)}, ${activeCoords.lng.toFixed(4)}`
+                            : "Chưa cập nhật GPS"}
+                        </span>
+                        <span className="text-emerald-400 font-semibold">
+                          Khách hàng đã cung cấp địa chỉ giao nhận trực tiếp
+                        </span>
+                      </div>
                     </div>
 
                     {/* 4-Step VIP Handover Progress Bar */}

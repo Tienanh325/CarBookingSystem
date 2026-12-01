@@ -2,6 +2,7 @@ import { DriverOnlineStatus, PaymentStatus, Prisma, RentalStatus, VerificationSt
 import { prisma } from "../../config/prisma";
 import { emitAdmin, notifyRental } from "../../realtime/socket";
 import { ApiError } from "../../utils/api-error";
+import { resolvePointFromAddress } from "../../utils/geo";
 import {
   assertDriverAvailableTx,
   finalizeRentalSettlementTx,
@@ -373,9 +374,12 @@ export async function updateVehicleType(id: string, input: Prisma.VehicleTypeUpd
 
 export async function createPlatformVehicle(input: any, actorId: string) {
   const { imageUrl, ...data } = input;
+  const resolved = resolvePointFromAddress(String(data.pickupAddress ?? ""));
   const created = await prisma.vehicle.create({
     data: {
       ...data,
+      pickupLat: data.pickupLat ?? resolved.lat,
+      pickupLng: data.pickupLng ?? resolved.lng,
       ownershipType: "PLATFORM",
       ownerId: null,
       registrationStatus: "APPROVED",
@@ -398,9 +402,16 @@ export async function createPlatformVehicle(input: any, actorId: string) {
 
 export async function updatePlatformVehicle(id: string, input: any, actorId: string) {
   const { imageUrl: _ignored, ...data } = input;
+  const resolvedCoords =
+    data.pickupAddress && data.pickupLat === undefined && data.pickupLng === undefined
+      ? resolvePointFromAddress(String(data.pickupAddress))
+      : null;
   const updated = await prisma.vehicle.update({
     where: { id },
-    data,
+    data: {
+      ...data,
+      ...(resolvedCoords ? { pickupLat: resolvedCoords.lat, pickupLng: resolvedCoords.lng } : {})
+    },
     include: { vehicleType: true, images: true }
   });
   await prisma.auditLog.create({

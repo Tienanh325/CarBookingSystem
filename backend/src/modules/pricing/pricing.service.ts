@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { env } from "../../config/env";
 import { prisma } from "../../config/prisma";
 import { ApiError } from "../../utils/api-error";
+import { calculateTwoPointDeliveryDistanceKm } from "../../utils/geo";
 import { validatePromotionForFare } from "../promotions/promotion.service";
 import { calculateDurationCharge, calculateRentalQuoteTotals, calculateSurcharges } from "./pricing.utils";
 
@@ -42,7 +43,10 @@ export type EstimateQuoteInput = {
   returnAt: Date;
   rentalMode: "SELF_DRIVE" | "WITH_DRIVER" | "DRIVER_ONLY";
   pickupMethod: "SELF_PICKUP" | "DELIVERY";
-  deliveryPoint?: { address: string; lat: number; lng: number };
+  deliveryOriginPoint?: { address: string; lat?: number; lng?: number };
+  deliveryOriginAddress?: string;
+  deliveryPoint?: { address: string; lat?: number; lng?: number };
+  deliveryAddress?: string;
   preferredDriverId?: string;
   privateDriverPackage?: "HOURLY" | "DAILY" | "INTERCITY";
   promotionCode?: string;
@@ -230,17 +234,20 @@ export async function estimateRentalQuote(
         )
       : { ...baseBreakdown, amount: 0 };
 
+  const originPoint =
+    input.deliveryOriginPoint ??
+    (input.deliveryOriginAddress ? { address: input.deliveryOriginAddress } : undefined) ?? {
+      address: vehicle.pickupAddress,
+      lat: Number(vehicle.pickupLat),
+      lng: Number(vehicle.pickupLng)
+    };
+  const destinationPoint =
+    input.deliveryPoint ?? (input.deliveryAddress ? { address: input.deliveryAddress } : undefined);
+
   let deliveryDistanceKm = 0;
   let deliveryFee = 0;
-  if (input.pickupMethod === "DELIVERY" && input.deliveryPoint) {
-    const route = await getRoadRoute(
-      [
-        { lat: Number(vehicle.pickupLat), lng: Number(vehicle.pickupLng) },
-        { lat: input.deliveryPoint.lat, lng: input.deliveryPoint.lng }
-      ],
-      input.pickupAt
-    );
-    deliveryDistanceKm = Number(route.distanceKm.toFixed(2));
+  if (input.pickupMethod === "DELIVERY" && destinationPoint?.address) {
+    deliveryDistanceKm = calculateTwoPointDeliveryDistanceKm(originPoint, destinationPoint);
     deliveryFee = Math.round(deliveryDistanceKm * Number(vehicle.deliveryFeePerKm));
   }
 

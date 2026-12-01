@@ -35,7 +35,6 @@ const ROUTE_SOURCES: RouteSource[] = [
   { file: "src/modules/owners/owner.routes.ts", prefix: "/api/owners", router: "ownerRouter" },
   { file: "src/modules/drivers/driver.routes.ts", prefix: "/api/drivers", router: "driverRouter" },
   { file: "src/modules/rentals/rental.routes.ts", prefix: "/api/rentals", router: "rentalRouter" },
-  { file: "src/modules/maps/map.routes.ts", prefix: "/api/maps", router: "mapRouter" },
   { file: "src/modules/payments/payment.routes.ts", prefix: "/api/payments", router: "paymentRouter" },
   { file: "src/modules/admin/admin.routes.ts", prefix: "/api/admin", router: "adminRouter" },
   {
@@ -127,8 +126,8 @@ describe("OpenAPI contract", () => {
     const actual = mountedExpressOperations();
     const documented = new Set(documentedOperations(openApiDocument).keys());
 
-    expect(actual.size).toBe(165);
-    expect(documented.size).toBe(165);
+    expect(actual.size).toBe(163);
+    expect(documented.size).toBe(163);
     expect([...actual].filter((operation) => !documented.has(operation))).toEqual([]);
     expect([...documented].filter((operation) => !actual.has(operation))).toEqual([]);
   });

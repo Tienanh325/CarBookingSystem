@@ -10,6 +10,7 @@ import { env } from "../../config/env";
 import { prisma } from "../../config/prisma";
 import { emitAdmin, notifyRental } from "../../realtime/socket";
 import { ApiError } from "../../utils/api-error";
+import { resolvePointFromAddress } from "../../utils/geo";
 import type { RoleName } from "../../utils/roles";
 import { verifyCustomerSelfDriveKyc } from "../kyc/kyc.service";
 import { decoratePaymentWithVietQr } from "../payments/payment.service";
@@ -154,6 +155,8 @@ export async function createRental(
     returnAt: Date;
     rentalMode: "SELF_DRIVE" | "WITH_DRIVER" | "DRIVER_ONLY";
     pickupMethod: "SELF_PICKUP" | "DELIVERY";
+    deliveryOriginPoint?: { address: string; lat?: number; lng?: number };
+    deliveryOriginAddress?: string;
     deliveryPoint?: { address: string; lat?: number; lng?: number };
     deliveryAddress?: string;
     returnPoint?: { address: string; lat?: number; lng?: number };
@@ -244,12 +247,15 @@ export async function createRental(
 
       const defaultLat = Number(vehicle?.pickupLat ?? 10.7769);
       const defaultLng = Number(vehicle?.pickupLng ?? 106.7009);
+      const resolvedDeliveryCoords = normalizedDeliveryPoint
+        ? resolvePointFromAddress(normalizedDeliveryPoint.address, { lat: defaultLat, lng: defaultLng })
+        : { lat: defaultLat, lng: defaultLng };
       const pickupAddr =
         (input.pickupMethod === "DELIVERY" || input.rentalMode === "DRIVER_ONLY") && normalizedDeliveryPoint
           ? {
               address: normalizedDeliveryPoint.address,
-              lat: normalizedDeliveryPoint.lat ?? defaultLat,
-              lng: normalizedDeliveryPoint.lng ?? defaultLng
+              lat: normalizedDeliveryPoint.lat ?? resolvedDeliveryCoords.lat,
+              lng: normalizedDeliveryPoint.lng ?? resolvedDeliveryCoords.lng
             }
           : vehicle
             ? {
@@ -258,11 +264,14 @@ export async function createRental(
                 lng: Number(vehicle.pickupLng)
               }
             : { address: "TP. Hồ Chí Minh", lat: 10.7769, lng: 106.7009 };
+      const resolvedReturnCoords = normalizedReturnPoint
+        ? resolvePointFromAddress(normalizedReturnPoint.address, { lat: pickupAddr.lat, lng: pickupAddr.lng })
+        : { lat: pickupAddr.lat, lng: pickupAddr.lng };
       const returnAddr = normalizedReturnPoint
         ? {
             address: normalizedReturnPoint.address,
-            lat: normalizedReturnPoint.lat ?? pickupAddr.lat,
-            lng: normalizedReturnPoint.lng ?? pickupAddr.lng
+            lat: normalizedReturnPoint.lat ?? resolvedReturnCoords.lat,
+            lng: normalizedReturnPoint.lng ?? resolvedReturnCoords.lng
           }
         : pickupAddr;
 

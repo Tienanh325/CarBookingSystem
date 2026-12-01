@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { AddressAutocomplete } from "../components/AddressAutocomplete";
+import { AddressInput } from "../components/AddressInput";
 import { CustomerKycTab, CustomerRentalsTab } from "../components/CustomerAccountViews";
 import { CustomerHomeView } from "../components/CustomerHomeView";
 import { CustomerVehicleDetailView } from "../components/CustomerVehicleDetailView";
 import { Feedback } from "../components/LiveUI";
-import { MapCanvas } from "../components/MapCanvas";
 import { PortalUserMenu } from "../components/PortalUserMenu";
 import { PrivateDriverView } from "../components/PrivateDriverView";
 import { SiteFooter } from "../components/SiteFooter";
@@ -44,7 +43,6 @@ export function CustomerPortal() {
   const navigate = useNavigate();
 
   const [tab, setTab] = useState<CustomerTab>("home");
-  const [viewMode, setViewMode] = useState<"LIST" | "MAP">("LIST");
 
   // Search & Filter states
   const [rentalMode, setRentalMode] = useState<"SELF_DRIVE" | "WITH_DRIVER">("SELF_DRIVE");
@@ -74,9 +72,8 @@ export function CustomerPortal() {
   // Vehicle Detail & Checkout states
   const [detailVehicleId, setDetailVehicleId] = useState<string | null>(null);
   const [pickupMethod, setPickupMethod] = useState<"SELF_PICKUP" | "DELIVERY">("SELF_PICKUP");
+  const [deliveryOriginPoint, setDeliveryOriginPoint] = useState<Point | null>(null);
   const [deliveryPoint, setDeliveryPoint] = useState<Point | null>({
-    lat: 10.7769,
-    lng: 106.7009,
     address: "Quận 1, TP. Hồ Chí Minh"
   });
   const [includeInsurance, setIncludeInsurance] = useState(true);
@@ -173,12 +170,27 @@ export function CustomerPortal() {
     isAuthenticated && selectedRentalId ? `/rentals/${selectedRentalId}` : null
   );
 
+  useEffect(() => {
+    const v = detailRes.data;
+    if (v && v.id === detailVehicleId) {
+      setDeliveryOriginPoint((prev) =>
+        prev ?? {
+          address: v.pickupAddress,
+          lat: Number(v.pickupLat),
+          lng: Number(v.pickupLng)
+        }
+      );
+    }
+  }, [detailRes.data, detailVehicleId]);
+
   async function calculateQuote(targetVehicleId?: string) {
     const vId = targetVehicleId ?? detailVehicleId;
     if (!vId) return;
     setQuoteBusy(true);
     setError("");
     try {
+      const hasOrigin = Boolean(deliveryOriginPoint && deliveryOriginPoint.address.trim().length >= 3);
+      const hasDest = Boolean(deliveryPoint && deliveryPoint.address.trim().length >= 3);
       const q = await apiRequest<RentalQuote>("/rentals/estimate", {
         method: "POST",
         body: JSON.stringify({
@@ -187,7 +199,8 @@ export function CustomerPortal() {
           returnAt: toIsoWithOffset(endAt),
           rentalMode,
           pickupMethod,
-          ...(pickupMethod === "DELIVERY" && deliveryPoint ? { deliveryPoint } : {}),
+          ...(pickupMethod === "DELIVERY" && hasOrigin ? { deliveryOriginPoint } : {}),
+          ...(pickupMethod === "DELIVERY" && hasDest ? { deliveryPoint } : {}),
           ...(promotionCode.trim() ? { promotionCode: promotionCode.trim().toUpperCase() } : {}),
           includeTripInsurance: includeInsurance
         })
@@ -201,11 +214,23 @@ export function CustomerPortal() {
   }
 
   useEffect(() => {
-    if (tab === "detail" && detailVehicleId) {
+    if (tab !== "detail" || !detailVehicleId) return;
+    const timer = window.setTimeout(() => {
       void calculateQuote(detailVehicleId);
-    }
+    }, 250);
+    return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, detailVehicleId, rentalMode, pickupMethod, startAt, endAt, includeInsurance]);
+  }, [
+    tab,
+    detailVehicleId,
+    rentalMode,
+    pickupMethod,
+    startAt,
+    endAt,
+    includeInsurance,
+    deliveryOriginPoint,
+    deliveryPoint
+  ]);
 
   async function submitVehicleBooking(e: FormEvent) {
     e.preventDefault();
@@ -218,13 +243,16 @@ export function CustomerPortal() {
     setError("");
     setNotice("");
     try {
+      const hasOrigin = Boolean(deliveryOriginPoint && deliveryOriginPoint.address.trim().length >= 3);
+      const hasDest = Boolean(deliveryPoint && deliveryPoint.address.trim().length >= 3);
       const created = await mutate<RentalBooking>("/rentals", {
         vehicleId: detailVehicleId,
         pickupAt: toIsoWithOffset(startAt),
         returnAt: toIsoWithOffset(endAt),
         rentalMode,
         pickupMethod,
-        ...(pickupMethod === "DELIVERY" && deliveryPoint ? { deliveryPoint } : {}),
+        ...(pickupMethod === "DELIVERY" && hasOrigin ? { deliveryOriginPoint } : {}),
+        ...(pickupMethod === "DELIVERY" && hasDest ? { deliveryPoint } : {}),
         ...(promotionCode.trim() ? { promotionCode: promotionCode.trim().toUpperCase() } : {}),
         includeTripInsurance: includeInsurance,
         paymentMethod
@@ -289,6 +317,7 @@ export function CustomerPortal() {
   }
 
   function openDetail(vehicleId: string) {
+    setDeliveryOriginPoint(null);
     setDetailVehicleId(vehicleId);
     setTab("detail");
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -523,8 +552,8 @@ export function CustomerPortal() {
                     </button>
                     {showLocationEdit && (
                       <div className="absolute left-0 top-full mt-2 w-full sm:w-80 bg-surface-container-lowest rounded-xl p-4 shadow-xl border border-outline-variant/30 z-50 space-y-2">
-                        <AddressAutocomplete
-                          label="Nhập điểm nhận xe"
+                        <AddressInput
+                          label="Nhập địa chỉ nhận xe"
                           value={searchAddress}
                           onChange={(pt) => {
                             setSearchAddress(pt);
@@ -642,37 +671,8 @@ export function CustomerPortal() {
                   </div>
                 </div>
 
-                {/* Action Cluster: View Toggle & Re-search CTA */}
+                {/* Action Cluster: Re-search CTA */}
                 <div className="flex items-center gap-2 shrink-0">
-                  <div className="bg-surface-container-lowest p-1 rounded-xl flex items-center shadow-sm">
-                    <button
-                      type="button"
-                      onClick={() => setViewMode("LIST")}
-                      title="Xem dạng danh sách"
-                      className={`px-3 py-2 rounded-lg flex items-center gap-1.5 font-label-md text-label-md transition-all cursor-pointer ${
-                        viewMode === "LIST"
-                          ? "bg-primary text-on-primary shadow-sm"
-                          : "text-on-surface-variant hover:text-on-surface"
-                      }`}
-                    >
-                      <span className="material-symbols-outlined text-[18px]">view_agenda</span>
-                      <span className="hidden sm:inline">Danh sách</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setViewMode("MAP")}
-                      title="Xem trên bản đồ"
-                      className={`px-3 py-2 rounded-lg flex items-center gap-1.5 font-label-md text-label-md transition-all cursor-pointer ${
-                        viewMode === "MAP"
-                          ? "bg-primary text-on-primary shadow-sm"
-                          : "text-on-surface-variant hover:text-on-surface"
-                      }`}
-                    >
-                      <span className="material-symbols-outlined text-[18px]">explore</span>
-                      <span className="hidden sm:inline">Bản đồ</span>
-                    </button>
-                  </div>
-
                   <button
                     type="button"
                     onClick={() => void vehiclesRes.reload()}
@@ -1086,17 +1086,7 @@ export function CustomerPortal() {
                     loading={vehiclesRes.loading && !vehicles.length}
                   />
 
-                  {viewMode === "MAP" ? (
-                    <div className="h-[520px] rounded-2xl overflow-hidden shadow-md bg-surface-container-lowest p-2">
-                      <MapCanvas
-                        pickup={searchAddress}
-                        vehicles={filteredCatalog}
-                        selectedVehicleId={detailVehicleId ?? undefined}
-                        onSelectVehicle={openDetail}
-                      />
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
                       {pagedCatalog.map((v) => {
                         const img = v.images?.[0]?.imageUrl || FALLBACK_CAR_IMAGE;
                         const isFav = Boolean(favorites[v.id]);
@@ -1243,7 +1233,6 @@ export function CustomerPortal() {
                         );
                       })}
                     </div>
-                  )}
 
                   {/* Trust & Technical Support Guarantee Banner */}
                   <div className="bg-surface-container-low rounded-xl p-6 flex flex-col md:flex-row items-center justify-between gap-6 shadow-sm">
@@ -1324,6 +1313,8 @@ export function CustomerPortal() {
             endAt={endAt}
             onChangeStartAt={setStartAt}
             onChangeEndAt={setEndAt}
+            deliveryOriginPoint={deliveryOriginPoint}
+            onChangeDeliveryOriginPoint={setDeliveryOriginPoint}
             deliveryPoint={deliveryPoint}
             onChangeDeliveryPoint={setDeliveryPoint}
             promotionCode={promotionCode}

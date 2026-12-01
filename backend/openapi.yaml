@@ -28,8 +28,6 @@ tags:
   - name: Rentals
     description: Estimates, availability-locked bookings, extensions, check-in/out,
       disputes, invoices
-  - name: Maps
-    description: Geocoding and reverse geocoding
   - name: Payments
     description: Rental payments, VietQR IPN, and refunds
   - name: Promotions
@@ -1657,48 +1655,6 @@ paths:
           required: true
           schema:
             type: string
-      responses:
-        "200":
-          $ref: "#/components/responses/Success"
-        "400":
-          $ref: "#/components/responses/ApiErrorResponse"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "422":
-          $ref: "#/components/responses/Unprocessable"
-  /api/maps/search:
-    get:
-      tags:
-        - Maps
-      operationId: getMapsSearch
-      summary: GET /api/maps/search
-      security:
-        - bearerAuth: []
-      responses:
-        "200":
-          $ref: "#/components/responses/Success"
-        "400":
-          $ref: "#/components/responses/ApiErrorResponse"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "422":
-          $ref: "#/components/responses/Unprocessable"
-  /api/maps/reverse:
-    get:
-      tags:
-        - Maps
-      operationId: getMapsReverse
-      summary: GET /api/maps/reverse
-      security:
-        - bearerAuth: []
       responses:
         "200":
           $ref: "#/components/responses/Success"

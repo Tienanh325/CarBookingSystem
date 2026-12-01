@@ -9,8 +9,8 @@ export const updateCustomerSchema = z.object({
 export const createAddressSchema = z.object({
   label: z.string().min(1).max(80),
   address: z.string().min(5).max(255),
-  lat: z.number().min(-90).max(90),
-  lng: z.number().min(-180).max(180)
+  lat: z.number().min(-90).max(90).optional(),
+  lng: z.number().min(-180).max(180).optional()
 });
 
 export const idParamSchema = z.object({

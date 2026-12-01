@@ -28,6 +28,8 @@ const baseEstimateRentalSchema = z.object({
   returnAt: z.coerce.date(),
   rentalMode: z.enum(["SELF_DRIVE", "WITH_DRIVER", "DRIVER_ONLY"]).default("SELF_DRIVE"),
   pickupMethod: z.enum(["SELF_PICKUP", "DELIVERY"]).default("SELF_PICKUP"),
+  deliveryOriginPoint: pointSchema.optional(),
+  deliveryOriginAddress: z.string().trim().min(3).max(191).optional(),
   deliveryPoint: pointSchema.optional(),
   deliveryAddress: z.string().trim().min(3).max(191).optional(),
   preferredDriverId: z.string().uuid().optional(),

@@ -1,6 +1,5 @@
 import { useParams } from "react-router-dom";
 import { Feedback } from "../components/LiveUI";
-import { MapCanvas } from "../components/MapCanvas";
 import { StatusBadge, statusTone } from "../components/StatusBadge";
 import { useResource } from "../services/live";
 import { labels } from "../types";
@@ -91,13 +90,12 @@ export function SharedRidePage() {
             </div>
 
             {driverCoords && (
-              <div className="space-y-2">
-                <div className="h-[300px] rounded-2xl overflow-hidden shadow-inner">
-                  <MapCanvas driver={driverCoords} />
-                </div>
-                <p className="text-xs text-on-surface-variant">
-                  Cập nhật vị trí GPS gần nhất:{" "}
-                  {new Date(rental.latestLocation!.recordedAt).toLocaleString("vi-VN")}
+              <div className="p-4 rounded-2xl bg-surface-container-low space-y-1 text-xs">
+                <p className="font-semibold text-on-surface">
+                  Tọa độ GPS tài xế mới nhất: {driverCoords.lat.toFixed(5)}, {driverCoords.lng.toFixed(5)}
+                </p>
+                <p className="text-on-surface-variant">
+                  Cập nhật lúc: {new Date(rental.latestLocation!.recordedAt).toLocaleString("vi-VN")}
                 </p>
               </div>
             )}

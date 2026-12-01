@@ -13,7 +13,6 @@ import {
   type Vehicle
 } from "../types";
 import { Feedback } from "./LiveUI";
-import { MapCanvas } from "./MapCanvas";
 
 type SosItem = {
   id: string;
@@ -69,8 +68,6 @@ export function AdminDispatchGpsView({ canManageRentals }: { canManageRentals: b
   const [assignDriverId, setAssignDriverId] = useState("");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "WAITING" | "ALERT">("ALL");
   const [regionScope, setRegionScope] = useState("TP. Hồ Chí Minh & ĐNB (HQ)");
-  const [showGeofenceLayer, setShowGeofenceLayer] = useState(true);
-  const [showTrafficLayer, setShowTrafficLayer] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -265,165 +262,90 @@ export function AdminDispatchGpsView({ canManageRentals }: { canManageRentals: b
         </div>
       </section>
 
-      {/* Main Dispatch Board: 65% Map + 35% Live Control Panel */}
+      {/* Main Dispatch Board: 65% Live Dispatch Board + 35% Live Control Panel */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* LEFT 8 COLS: Geospatial OCC Map + Fleet Distribution Matrix */}
+        {/* LEFT 8 COLS: Operational Dispatch Matrix & Selected Rental Route Details */}
         <div className="lg:col-span-8 flex flex-col gap-4">
-          <div className="relative w-full h-[520px] sm:h-[620px] rounded-xl overflow-hidden shadow-md bg-surface-container-lowest">
-            <MapCanvas
-              vehicles={allVehicles}
-              pickup={
-                selectedRental
-                  ? {
-                      lat: Number(selectedRental.pickupLat),
-                      lng: Number(selectedRental.pickupLng),
-                      address: selectedRental.pickupAddress
-                    }
-                  : { lat: 10.7769, lng: 106.7009, address: regionScope }
-              }
-              delivery={
-                selectedRental
-                  ? {
-                      lat: Number(selectedRental.returnLat),
-                      lng: Number(selectedRental.returnLng),
-                      address: selectedRental.returnAddress
-                    }
-                  : undefined
-              }
-              driver={latestCoords}
-            />
-
-            {/* Geofence SVG Overlay */}
-            {showGeofenceLayer && (
-              <svg
-                className="absolute inset-0 w-full h-full pointer-events-none z-[350]"
-                xmlns="http://www.w3.org/2000/svg"
-              >
-                <polygon
-                  fill="rgba(2, 132, 199, 0.06)"
-                  points="180,140 360,165 440,320 330,440 160,390 130,260"
-                  stroke="#0284c7"
-                  strokeDasharray="6,4"
-                  strokeWidth="1.5"
-                />
-                <text
-                  fill="#0284c7"
-                  fontFamily="Plus Jakarta Sans"
-                  fontSize="11"
-                  fontWeight="700"
-                  x="190"
-                  y="165"
-                >
-                  GEOFENCE KHO TỔNG &amp; Q.1
-                </text>
-                <circle
-                  cx="220"
-                  cy="210"
-                  fill="rgba(119, 90, 25, 0.08)"
-                  r="64"
-                  stroke="#775a19"
-                  strokeDasharray="4,4"
-                  strokeWidth="1.5"
-                />
-                <text
-                  fill="#775a19"
-                  fontFamily="Plus Jakarta Sans"
-                  fontSize="10"
-                  fontWeight="700"
-                  x="155"
-                  y="290"
-                >
-                  CORRIDOR SÂN BAY (5KM)
-                </text>
-              </svg>
-            )}
-
-            {/* TOP FLOATING HUD: Operational Metrics & Layer Controls */}
-            <div className="absolute top-3 left-3 right-3 z-[400] flex flex-wrap items-center justify-between gap-2 pointer-events-none">
-              <div className="flex flex-wrap items-center gap-3 bg-surface-container-lowest/90 backdrop-blur-md px-4 py-2 rounded-xl shadow-lg pointer-events-auto">
-                <div className="flex items-center gap-2">
-                  <span className="material-symbols-outlined text-secondary text-[20px]">speed</span>
-                  <div className="flex flex-col">
-                    <span className="font-label-sm text-[10px] text-on-surface-variant uppercase">
-                      Vận tốc TB Đội xe
-                    </span>
-                    <span className="font-headline-sm text-sm font-bold text-on-surface font-mono">
-                      38.4 <span className="text-xs font-normal">km/h</span>
-                    </span>
-                  </div>
-                </div>
-                <div className="h-7 w-px bg-surface-container-highest hidden sm:block" />
-                <div className="flex items-center gap-2">
-                  <span className="material-symbols-outlined text-emerald-600 text-[20px]">
-                    task_alt
-                  </span>
-                  <div className="flex flex-col">
-                    <span className="font-label-sm text-[10px] text-on-surface-variant uppercase">
-                      Bàn giao hôm nay
-                    </span>
-                    <span className="font-headline-sm text-sm font-bold text-emerald-700 font-mono">
-                      {allRentals.length}{" "}
-                      <span className="text-xs font-normal text-on-surface-variant">đơn</span>
-                    </span>
-                  </div>
-                </div>
-                <div className="h-7 w-px bg-surface-container-highest hidden md:block" />
-                <div className="hidden md:flex items-center gap-2">
-                  <span className="material-symbols-outlined text-amber-600 text-[20px]">
-                    crisis_alert
-                  </span>
-                  <div className="flex flex-col">
-                    <span className="font-label-sm text-[10px] text-on-surface-variant uppercase">
-                      Mật độ cao
-                    </span>
-                    <span className="font-label-md text-xs text-amber-800 font-bold">
-                      Q.1 &amp; Sân bay TSN
-                    </span>
-                  </div>
-                </div>
+          <div className="rounded-xl shadow-md bg-surface-container-lowest p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <span className="font-label-sm text-xs uppercase tracking-wider text-secondary font-bold">
+                  Khu vực: {regionScope}
+                </span>
+                <h3 className="font-headline-sm text-lg font-bold text-on-surface mt-0.5">
+                  Chi tiết điều phối &amp; Địa chỉ giao nhận xe
+                </h3>
               </div>
-
-              <div className="flex items-center gap-1 bg-surface-container-lowest/90 backdrop-blur-md p-1 rounded-xl shadow-lg pointer-events-auto">
-                <button
-                  type="button"
-                  onClick={() => setShowTrafficLayer((v) => !v)}
-                  className={`px-2.5 py-1.5 rounded-lg font-label-sm text-xs flex items-center gap-1 cursor-pointer ${
-                    showTrafficLayer
-                      ? "bg-surface-container-high text-on-surface shadow-sm"
-                      : "text-on-surface-variant"
-                  }`}
-                >
-                  <span className="material-symbols-outlined text-[15px] text-emerald-600">
-                    traffic
-                  </span>
-                  <span>Giao Thông: {showTrafficLayer ? "Bật" : "Tắt"}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowGeofenceLayer((v) => !v)}
-                  className={`px-2.5 py-1.5 rounded-lg font-label-sm text-xs flex items-center gap-1 cursor-pointer ${
-                    showGeofenceLayer ? "bg-primary text-on-primary shadow-sm" : "text-on-surface"
-                  }`}
-                >
-                  <span className="material-symbols-outlined text-[15px] text-secondary-fixed">
-                    fence
-                  </span>
-                  <span>Geofencing: 12 Vùng</span>
-                </button>
+              <div className="flex items-center gap-3 text-xs">
+                <span className="px-3 py-1.5 rounded-lg bg-surface-container-low font-mono font-semibold text-on-surface">
+                  GPS Tài xế:{" "}
+                  {latestCoords
+                    ? `${latestCoords.lat.toFixed(4)}° N, ${latestCoords.lng.toFixed(4)}° E`
+                    : "Chưa có tín hiệu"}
+                </span>
               </div>
             </div>
 
-            {/* BOTTOM HUD: Telemetry Footer */}
-            <div className="hidden sm:flex absolute bottom-3 left-3 right-3 z-[400] items-center justify-between pointer-events-none">
-              <div className="flex items-center gap-2 bg-surface-container-lowest/90 backdrop-blur-md px-3.5 py-2 rounded-xl text-xs shadow pointer-events-auto">
-                <span className="font-mono font-semibold text-on-surface">
-                  GPS Anchor: {latestCoords ? `${latestCoords.lat.toFixed(4)}° N, ${latestCoords.lng.toFixed(4)}° E` : "10.7769° N, 106.7009° E"}
-                </span>
-                <span className="text-outline-variant">•</span>
-                <span className="text-on-surface-variant">
-                  Lưới vệ tinh Galileo/GLONASS: 18 Khả dụng
-                </span>
+            {selectedRental ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-4 rounded-xl bg-surface-container-low">
+                <div>
+                  <span className="text-[11px] uppercase font-bold text-on-surface-variant">
+                    Đơn đang chọn ({selectedRental.bookingCode})
+                  </span>
+                  <p className="font-bold text-on-surface text-sm mt-1">
+                    {rentalVehicleTitle(selectedRental)} · {rentalVehiclePlate(selectedRental)}
+                  </p>
+                  <p className="text-xs text-on-surface-variant mt-1">
+                    Khách hàng: {selectedRental.customer?.fullName ?? "—"} · Hình thức:{" "}
+                    {labels[selectedRental.rentalMode] ?? selectedRental.rentalMode}
+                  </p>
+                </div>
+                <div className="space-y-1.5 text-xs">
+                  <div>
+                    <span className="text-on-surface-variant font-semibold">Địa chỉ giao / đón:</span>{" "}
+                    <strong className="text-on-surface">{selectedRental.pickupAddress}</strong>
+                  </div>
+                  <div>
+                    <span className="text-on-surface-variant font-semibold">Địa chỉ trả xe:</span>{" "}
+                    <strong className="text-on-surface">{selectedRental.returnAddress}</strong>
+                  </div>
+                </div>
               </div>
+            ) : (
+              <p className="text-sm text-on-surface-variant">Chưa có đơn thuê nào được chọn.</p>
+            )}
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-outline-variant/30 text-on-surface-variant uppercase text-[11px]">
+                    <th className="py-2 pr-3">Mã đơn</th>
+                    <th className="py-2 pr-3">Phương tiện</th>
+                    <th className="py-2 pr-3">Địa chỉ giao / đón</th>
+                    <th className="py-2 pr-3">Tài xế</th>
+                    <th className="py-2">Trạng thái</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-outline-variant/20">
+                  {filteredRentals.slice(0, 8).map((r) => (
+                    <tr
+                      key={r.id}
+                      onClick={() => setSelectedRentalId(r.id)}
+                      className={`cursor-pointer transition-colors ${
+                        selectedRental?.id === r.id ? "bg-secondary-fixed/20" : "hover:bg-surface-container-low"
+                      }`}
+                    >
+                      <td className="py-2.5 pr-3 font-mono font-bold text-on-surface">{r.bookingCode}</td>
+                      <td className="py-2.5 pr-3 text-on-surface">{rentalVehicleTitle(r)}</td>
+                      <td className="py-2.5 pr-3 text-on-surface-variant max-w-[220px] truncate">
+                        {r.pickupAddress}
+                      </td>
+                      <td className="py-2.5 pr-3 text-on-surface">{r.driver?.user?.fullName ?? "Chưa gán"}</td>
+                      <td className="py-2.5 font-semibold text-secondary">{labels[r.status] ?? r.status}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
 

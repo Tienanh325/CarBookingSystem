@@ -1,0 +1,110 @@
+import { describe, expect, it } from "vitest";
+import { createRentalSchema, estimateRentalSchema } from "../src/modules/rentals/rental.schemas";
+import { calculateTwoPointDeliveryDistanceKm, resolvePointFromAddress } from "../src/utils/geo";
+
+const pickupAt = new Date(Date.now() + 86_400_000).toISOString();
+const returnAt = new Date(Date.now() + 2 * 86_400_000).toISOString();
+const vehicleId = "11111111-1111-4111-8111-111111111111";
+
+describe("Direct address rental schemas and 2-point km delivery calculation", () => {
+  it("accepts estimateRentalSchema with deliveryOriginPoint and deliveryPoint without coordinates", () => {
+    const parsed = estimateRentalSchema.safeParse({
+      vehicleId,
+      pickupAt,
+      returnAt,
+      rentalMode: "SELF_DRIVE",
+      pickupMethod: "DELIVERY",
+      deliveryOriginPoint: { address: "72 Lê Thánh Tôn, Quận 1, TP. Hồ Chí Minh" },
+      deliveryPoint: { address: "Sân bay Tân Sơn Nhất, Quận Tân Bình, TP. Hồ Chí Minh" }
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it("accepts createRentalSchema with DELIVERY and plain 2 addresses without coordinates", () => {
+    const parsed = createRentalSchema.safeParse({
+      vehicleId,
+      pickupAt,
+      returnAt,
+      rentalMode: "SELF_DRIVE",
+      pickupMethod: "DELIVERY",
+      deliveryOriginPoint: { address: "72 Lê Thánh Tôn, Quận 1, TP. Hồ Chí Minh" },
+      deliveryPoint: { address: "19 Nguyễn Hữu Thọ, Quận 7, TP. Hồ Chí Minh" },
+      paymentMethod: "VIETQR"
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it("accepts createRentalSchema with deliveryAddress shorthand", () => {
+    const parsed = createRentalSchema.safeParse({
+      vehicleId,
+      pickupAt,
+      returnAt,
+      rentalMode: "SELF_DRIVE",
+      pickupMethod: "DELIVERY",
+      deliveryAddress: "123 Lê Lợi, Quận 1, TP. Hồ Chí Minh",
+      paymentMethod: "WALLET"
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it("rejects createRentalSchema DELIVERY when delivery address is missing", () => {
+    const parsed = createRentalSchema.safeParse({
+      vehicleId,
+      pickupAt,
+      returnAt,
+      rentalMode: "SELF_DRIVE",
+      pickupMethod: "DELIVERY",
+      paymentMethod: "WALLET"
+    });
+    expect(parsed.success).toBe(false);
+  });
+
+  it("accepts DRIVER_ONLY booking with plain pickup address and customer vehicle info", () => {
+    const parsed = createRentalSchema.safeParse({
+      pickupAt,
+      returnAt,
+      rentalMode: "DRIVER_ONLY",
+      pickupMethod: "DELIVERY",
+      deliveryPoint: { address: "Landmark 81, Bình Thạnh, TP. Hồ Chí Minh" },
+      privateDriverPackage: "HOURLY",
+      customerVehicleInfo: {
+        transmission: "AUTO",
+        modelName: "Mercedes E300",
+        licensePlate: "51K-889.99"
+      },
+      paymentMethod: "VIETQR"
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it("computes positive km distance between two distinct Vietnamese addresses", () => {
+    const q1 = resolvePointFromAddress("72 Lê Thánh Tôn, Quận 1, TP.HCM");
+    const tsn = resolvePointFromAddress("Sân bay Tân Sơn Nhất, Tân Bình, TP.HCM");
+    expect(q1.matched).toBe(true);
+    expect(tsn.matched).toBe(true);
+
+    const km = calculateTwoPointDeliveryDistanceKm(
+      { address: "72 Lê Thánh Tôn, Quận 1, TP.HCM" },
+      { address: "Sân bay Tân Sơn Nhất, Tân Bình, TP.HCM" }
+    );
+    expect(km).toBeGreaterThan(4);
+    expect(km).toBeLessThan(15);
+  });
+
+  it("computes km distance from explicit coordinates when both points specify lat/lng", () => {
+    const km = calculateTwoPointDeliveryDistanceKm(
+      { address: "Bãi xe Quận 1", lat: 10.7769, lng: 106.7009 },
+      { address: "Điểm giao Quận 7", lat: 10.734, lng: 106.7218 }
+    );
+    expect(km).toBeGreaterThan(5);
+    expect(km).toBeLessThan(8);
+  });
+
+  it("returns 0 km when origin and destination are identical", () => {
+    const km = calculateTwoPointDeliveryDistanceKm(
+      { address: "72 Lê Thánh Tôn, Quận 1", lat: 10.7769, lng: 106.7009 },
+      { address: "72 Lê Thánh Tôn, Quận 1", lat: 10.7769, lng: 106.7009 }
+    );
+    expect(km).toBe(0);
+  });
+});

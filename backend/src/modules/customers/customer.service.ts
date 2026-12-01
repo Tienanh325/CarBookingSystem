@@ -61,8 +61,8 @@ export async function createAddress(
   input: {
     label: string;
     address: string;
-    lat: number;
-    lng: number;
+    lat?: number;
+    lng?: number;
   }
 ) {
   return prisma.address.create({
@@ -70,8 +70,8 @@ export async function createAddress(
       userId,
       label: input.label,
       address: input.address,
-      lat: input.lat,
-      lng: input.lng
+      lat: input.lat ?? 10.7769,
+      lng: input.lng ?? 106.7009
     }
   });
 }

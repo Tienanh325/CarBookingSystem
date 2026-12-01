@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { AddressAutocomplete } from "./AddressAutocomplete";
+import { AddressInput } from "./AddressInput";
 import { Feedback } from "./LiveUI";
 import { money, type Point, type RentalQuote, type Vehicle } from "../types";
 
@@ -31,6 +31,8 @@ type CustomerVehicleDetailViewProps = {
   endAt: string;
   onChangeStartAt: (v: string) => void;
   onChangeEndAt: (v: string) => void;
+  deliveryOriginPoint: Point | null;
+  onChangeDeliveryOriginPoint: (p: Point | null) => void;
   deliveryPoint: Point | null;
   onChangeDeliveryPoint: (p: Point) => void;
   promotionCode: string;
@@ -136,6 +138,8 @@ export function CustomerVehicleDetailView({
   endAt,
   onChangeStartAt,
   onChangeEndAt,
+  deliveryOriginPoint,
+  onChangeDeliveryOriginPoint,
   deliveryPoint,
   onChangeDeliveryPoint,
   promotionCode,
@@ -231,7 +235,8 @@ export function CustomerVehicleDetailView({
 
   const estBase = quote ? quote.baseRentalFee : Math.round(Number(detail.dailyRate) * durationDays);
   const estDriverFee = quote ? quote.driverFee : rentalMode === "WITH_DRIVER" ? Math.round(Number(detail.driverDailyRate || 500_000) * durationDays) : 0;
-  const estDelivery = quote ? quote.deliveryFee : pickupMethod === "DELIVERY" ? 150_000 : 0;
+  const estDelivery = quote ? quote.deliveryFee : 0;
+  const estDeliveryKm = quote ? quote.deliveryDistanceKm : 0;
   const estInsurance = quote ? quote.tripInsuranceFee : includeInsurance ? 120_000 : 0;
   const estDiscount = quote ? quote.discountAmount : 0;
   const estVat = quote ? quote.vatAmount : Math.round((estBase + estDriverFee + estDelivery + estInsurance - estDiscount) * 0.08);
@@ -956,15 +961,66 @@ export function CustomerVehicleDetailView({
               </label>
 
               {pickupMethod === "DELIVERY" && (
-                <div className="pt-1">
-                  <AddressAutocomplete
-                    label="Địa điểm giao xe tận nơi"
+                <div className="pt-2 space-y-3 rounded-xl bg-surface-container-low p-3 border border-outline-variant/30">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-label-sm text-xs font-bold uppercase tracking-wider text-on-surface">
+                      Tính phí giao xe theo km (2 vị trí)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeDeliveryOriginPoint({
+                          address: detail.pickupAddress,
+                          lat: Number(detail.pickupLat),
+                          lng: Number(detail.pickupLng)
+                        })
+                      }
+                      className="text-[11px] font-semibold text-secondary hover:underline cursor-pointer"
+                    >
+                      Mặc định bãi xe
+                    </button>
+                  </div>
+
+                  <AddressInput
+                    label="1. Vị trí lấy xe để giao cho khách"
+                    value={
+                      deliveryOriginPoint ?? {
+                        address: detail.pickupAddress,
+                        lat: Number(detail.pickupLat),
+                        lng: Number(detail.pickupLng)
+                      }
+                    }
+                    onChange={(pt) => onChangeDeliveryOriginPoint(pt)}
+                    placeholder="Nhập địa chỉ bãi xe / điểm xuất phát..."
+                    allowCoordinates
+                    required
+                  />
+
+                  <AddressInput
+                    label="2. Vị trí giao xe cho khách"
                     value={deliveryPoint}
                     onChange={(pt) => {
-                      if (pt) onChangeDeliveryPoint(pt);
+                      onChangeDeliveryPoint(pt ?? { address: "" });
                     }}
-                    required={false}
+                    placeholder="Nhập địa chỉ giao xe (VD: Sân bay Tân Sơn Nhất, Quận 7...)"
+                    allowCoordinates
+                    required
                   />
+
+                  <div className="rounded-lg bg-surface-container-lowest px-3 py-2 text-xs space-y-1">
+                    <div className="flex items-center justify-between text-on-surface-variant">
+                      <span>Khoảng cách 2 địa điểm</span>
+                      <strong className="text-on-surface font-mono">{estDeliveryKm} km</strong>
+                    </div>
+                    <div className="flex items-center justify-between text-on-surface-variant">
+                      <span>Đơn giá giao xe</span>
+                      <strong className="text-on-surface">{money(detail.deliveryFeePerKm)}/km</strong>
+                    </div>
+                    <div className="flex items-center justify-between border-t border-outline-variant/20 pt-1 text-on-surface">
+                      <span className="font-semibold">Tiền giao xe ({estDeliveryKm} km)</span>
+                      <strong className="text-secondary font-bold">{money(estDelivery)}</strong>
+                    </div>
+                  </div>
                 </div>
               )}
             </div>
@@ -1045,7 +1101,9 @@ export function CustomerVehicleDetailView({
                 )}
                 {estDelivery > 0 && (
                   <div className="flex items-center justify-between">
-                    <span>Phí giao xe tận nơi</span>
+                    <span>
+                      Phí giao xe tận nơi ({estDeliveryKm} km × {money(detail.deliveryFeePerKm)})
+                    </span>
                     <span className="text-on-surface font-medium">{money(estDelivery)}</span>
                   </div>
                 )}
