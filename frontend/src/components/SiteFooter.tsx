@@ -1,242 +1,332 @@
-import { useState } from "react";
-import { Building2, Car, Clock, Headphones, Mail, MapPin, Phone, ShieldCheck } from "lucide-react";
-import { Brand } from "./Brand";
-import { Modal } from "./LiveUI";
+import { Link } from "react-router-dom";
 
-type AboutTopic = "overview" | "model" | "deposit" | "safety";
-
-const ABOUT_TABS: { id: AboutTopic; label: string; title: string; summary: string; points: string[] }[] = [
-  {
-    id: "overview",
-    label: "Tổng quan GoRent",
-    title: "Nền tảng Thuê xe Trực tuyến Hợp nhất 3-trong-1",
-    summary:
-      "GoRent xây dựng hệ sinh thái di chuyển hợp nhất tại Việt Nam, kết nối trực tiếp khách thuê với đội xe tự doanh GoRent (B2C), mạng lưới chủ xe đối tác (P2P) và đội ngũ tài xế chuyên nghiệp.",
-    points: [
-      "Đa dạng phân khúc từ xe máy đô thị, sedan, SUV 5-7 chỗ đến xe điện VinFast hiện đại.",
-      "Đặt lịch trực tuyến theo ngày hoặc theo giờ dựa trên quỹ lịch trống thực tế, tự động loại trừ khung giờ bận và bảo dưỡng.",
-      "Tích hợp ký quỹ ví điện tử GoRent, thanh toán VietQR, theo dõi GPS trực tiếp và xuất hóa đơn VAT minh bạch."
-    ]
-  },
-  {
-    id: "model",
-    label: "Mô hình 3-trong-1",
-    title: "Kết nối đồng bộ Khách thuê · Chủ xe P2P · Tài xế",
-    summary:
-      "Thay vì tách rời ứng dụng thuê xe tự lái và thuê xe có tài xế, GoRent hợp nhất toàn bộ hành trình trên cùng một tài khoản và quy trình kiểm soát chất lượng đồng nhất.",
-    points: [
-      "Đội xe GoRent (B2C): Duyệt đơn tự động ngay lập tức, bảo dưỡng định kỳ theo tiêu chuẩn hãng.",
-      "Chủ xe đối tác (P2P): Tối ưu hiệu suất khai thác xe nhàn rỗi với cơ chế đối soát doanh thu T+N và chia sẻ doanh thu rõ ràng.",
-      "Thuê xe có tài xế: Khách hàng được miễn hoàn toàn tiền cọc thế chấp xe, điều phối tài xế đã duyệt hồ sơ và xác thực GPLX."
-    ]
-  },
-  {
-    id: "deposit",
-    label: "Cọc & Thuế VAT",
-    title: "Tách bạch hoàn toàn Tiền thuê, Cọc thế chấp & Phụ phí",
-    summary:
-      "Mọi báo giá trên GoRent đều hiển thị chi tiết từng cấu phần trước khi xác nhận đặt xe, giúp khách thuê và đối tác chủ động tài chính.",
-    points: [
-      "Tiền cọc thế chấp được giữ an toàn tách biệt với tiền thuê và hoàn trả minh bạch sau biên bản bàn giao trả xe.",
-      "Thuế VAT được tính đúng quy định trên phần phí dịch vụ & thuê xe, không cộng dồn lên khoản cọc hoàn lại.",
-      "Phụ phí cuối tuần, lễ Tết, vượt km hay quá giờ được công khai ngay trên chi tiết xe và hóa đơn tất toán."
-    ]
-  },
-  {
-    id: "safety",
-    label: "An toàn & Bảo hiểm",
-    title: "Kiểm duyệt KYC, Bảo hiểm chuyến đi & Hỗ trợ SOS 24/7",
-    summary:
-      "An toàn của khách thuê, chủ xe và tài xế là ưu tiên hàng đầu trong mọi chuyến đi vận hành bởi GoRent.",
-    points: [
-      "Kiểm tra chéo CCCD và hạng GPLX (A1, B1, B2...) còn hiệu lực trước khi nhận xe tự lái.",
-      "Biên bản Check-in / Check-out số ghi nhận hình ảnh tình trạng xe và mức nhiên liệu khi giao nhận.",
-      "Trung tâm An toàn & SOS tích hợp sẵn nút báo sự cố khẩn cấp và đường dây nóng hỗ trợ 24/7."
-    ]
-  }
-];
-
-export function SiteFooter({ compact = false }: { compact?: boolean }) {
-  const [aboutTopic, setAboutTopic] = useState<AboutTopic | null>(null);
-  const currentTab = ABOUT_TABS.find((item) => item.id === aboutTopic) ?? ABOUT_TABS[0];
-
-  const aboutModal = aboutTopic ? (
-    <Modal title="Về chúng tôi · GoRent 3-in-1" close={() => setAboutTopic(null)}>
-      <div className="about-modal-body">
-        <div className="filter-pills" role="tablist" aria-label="Thông tin về GoRent">
-          {ABOUT_TABS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={aboutTopic === item.id}
-              className={`filter-chip ${aboutTopic === item.id ? "active" : ""}`}
-              onClick={() => setAboutTopic(item.id)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="about-modal-card">
-          <span className="eyebrow">Hồ sơ năng lực & Cam kết GoRent</span>
-          <h3>{currentTab.title}</h3>
-          <p className="muted-copy">{currentTab.summary}</p>
-          <ul className="about-modal-list">
-            {currentTab.points.map((point) => (
-              <li key={point}>{point}</li>
-            ))}
-          </ul>
-        </div>
-
-        <div className="about-modal-meta">
-          <div>
-            <strong>Trụ sở chính</strong>
-            <span>72 Lê Thánh Tôn, P. Bến Nghé, Quận 1, TP. Hồ Chí Minh</span>
-          </div>
-          <div>
-            <strong>Tổng đài & SOS 24/7</strong>
-            <span>1900 6868 · hotro@gorent.vn</span>
-          </div>
-        </div>
-      </div>
-    </Modal>
-  ) : null;
-
+export function SiteFooter({
+  compact = false,
+  variant = "light",
+  onNavigateTab
+}: {
+  compact?: boolean;
+  variant?: "dark" | "light";
+  onNavigateTab?: (tab: "home" | "search" | "private-driver" | "rentals" | "kyc") => void;
+}) {
   if (compact) {
     return (
-      <>
-        <footer className="site-footer-compact" aria-label="Thông tin GoRent">
-          <div className="site-footer-compact-inner">
-            <span>© 2026 GoRent Mobility Vietnam · Thuê xe hợp nhất 3-trong-1</span>
-            <div className="site-footer-compact-links">
-              <button type="button" className="text-button" onClick={() => setAboutTopic("overview")}>
-                Về chúng tôi
-              </button>
-              <button type="button" className="text-button" onClick={() => setAboutTopic("deposit")}>
-                Chính sách cọc & VAT
-              </button>
-              <span className="muted-copy">Hotline SOS: 1900 6868</span>
+      <footer className="w-full bg-primary-container text-inverse-on-surface mt-auto">
+        <div className="max-w-7xl mx-auto px-6 lg:px-12 py-8">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 text-on-primary-container font-body-sm text-body-sm">
+            <p>© 2025 GoRent Prestige Mobility Corporation. Toàn bộ quyền sở hữu được bảo lưu.</p>
+            <div className="flex items-center gap-6">
+              <span>Quy chế hoạt động</span>
+              <span>Bảo mật thông tin</span>
+              <span>Hotline 1900 8899</span>
             </div>
-          </div>
-        </footer>
-        {aboutModal}
-      </>
-    );
-  }
-
-  return (
-    <>
-      <footer className="site-footer" aria-label="Chân trang và thông tin về GoRent">
-        <div className="site-footer-inner">
-          <section className="about-us-banner" aria-labelledby="about-us-heading">
-            <div className="about-us-copy">
-              <span className="eyebrow">Về chúng tôi · GoRent 3-in-1 Mobility</span>
-              <h2 id="about-us-heading">Nền tảng thuê xe hợp nhất, minh bạch từng khoản phí</h2>
-              <p>
-                GoRent kết nối đội xe tự doanh B2C, mạng lưới chủ xe đối tác P2P và đội ngũ tài xế chuyên
-                nghiệp trên một hệ thống thống nhất — kiểm duyệt KYC chặt chẽ, tách bạch cọc thế chấp và hỗ
-                trợ vận hành toàn quốc.
-              </p>
-            </div>
-            <div className="about-us-highlights">
-              <div className="about-us-badges">
-                <span>
-                  <ShieldCheck size={15} /> Minh bạch VAT & Cọc
-                </span>
-                <span>
-                  <Car size={15} /> Đội xe B2C + P2P
-                </span>
-                <span>
-                  <Headphones size={15} /> Hỗ trợ SOS 24/7
-                </span>
-              </div>
-              <button type="button" className="secondary-button" onClick={() => setAboutTopic("overview")}>
-                <Building2 size={15} /> Tìm hiểu thêm về chúng tôi
-              </button>
-            </div>
-          </section>
-
-          <div className="site-footer-grid">
-            <div className="site-footer-col">
-              <Brand showTag />
-              <p className="site-footer-desc">
-                Giải pháp thuê xe tự lái, có tài xế và khai thác xe đối tác minh bạch với quy trình giao nhận
-                số hóa tại Việt Nam.
-              </p>
-              <div className="site-footer-tags">
-                <span className="meta-pill">Ô tô 4–7 chỗ</span>
-                <span className="meta-pill">Xe máy</span>
-                <span className="meta-pill">Xe điện</span>
-              </div>
-            </div>
-
-            <div className="site-footer-col">
-              <h3>Về chúng tôi</h3>
-              <ul className="site-footer-links">
-                <li>
-                  <button type="button" className="footer-link-btn" onClick={() => setAboutTopic("overview")}>
-                    Giới thiệu GoRent
-                  </button>
-                </li>
-                <li>
-                  <button type="button" className="footer-link-btn" onClick={() => setAboutTopic("model")}>
-                    Mô hình 3-trong-1
-                  </button>
-                </li>
-                <li>
-                  <button type="button" className="footer-link-btn" onClick={() => setAboutTopic("deposit")}>
-                    Chính sách cọc & VAT
-                  </button>
-                </li>
-                <li>
-                  <button type="button" className="footer-link-btn" onClick={() => setAboutTopic("safety")}>
-                    Tiêu chuẩn an toàn & bảo hiểm
-                  </button>
-                </li>
-              </ul>
-            </div>
-
-            <div className="site-footer-col">
-              <h3>Dịch vụ GoRent</h3>
-              <ul className="site-footer-links muted-list">
-                <li>Thuê xe tự lái B2C & P2P</li>
-                <li>Thuê xe có tài xế (Miễn cọc xe)</li>
-                <li>Giao nhận xe tận nơi theo tọa độ</li>
-                <li>Ký gửi & vận hành xe đối tác</li>
-              </ul>
-            </div>
-
-            <div className="site-footer-col">
-              <h3>Liên hệ & Trụ sở</h3>
-              <ul className="site-footer-contact">
-                <li>
-                  <MapPin size={15} />
-                  <span>72 Lê Thánh Tôn, P. Bến Nghé, Quận 1, TP. Hồ Chí Minh</span>
-                </li>
-                <li>
-                  <Phone size={15} />
-                  <span>1900 6868 (Hotline & SOS 24/7)</span>
-                </li>
-                <li>
-                  <Mail size={15} />
-                  <span>hotro@gorent.vn</span>
-                </li>
-                <li>
-                  <Clock size={15} />
-                  <span>Giao nhận & vận hành: 06:00 – 23:00 mỗi ngày</span>
-                </li>
-              </ul>
-            </div>
-          </div>
-
-          <div className="site-footer-bottom">
-            <span>© 2026 GoRent Mobility Vietnam. Bảo lưu mọi quyền.</span>
-            <span>Công ty Cổ phần Công nghệ GoRent · MST: 0318456789</span>
           </div>
         </div>
       </footer>
-      {aboutModal}
-    </>
+    );
+  }
+
+  if (variant === "dark") {
+    return (
+      <footer className="w-full bg-primary-container text-inverse-on-surface pt-margin pb-margin mt-auto">
+        <div className="max-w-7xl mx-auto px-gutter">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-gutter mb-margin">
+            <div className="flex flex-col gap-space-md">
+              <div className="flex items-center gap-space-sm">
+                <div className="w-9 h-9 rounded-xl bg-on-primary-fixed flex items-center justify-center border border-white/10">
+                  <span className="material-symbols-outlined text-secondary-fixed text-[20px]">
+                    directions_car
+                  </span>
+                </div>
+                <span className="font-title-lg text-title-lg text-white font-bold">GoRent Prestige</span>
+              </div>
+              <p className="font-body-sm text-body-sm text-on-primary-container leading-relaxed">
+                Hành trình đẳng cấp — Trọn vẹn mọi khoảnh khắc.
+              </p>
+              <p className="font-body-sm text-body-sm text-on-primary-container leading-relaxed">
+                Nền tảng cho thuê xe du lịch cao cấp, xe VIP nguyên thủ và đoàn rước dâu nghi lễ chuẩn mực
+                quốc tế hàng đầu Việt Nam.
+              </p>
+              <div className="pt-space-xs">
+                <span className="font-label-sm text-label-sm uppercase tracking-wider text-secondary-fixed bg-surface-container/10 px-space-sm py-space-xs rounded">
+                  Chứng nhận Dịch vụ Vận tải 5 Sao
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-space-md">
+              <h4 className="font-title-md text-title-md text-white font-semibold">Dịch vụ cho thuê</h4>
+              <ul className="flex flex-col gap-space-sm">
+                <li
+                  onClick={() => onNavigateTab?.("search")}
+                  className="font-body-sm text-body-sm text-on-primary-container hover:text-white transition-colors cursor-pointer"
+                >
+                  Xe du lịch tự lái
+                </li>
+                <li
+                  onClick={() => onNavigateTab?.("search")}
+                  className="font-body-sm text-body-sm text-on-primary-container hover:text-white transition-colors cursor-pointer"
+                >
+                  Xe sang có tài xế
+                </li>
+                <li
+                  onClick={() => onNavigateTab?.("private-driver")}
+                  className="font-body-sm text-body-sm text-on-primary-container hover:text-white transition-colors cursor-pointer"
+                >
+                  Thuê tài xế riêng
+                </li>
+                <li
+                  onClick={() => onNavigateTab?.("search")}
+                  className="font-body-sm text-body-sm text-on-primary-container hover:text-white transition-colors cursor-pointer"
+                >
+                  Xe hoa &amp; cưới hỏi
+                </li>
+                <li
+                  onClick={() => onNavigateTab?.("search")}
+                  className="font-body-sm text-body-sm text-on-primary-container hover:text-white transition-colors cursor-pointer"
+                >
+                  Thuê xe sự kiện doanh nghiệp
+                </li>
+              </ul>
+            </div>
+
+            <div className="flex flex-col gap-space-md">
+              <h4 className="font-title-md text-title-md text-white font-semibold">Chính sách &amp; Hỗ trợ</h4>
+              <ul className="flex flex-col gap-space-sm">
+                <li
+                  onClick={() => onNavigateTab?.("rentals")}
+                  className="font-body-sm text-body-sm text-on-primary-container hover:text-white transition-colors cursor-pointer"
+                >
+                  Quy trình đặt xe &amp; VietQR
+                </li>
+                <li
+                  onClick={() => onNavigateTab?.("kyc")}
+                  className="font-body-sm text-body-sm text-on-primary-container hover:text-white transition-colors cursor-pointer"
+                >
+                  Xác thực eKYC &amp; Ví Escrow
+                </li>
+                <li>
+                  <Link
+                    to="/owner"
+                    className="font-body-sm text-body-sm text-on-primary-container hover:text-white transition-colors"
+                  >
+                    Hợp tác ký gửi xe (Partner)
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    to="/driver"
+                    className="font-body-sm text-body-sm text-on-primary-container hover:text-white transition-colors"
+                  >
+                    Cổng Tài xế VIP
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    to="/profile"
+                    className="font-body-sm text-body-sm text-on-primary-container hover:text-white transition-colors"
+                  >
+                    Hồ sơ tài khoản &amp; Bảo mật
+                  </Link>
+                </li>
+              </ul>
+            </div>
+
+            <div className="flex flex-col gap-space-md">
+              <h4 className="font-title-md text-title-md text-white font-semibold">
+                Hotline 24/7 &amp; Showroom
+              </h4>
+              <div className="flex flex-col gap-space-xs">
+                <p className="font-title-lg text-title-lg text-secondary-fixed font-bold">1900 8899</p>
+                <p className="font-body-sm text-body-sm text-on-primary-container">Di động: 0988 123 456</p>
+                <p className="font-body-sm text-body-sm text-on-primary-container">
+                  Email: concierge@gorentprestige.vn
+                </p>
+                <p className="font-body-sm text-body-sm text-on-primary-container">
+                  Địa chỉ: 120 Pasteur, Phường Bến Nghé, Quận 1, TP. HCM
+                </p>
+              </div>
+              <div className="flex flex-col gap-space-xs mt-space-sm">
+                <span className="font-label-sm text-label-sm text-white">Đăng ký nhận bảng giá ưu đãi</span>
+                <div className="flex items-center gap-space-xs">
+                  <input
+                    className="w-full bg-surface-container-low/10 text-white placeholder-on-primary-container text-body-sm font-body-sm px-space-md py-space-sm rounded-lg focus:outline-none focus:ring-1 focus:ring-secondary-fixed"
+                    placeholder="Email của quý khách"
+                    type="email"
+                  />
+                  <button
+                    className="bg-secondary-container text-on-secondary-container px-space-md py-space-sm rounded-lg font-label-md text-label-md font-semibold shrink-0 hover:bg-secondary-fixed transition-colors cursor-pointer"
+                    type="button"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-space-md pt-space-lg border-t border-white/10 text-on-primary-container font-body-sm text-body-sm">
+            <p>© 2025 GoRent Prestige Mobility Corporation. Toàn bộ quyền sở hữu được bảo lưu.</p>
+            <div className="flex items-center gap-space-lg">
+              <span className="hover:text-white transition-colors cursor-pointer">Quy chế hoạt động</span>
+              <span className="hover:text-white transition-colors cursor-pointer">Bảo mật thông tin</span>
+              <span className="hover:text-white transition-colors cursor-pointer">Liên hệ hợp tác</span>
+            </div>
+          </div>
+        </div>
+      </footer>
+    );
+  }
+
+  /* Light 5-column footer matching Stitch KH-03 / KH-04 / KH-05 / KH-06 / KH-07 / KH-11 */
+  return (
+    <footer className="w-full bg-surface-container-low mt-auto">
+      <div className="max-w-7xl mx-auto px-6 lg:px-12 pt-16 pb-12">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-10 mb-12">
+          <div className="lg:col-span-2 space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center">
+                <span className="material-symbols-outlined text-secondary-fixed text-[22px]">
+                  directions_car
+                </span>
+              </div>
+              <span className="font-title-lg text-title-lg tracking-tight text-on-surface">
+                GoRent<span className="text-secondary ml-1 font-bold">Prestige</span>
+              </span>
+            </div>
+            <p className="font-body-md text-body-md text-on-surface-variant max-w-sm">
+              Hệ sinh thái cho thuê xe cao cấp và xe du lịch chuẩn mực quốc tế. Trải nghiệm hành trình sang
+              trọng, tiện nghi và trọn vẹn sự tự do.
+            </p>
+            <div className="flex items-center gap-3 pt-2">
+              <div className="w-10 h-10 rounded-xl bg-surface-container flex items-center justify-center text-on-surface">
+                <span className="material-symbols-outlined text-[20px]">support_agent</span>
+              </div>
+              <div>
+                <span className="block font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
+                  Hotline Chăm Sóc 24/7
+                </span>
+                <span className="font-headline-sm text-headline-sm text-secondary font-bold">1900 8899</span>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <h4 className="font-title-md text-title-md text-on-surface mb-4">Dịch vụ xe</h4>
+            <ul className="space-y-2.5 font-body-md text-body-md text-on-surface-variant">
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab?.("search")}
+                  className="hover:text-on-surface transition-colors text-left cursor-pointer"
+                >
+                  Thuê xe tự lái cao cấp
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab?.("search")}
+                  className="hover:text-on-surface transition-colors text-left cursor-pointer"
+                >
+                  Xe sang đưa đón VIP
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab?.("private-driver")}
+                  className="hover:text-on-surface transition-colors text-left cursor-pointer"
+                >
+                  Dịch vụ tài xế theo giờ
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab?.("search")}
+                  className="hover:text-on-surface transition-colors text-left cursor-pointer"
+                >
+                  Đoàn xe sự kiện &amp; cưới hỏi
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab?.("rentals")}
+                  className="hover:text-on-surface transition-colors text-left cursor-pointer"
+                >
+                  Quản lý chuyến đi của tôi
+                </button>
+              </li>
+            </ul>
+          </div>
+
+          <div>
+            <h4 className="font-title-md text-title-md text-on-surface mb-4">Chính sách &amp; Quy định</h4>
+            <ul className="space-y-2.5 font-body-md text-body-md text-on-surface-variant">
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab?.("kyc")}
+                  className="hover:text-on-surface transition-colors text-left cursor-pointer"
+                >
+                  Xác thực eKYC &amp; Ví Escrow
+                </button>
+              </li>
+              <li>
+                <Link to="/owner" className="hover:text-on-surface transition-colors">
+                  Hợp tác ký gửi xe (Partner)
+                </Link>
+              </li>
+              <li>
+                <Link to="/driver" className="hover:text-on-surface transition-colors">
+                  Cổng Tài xế giao nhận VIP
+                </Link>
+              </li>
+              <li>
+                <Link to="/profile" className="hover:text-on-surface transition-colors">
+                  Bảo mật thông tin khách hàng
+                </Link>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab?.("rentals")}
+                  className="hover:text-on-surface transition-colors text-left cursor-pointer"
+                >
+                  Quy trình giải quyết sự cố
+                </button>
+              </li>
+            </ul>
+          </div>
+
+          <div>
+            <h4 className="font-title-md text-title-md text-on-surface mb-4">Văn phòng đại diện</h4>
+            <p className="font-body-md text-body-md text-on-surface-variant mb-3">
+              Tòa nhà Landmark 81, 720A Điện Biên Phủ, Phường 22, Bình Thạnh, TP. Hồ Chí Minh
+            </p>
+            <p className="font-body-md text-body-md text-on-surface-variant mb-4">
+              Hotline VIP: (028) 7300 8899
+              <br />
+              Email: concierge@gorentprestige.vn
+            </p>
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-container font-label-sm text-label-sm text-secondary">
+              <span className="w-2 h-2 rounded-full bg-secondary" />
+              Chứng nhận đối tác dịch vụ 5 sao
+            </div>
+          </div>
+        </div>
+
+        <div className="pt-8 border-t border-outline-variant/30 flex flex-col md:flex-row items-center justify-between gap-4 font-body-sm text-body-sm text-on-surface-variant">
+          <p>© 2025 GoRent Prestige Mobility Corporation. Giữ toàn bộ bản quyền.</p>
+          <div className="flex items-center gap-6">
+            <span className="hover:text-on-surface transition-colors cursor-pointer">Điều khoản dịch vụ</span>
+            <span className="hover:text-on-surface transition-colors cursor-pointer">Quyền riêng tư</span>
+            <span className="hover:text-on-surface transition-colors cursor-pointer">Hợp đồng mẫu</span>
+          </div>
+        </div>
+      </div>
+    </footer>
   );
 }

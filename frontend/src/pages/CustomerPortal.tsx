@@ -1,37 +1,18 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import {
-  BadgeCheck,
-  Car,
-  Check,
-  ChevronDown,
-  CreditCard,
-  Eye,
-  Fuel,
-  Gauge,
-  History,
-  Home,
-  MapPin,
-  RotateCcw,
-  Search,
-  ShieldCheck,
-  SlidersHorizontal,
-  Sparkles,
-  Users,
-  Wallet
-} from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import { AddressAutocomplete } from "../components/AddressAutocomplete";
-import { CustomerKycTab, CustomerRentalsTab, CustomerWalletTab } from "../components/CustomerAccountViews";
-import { CustomerGuideSections } from "../components/CustomerGuideSections";
+import { CustomerKycTab, CustomerRentalsTab } from "../components/CustomerAccountViews";
 import { CustomerHomeView } from "../components/CustomerHomeView";
+import { CustomerVehicleDetailView } from "../components/CustomerVehicleDetailView";
 import { Feedback } from "../components/LiveUI";
 import { MapCanvas } from "../components/MapCanvas";
-import { VehicleDetailModal, VehicleThumbnail } from "../components/VehicleVisual";
+import { PortalUserMenu } from "../components/PortalUserMenu";
+import { PrivateDriverView } from "../components/PrivateDriverView";
+import { SiteFooter } from "../components/SiteFooter";
 import { apiRequest, mutate } from "../services/api";
 import { useLive, useResource } from "../services/live";
 import {
-  labels,
   money,
-  terminal,
   type CustomerDocument,
   type CustomerWallet,
   type Page,
@@ -42,32 +23,13 @@ import {
   type VehicleType
 } from "../types";
 
-type Tab = "home" | "book" | "rentals" | "kyc" | "wallet";
-type PriceRange = "" | "UNDER_300K" | "300K_800K" | "800K_1200K" | "OVER_1200K";
-type SortOption = "default" | "price_asc" | "price_desc" | "deposit_asc";
+type CustomerTab = "home" | "search" | "detail" | "private-driver" | "rentals" | "kyc";
 
-const LICENSE_RANK: Record<string, string[]> = {
-  A1: ["A1", "A2", "A"],
-  A2: ["A2", "A"],
-  A: ["A"],
-  B1: ["B1", "B2", "B", "C", "D", "E", "FB2", "FC", "FD", "FE"],
-  B2: ["B2", "B", "C", "D", "E", "FB2", "FC", "FD", "FE"],
-  B: ["B", "B2", "C", "D", "E"],
-  C: ["C", "D", "E", "FC", "FD", "FE"],
-  D: ["D", "E", "FD", "FE"],
-  E: ["E", "FE"]
-};
+const FALLBACK_CAR_IMAGE =
+  "https://lh3.googleusercontent.com/aida-public/AB6AXuDaBizZyIf0EHJ67rtkafaoeLCk7AimBB40zMW2SfRvf5R-zr8mrA6zLRxotxr9yTr5-XNN9tUStM6gmH4e6ICdciDXgYLWVowBAjanU5woFAgzEvxxkcOeSdkqZi-lvw_ZgGgRMTSlrJtRl7Ga3ilDtYzeAMBKwGCokZ5pcE32W6iiiNDDR53PghDlXsSnsVJPk1b5J9zqxeKoaB4hVc-QihaGJQbGcpLwCBRVYT4";
 
-function licenseCovers(held: string | null | undefined, required: string | undefined) {
-  if (!required) return true;
-  if (!held) return false;
-  const h = held.trim().toUpperCase();
-  const r = required.trim().toUpperCase();
-  return (LICENSE_RANK[r] ?? [r]).includes(h);
-}
-
-function defaultSlot(offsetHours: number) {
-  const target = new Date(Date.now() + offsetHours * 3_600_000 + 7 * 3_600_000);
+function defaultInputDateTime(hoursFromNow: number) {
+  const target = new Date(Date.now() + hoursFromNow * 3_600_000 + 7 * 3_600_000);
   target.setUTCMinutes(0, 0, 0);
   return target.toISOString().slice(0, 16);
 }
@@ -77,918 +39,1359 @@ function toIsoWithOffset(localValue: string) {
 }
 
 export function CustomerPortal() {
-  const { socket } = useLive();
-  const [tab, setTab] = useState<Tab>("home");
+  const { auth } = useLive();
+  const isAuthenticated = Boolean(auth?.user);
+  const navigate = useNavigate();
+
+  const [tab, setTab] = useState<CustomerTab>("home");
+  const [viewMode, setViewMode] = useState<"LIST" | "MAP">("LIST");
+
+  // Search & Filter states
   const [rentalMode, setRentalMode] = useState<"SELF_DRIVE" | "WITH_DRIVER">("SELF_DRIVE");
-  const [pickupMethod, setPickupMethod] = useState<"SELF_PICKUP" | "DELIVERY">("SELF_PICKUP");
-  const [categoryFilter, setCategoryFilter] = useState<"" | "CAR" | "MOTORBIKE">("");
-  const [ownershipFilter, setOwnershipFilter] = useState<"" | "PLATFORM" | "PARTNER">("");
-  const [transmissionFilter, setTransmissionFilter] = useState<"" | "AUTO" | "MANUAL">("");
-  const [fuelFilter, setFuelFilter] = useState<"" | "ELECTRIC" | "GASOLINE" | "HYBRID" | "DIESEL">("");
-  const [searchKeyword, setSearchKeyword] = useState("");
-  const [priceRange, setPriceRange] = useState<PriceRange>("");
-  const [showAdvancedSearch, setShowAdvancedSearch] = useState(false);
+  const [sourcePlatform, setSourcePlatform] = useState(true);
+  const [sourcePartner, setSourcePartner] = useState(true);
   const [vehicleTypeId, setVehicleTypeId] = useState("");
-  const [licenseClassFilter, setLicenseClassFilter] = useState("");
-  const [minSeats, setMinSeats] = useState("");
-  const [maxDeposit, setMaxDeposit] = useState("");
-  const [featureFilter, setFeatureFilter] = useState("");
-  const [sortBy, setSortBy] = useState<SortOption>("default");
-  const [pickupInput, setPickupInput] = useState(() => defaultSlot(4));
-  const [returnInput, setReturnInput] = useState(() => defaultSlot(28));
-  const [deliveryPoint, setDeliveryPoint] = useState<Point | null>(null);
-  const [selectedVehicleId, setSelectedVehicleId] = useState("");
-  const [inspectedVehicle, setInspectedVehicle] = useState<Vehicle | null>(null);
-  const [includeTripInsurance, setIncludeTripInsurance] = useState(true);
-  const [promoCode, setPromoCode] = useState("");
-  const [appliedPromo, setAppliedPromo] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState<"WALLET" | "VIETQR" | "CASH">("WALLET");
+  const [transmissionFilter, setTransmissionFilter] = useState<"" | "AUTO" | "MANUAL">("");
+  const [fuelFilter, setFuelFilter] = useState<"" | "GASOLINE" | "DIESEL" | "ELECTRIC">("");
+  const [maxDailyRate, setMaxDailyRate] = useState<number>(10_000_000);
+  const [sortBy, setSortBy] = useState<"RATING" | "PRICE_ASC" | "PRICE_DESC" | "YEAR_DESC">("RATING");
+  const [policyFreeDelivery, setPolicyFreeDelivery] = useState(true);
+  const [policyFreeCancel, setPolicyFreeCancel] = useState(true);
+  const [policyNoMortgage, setPolicyNoMortgage] = useState(false);
+  const [favorites, setFavorites] = useState<Record<string, boolean>>({});
+  const [catalogPage, setCatalogPage] = useState(1);
+  const [showLocationEdit, setShowLocationEdit] = useState(false);
+  const [showScheduleEdit, setShowScheduleEdit] = useState(false);
+  const [startAt, setStartAt] = useState(() => defaultInputDateTime(2));
+  const [endAt, setEndAt] = useState(() => defaultInputDateTime(26));
+  const [searchAddress, setSearchAddress] = useState<Point | null>({
+    lat: 10.7769,
+    lng: 106.7009,
+    address: "TP. Hồ Chí Minh"
+  });
+  const [privatePickupPreset, setPrivatePickupPreset] = useState<Point | null>(null);
+
+  // Vehicle Detail & Checkout states
+  const [detailVehicleId, setDetailVehicleId] = useState<string | null>(null);
+  const [pickupMethod, setPickupMethod] = useState<"SELF_PICKUP" | "DELIVERY">("SELF_PICKUP");
+  const [deliveryPoint, setDeliveryPoint] = useState<Point | null>({
+    lat: 10.7769,
+    lng: 106.7009,
+    address: "Quận 1, TP. Hồ Chí Minh"
+  });
+  const [includeInsurance, setIncludeInsurance] = useState(true);
+  const [promotionCode, setPromotionCode] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<"WALLET" | "VIETQR" | "CASH">("VIETQR");
   const [quote, setQuote] = useState<RentalQuote | null>(null);
-  const [quoteError, setQuoteError] = useState("");
   const [quoteBusy, setQuoteBusy] = useState(false);
 
-  const [submitBusy, setSubmitBusy] = useState(false);
-  const [submitError, setSubmitError] = useState("");
+  // Selected active rental
+  const [selectedRentalId, setSelectedRentalId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [selectedRental, setSelectedRental] = useState<RentalBooking | null>(null);
-  const [topUpAmount, setTopUpAmount] = useState("2000000");
 
-  const vehicleTypes = useResource<VehicleType[]>("/vehicle-types");
-  const catalogParams = new URLSearchParams({
-    rentalMode,
-    pickupAt: toIsoWithOffset(pickupInput),
-    returnAt: toIsoWithOffset(returnInput),
-    ...(categoryFilter ? { category: categoryFilter } : {}),
-    ...(ownershipFilter ? { ownershipType: ownershipFilter } : {}),
-    ...(transmissionFilter ? { transmission: transmissionFilter } : {}),
-    ...(fuelFilter ? { fuelType: fuelFilter } : {}),
-    ...(searchKeyword.trim() ? { search: searchKeyword.trim() } : {}),
-    ...(vehicleTypeId ? { vehicleTypeId } : {}),
-    ...(minSeats ? { minSeats } : {}),
-    ...(pickupMethod === "DELIVERY" ? { supportsDelivery: "true" } : {}),
-    limit: "50"
-  });
-  const catalog = useResource<Page<Vehicle>>(`/vehicles/available?${catalogParams}`);
-  const rentals = useResource<RentalBooking[]>("/rentals?as=customer");
-  const docs = useResource<CustomerDocument[]>("/customers/me/documents");
-  const wallet = useResource<CustomerWallet>("/customers/me/wallet");
+  const sourceFilter =
+    sourcePlatform && !sourcePartner
+      ? "PLATFORM"
+      : !sourcePlatform && sourcePartner
+        ? "PARTNER"
+        : "";
 
-  const licenseClassOptions = useMemo(() => {
-    const classes = (vehicleTypes.data ?? []).map((vt) => vt.requiredLicenseClass).filter(Boolean);
-    return Array.from(new Set(classes)).sort();
-  }, [vehicleTypes.data]);
+  // Resources
+  const typesRes = useResource<VehicleType[]>("/vehicle-types");
+  const searchParams = useMemo(() => {
+    const p = new URLSearchParams({
+      pickupAt: toIsoWithOffset(startAt),
+      returnAt: toIsoWithOffset(endAt),
+      limit: "50"
+    });
+    if (sourceFilter) p.set("ownershipType", sourceFilter);
+    if (vehicleTypeId) p.set("vehicleTypeId", vehicleTypeId);
+    return p.toString();
+  }, [startAt, endAt, sourceFilter, vehicleTypeId]);
 
-  const vehicles = useMemo(() => {
-    const raw = catalog.data?.items ?? [];
-    const filtered = raw.filter((v) => {
-      const rate = Number(v.dailyRate);
-      if (priceRange === "UNDER_300K" && rate >= 300_000) return false;
-      if (priceRange === "300K_800K" && (rate < 300_000 || rate > 800_000)) return false;
-      if (priceRange === "800K_1200K" && (rate <= 800_000 || rate > 1_200_000)) return false;
-      if (priceRange === "OVER_1200K" && rate <= 1_200_000) return false;
-      if (licenseClassFilter && v.vehicleType?.requiredLicenseClass !== licenseClassFilter) return false;
-      if (maxDeposit && Number(v.securityDepositAmount) > Number(maxDeposit)) return false;
-      if (
-        featureFilter &&
-        !(v.features ?? []).some((f) => f.toLowerCase().includes(featureFilter.toLowerCase()))
-      ) {
-        return false;
-      }
+  const vehiclesRes = useResource<Page<Vehicle>>(`/vehicles/available?${searchParams}`);
+
+  const detailRes = useResource<Vehicle>(
+    detailVehicleId
+      ? `/vehicles/${detailVehicleId}?pickupAt=${encodeURIComponent(
+          toIsoWithOffset(startAt)
+        )}&returnAt=${encodeURIComponent(toIsoWithOffset(endAt))}`
+      : null
+  );
+
+  const rentalsRes = useResource<RentalBooking[]>(isAuthenticated ? "/rentals?as=customer" : null);
+  const docsRes = useResource<CustomerDocument[]>(isAuthenticated ? "/customers/me/documents" : null);
+  const walletRes = useResource<CustomerWallet>(isAuthenticated ? "/customers/me/wallet" : null);
+
+  const vehicles = useMemo(() => vehiclesRes.data?.items ?? [], [vehiclesRes.data]);
+  const vehicleTypes = useMemo(() => typesRes.data ?? [], [typesRes.data]);
+  const rentals = useMemo(() => rentalsRes.data ?? [], [rentalsRes.data]);
+
+  const filteredCatalog = useMemo(() => {
+    const list = vehicles.filter((v) => {
+      if (!sourcePlatform && !sourcePartner) return false;
+      if (Number(v.dailyRate) > maxDailyRate) return false;
+      if (transmissionFilter && v.transmission !== transmissionFilter) return false;
+      if (fuelFilter && v.fuelType !== fuelFilter) return false;
       return true;
     });
-    if (sortBy === "price_asc") {
-      return [...filtered].sort((a, b) => Number(a.dailyRate) - Number(b.dailyRate));
-    }
-    if (sortBy === "price_desc") {
-      return [...filtered].sort((a, b) => Number(b.dailyRate) - Number(a.dailyRate));
-    }
-    if (sortBy === "deposit_asc") {
-      return [...filtered].sort((a, b) => Number(a.securityDepositAmount) - Number(b.securityDepositAmount));
-    }
-    return filtered;
-  }, [catalog.data?.items, priceRange, licenseClassFilter, maxDeposit, featureFilter, sortBy]);
+    return [...list].sort((a, b) => {
+      if (sortBy === "PRICE_ASC") return Number(a.dailyRate) - Number(b.dailyRate);
+      if (sortBy === "PRICE_DESC") return Number(b.dailyRate) - Number(a.dailyRate);
+      if (sortBy === "YEAR_DESC") return Number(b.year || 2024) - Number(a.year || 2024);
+      return Number(b.ratingAvg || 5) - Number(a.ratingAvg || 5);
+    });
+  }, [vehicles, sourcePlatform, sourcePartner, maxDailyRate, transmissionFilter, fuelFilter, sortBy]);
 
-  const advancedActiveCount = [
-    vehicleTypeId,
-    licenseClassFilter,
-    minSeats,
-    transmissionFilter,
-    fuelFilter,
-    maxDeposit,
-    featureFilter,
-    sortBy !== "default" ? sortBy : ""
-  ].filter(Boolean).length;
+  const rentalDaysCount = useMemo(() => {
+    const startMs = new Date(`${startAt}:00+07:00`).getTime();
+    const endMs = new Date(`${endAt}:00+07:00`).getTime();
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return 1;
+    return Math.max(1, Math.ceil((endMs - startMs) / 86_400_000));
+  }, [startAt, endAt]);
 
-  function resetAdvancedFilters() {
-    setVehicleTypeId("");
-    setLicenseClassFilter("");
-    setMinSeats("");
-    setTransmissionFilter("");
-    setFuelFilter("");
-    setMaxDeposit("");
-    setFeatureFilter("");
-    setPriceRange("");
-    setSortBy("default");
-  }
-  const selectedVehicle = vehicles.find((v) => v.id === selectedVehicleId) ?? vehicles[0] ?? null;
-  const activeRental = rentals.data?.find((r) => !terminal(r.status)) ?? null;
+  const PAGE_SIZE = 6;
+  const totalCatalogPages = Math.max(1, Math.ceil(filteredCatalog.length / PAGE_SIZE));
+  const pagedCatalog = useMemo(
+    () => filteredCatalog.slice((catalogPage - 1) * PAGE_SIZE, catalogPage * PAGE_SIZE),
+    [filteredCatalog, catalogPage]
+  );
 
   useEffect(() => {
-    if (!selectedVehicle && vehicles.length) {
-      setSelectedVehicleId(vehicles[0].id);
-    } else if (selectedVehicle && selectedVehicle.id !== selectedVehicleId) {
-      setSelectedVehicleId(selectedVehicle.id);
-    }
-  }, [vehicles, selectedVehicle, selectedVehicleId]);
+    setCatalogPage(1);
+  }, [sourcePlatform, sourcePartner, vehicleTypeId, maxDailyRate, transmissionFilter, fuelFilter, sortBy]);
 
   useEffect(() => {
-    if (!socket || !activeRental?.id) return;
-    socket.emit("join:rental", activeRental.id);
-    return () => {
-      socket.emit("leave:rental", activeRental.id);
-    };
-  }, [socket, activeRental?.id]);
+    if (!selectedRentalId && rentals.length > 0) {
+      setSelectedRentalId(rentals[0].id);
+    }
+  }, [rentals, selectedRentalId]);
 
-  useEffect(() => {
-    if (!selectedVehicle) {
-      setQuote(null);
-      return;
-    }
-    const pickupIso = toIsoWithOffset(pickupInput);
-    const returnIso = toIsoWithOffset(returnInput);
-    if (new Date(returnIso) <= new Date(pickupIso)) {
-      setQuote(null);
-      setQuoteError("Thời gian trả xe phải sau thời gian nhận xe.");
-      return;
-    }
-    if (pickupMethod === "DELIVERY" && !deliveryPoint) {
-      setQuote(null);
-      setQuoteError("Vui lòng chọn địa chỉ giao xe tận nơi.");
-      return;
-    }
-    let cancelled = false;
+  const activeRental = useResource<RentalBooking>(
+    isAuthenticated && selectedRentalId ? `/rentals/${selectedRentalId}` : null
+  );
+
+  async function calculateQuote(targetVehicleId?: string) {
+    const vId = targetVehicleId ?? detailVehicleId;
+    if (!vId) return;
     setQuoteBusy(true);
-    setQuoteError("");
-    void apiRequest<RentalQuote>("/rentals/estimate", {
-      method: "POST",
-      body: JSON.stringify({
-        vehicleId: selectedVehicle.id,
-        pickupAt: pickupIso,
-        returnAt: returnIso,
-        rentalMode,
-        pickupMethod,
-        ...(pickupMethod === "DELIVERY" && deliveryPoint ? { deliveryPoint } : {}),
-        ...(appliedPromo ? { promotionCode: appliedPromo } : {}),
-        includeTripInsurance
-      })
-    })
-      .then((res) => {
-        if (!cancelled) setQuote(res);
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setQuote(null);
-          setQuoteError((err as Error).message);
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setQuoteBusy(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    selectedVehicle,
-    pickupInput,
-    returnInput,
-    rentalMode,
-    pickupMethod,
-    deliveryPoint,
-    appliedPromo,
-    includeTripInsurance
-  ]);
-
-  async function inspectVehicleDetail(vehicle: Vehicle) {
-    setInspectedVehicle(vehicle);
+    setError("");
     try {
-      const full = await apiRequest<Vehicle>(`/vehicles/${vehicle.id}`);
-      setInspectedVehicle(full);
-    } catch {
-      // Keep basic catalog details if detail endpoint fails transiently
+      const q = await apiRequest<RentalQuote>("/rentals/estimate", {
+        method: "POST",
+        body: JSON.stringify({
+          vehicleId: vId,
+          pickupAt: toIsoWithOffset(startAt),
+          returnAt: toIsoWithOffset(endAt),
+          rentalMode,
+          pickupMethod,
+          ...(pickupMethod === "DELIVERY" && deliveryPoint ? { deliveryPoint } : {}),
+          ...(promotionCode.trim() ? { promotionCode: promotionCode.trim().toUpperCase() } : {}),
+          includeTripInsurance: includeInsurance
+        })
+      });
+      setQuote(q);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setQuoteBusy(false);
     }
   }
 
-  async function bookRental(e: FormEvent) {
+  useEffect(() => {
+    if (tab === "detail" && detailVehicleId) {
+      void calculateQuote(detailVehicleId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, detailVehicleId, rentalMode, pickupMethod, startAt, endAt, includeInsurance]);
+
+  async function submitVehicleBooking(e: FormEvent) {
     e.preventDefault();
-    if (!selectedVehicle) return;
-    setSubmitBusy(true);
-    setSubmitError("");
+    if (!isAuthenticated) {
+      navigate("/login");
+      return;
+    }
+    if (!detailVehicleId) return;
+    setBusy(true);
+    setError("");
     setNotice("");
     try {
       const created = await mutate<RentalBooking>("/rentals", {
-        vehicleId: selectedVehicle.id,
-        pickupAt: toIsoWithOffset(pickupInput),
-        returnAt: toIsoWithOffset(returnInput),
+        vehicleId: detailVehicleId,
+        pickupAt: toIsoWithOffset(startAt),
+        returnAt: toIsoWithOffset(endAt),
         rentalMode,
         pickupMethod,
         ...(pickupMethod === "DELIVERY" && deliveryPoint ? { deliveryPoint } : {}),
-        ...(appliedPromo ? { promotionCode: appliedPromo } : {}),
-        includeTripInsurance,
+        ...(promotionCode.trim() ? { promotionCode: promotionCode.trim().toUpperCase() } : {}),
+        includeTripInsurance: includeInsurance,
         paymentMethod
       });
-      await Promise.all([rentals.reload(), wallet.reload(), catalog.reload()]);
-      setNotice(`Đặt xe ${created.bookingCode} thành công (${labels[created.status] ?? created.status}).`);
+      setNotice(
+        `Đã tạo đơn thuê #${created.bookingCode}! Vui lòng thanh toán VietQR hoặc kiểm tra chi tiết.`
+      );
+      setSelectedRentalId(created.id);
       setTab("rentals");
-      setSelectedRental(created);
+      await rentalsRes.reload();
     } catch (err) {
-      setSubmitError((err as Error).message);
+      setError((err as Error).message);
     } finally {
-      setSubmitBusy(false);
+      setBusy(false);
     }
   }
 
-  async function runRentalAction(path: string, body: unknown = {}, msg = "Thao tác thành công") {
-    setSubmitBusy(true);
-    setSubmitError("");
+  async function handleRentalAction(path: string, payload: unknown, okMessage: string) {
+    setBusy(true);
+    setError("");
     setNotice("");
     try {
-      const updated = await mutate<RentalBooking>(path, body);
-      await Promise.all([rentals.reload(), wallet.reload()]);
-      if (updated?.id) setSelectedRental(updated);
-      setNotice(msg);
+      await mutate(path, payload);
+      setNotice(okMessage);
+      await Promise.all([rentalsRes.reload(), activeRental.reload()]);
     } catch (err) {
-      setSubmitError((err as Error).message);
+      setError((err as Error).message);
     } finally {
-      setSubmitBusy(false);
+      setBusy(false);
     }
   }
 
-  async function submitKyc(e: FormEvent<HTMLFormElement>) {
+  async function handleKycSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setSubmitBusy(true);
-    setSubmitError("");
-    setNotice("");
+    if (!isAuthenticated) {
+      navigate("/login");
+      return;
+    }
     const form = e.currentTarget;
-    const f = new FormData(form);
+    const fd = new FormData(form);
+    setBusy(true);
+    setError("");
+    setNotice("");
     try {
-      const type = String(f.get("type"));
       await mutate("/customers/me/documents", {
-        type,
-        documentNumber: String(f.get("documentNumber")),
-        ...(type === "DRIVER_LICENSE" ? { licenseClass: String(f.get("licenseClass") || "B2") } : {}),
-        ...(f.get("expiresAt") ? { expiresAt: new Date(String(f.get("expiresAt"))).toISOString() } : {})
+        type: String(fd.get("type")),
+        documentNumber: String(fd.get("documentNumber")).trim(),
+        ...(fd.get("licenseClass")
+          ? { licenseClass: String(fd.get("licenseClass")).trim().toUpperCase() }
+          : {}),
+        ...(fd.get("expiresAt") ? { expiresAt: new Date(String(fd.get("expiresAt"))).toISOString() } : {}),
+        ...(fd.get("frontImageUrl") ? { frontImageUrl: String(fd.get("frontImageUrl")).trim() } : {})
       });
       form.reset();
-      await docs.reload();
-      setNotice("Đã gửi giấy tờ KYC, vui lòng chờ nhân viên duyệt.");
+      setNotice("Đã gửi hồ sơ KYC! Quản trị viên sẽ thẩm định trong ít phút.");
+      await docsRes.reload();
     } catch (err) {
-      setSubmitError((err as Error).message);
+      setError((err as Error).message);
     } finally {
-      setSubmitBusy(false);
+      setBusy(false);
     }
   }
 
-  async function createTopUp(e: FormEvent) {
-    e.preventDefault();
-    setSubmitBusy(true);
-    setSubmitError("");
-    try {
-      await mutate("/customers/me/wallet/top-ups", { amount: Number(topUpAmount) });
-      await wallet.reload();
-      setNotice("Đã tạo mã VietQR nạp tiền vào ví GoRent.");
-    } catch (err) {
-      setSubmitError((err as Error).message);
-    } finally {
-      setSubmitBusy(false);
-    }
+  function openDetail(vehicleId: string) {
+    setDetailVehicleId(vehicleId);
+    setTab("detail");
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  const displayedRental = selectedRental ?? activeRental;
-  const approvedId = docs.data?.some((d) => d.type === "IDENTITY" && d.status === "APPROVED") ?? false;
-  const approvedLicenses =
-    docs.data?.filter(
-      (d) =>
-        d.type === "DRIVER_LICENSE" &&
-        d.status === "APPROVED" &&
-        (!d.expiresAt || new Date(d.expiresAt) > new Date(toIsoWithOffset(returnInput)))
-    ) ?? [];
-  const requiredLicense = selectedVehicle?.vehicleType?.requiredLicenseClass;
-  const hasMatchingLicense = approvedLicenses.some((d) => licenseCovers(d.licenseClass, requiredLicense));
-  const kycBlocked =
-    rentalMode === "SELF_DRIVE" &&
-    (quote?.kycStatus ? !quote.kycStatus.ok : docs.data !== null && (!approvedId || !hasMatchingLicense));
-  const kycWarningText =
-    quote?.kycStatus && !quote.kycStatus.ok
-      ? quote.kycStatus.reason
-      : !approvedId || !approvedLicenses.length
-        ? "Cần duyệt CCCD & GPLX còn hạn trước khi đặt thuê xe tự lái."
-        : `Xe này yêu cầu GPLX hạng ${requiredLicense ?? "phù hợp"} (hiện có hạng ${approvedLicenses[0]?.licenseClass ?? "—"}).`;
+  function requireAuthTab(nextTab: CustomerTab) {
+    if (!isAuthenticated && (nextTab === "rentals" || nextTab === "kyc")) {
+      navigate("/login");
+      return;
+    }
+    setTab(nextTab);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
 
   return (
-    <div className="customer-workspace">
-      <header className="workspace-topbar">
-        <div className="panel-heading">
-          <span className="eyebrow">GoRent 3-in-1 · Thuê xe hợp nhất</span>
-          <h1>Chọn xe phù hợp nhu cầu</h1>
-          <p>Xe máy, ô tô 4-7 chỗ, xe điện B2C & đối tác P2P — minh bạch cọc thế chấp và hóa đơn VAT.</p>
-        </div>
-
-        <nav className="live-tabs" aria-label="Cổng khách thuê">
-          {(
-            [
-              ["home", "Trang chủ", Home],
-              ["book", "Đặt xe", Car],
-              ["rentals", `Đơn thuê (${rentals.data?.length ?? 0})`, History],
-              ["kyc", "KYC & GPLX", BadgeCheck],
-              ["wallet", "Ví & Cọc", Wallet]
-            ] as const
-          ).map(([id, label, Icon]) => (
-            <button key={id} type="button" className={tab === id ? "active" : ""} onClick={() => setTab(id)}>
-              <Icon size={15} /> {label}
-            </button>
-          ))}
-        </nav>
-      </header>
-
-      {notice && <p className="inline-success">{notice}</p>}
-      <Feedback error={submitError || catalog.error || rentals.error} />
-
-      {tab === "home" && (
-        <CustomerHomeView
-          vehicles={catalog.data?.items ?? []}
-          vehicleTypes={vehicleTypes.data ?? []}
-          onNavigateToBook={(params) => {
-            if (params?.rentalMode) setRentalMode(params.rentalMode);
-            if (params?.locationKeyword) setSearchKeyword(params.locationKeyword);
-            if (params?.category) setCategoryFilter(params.category);
-            if (params?.vehicleTypeId) setVehicleTypeId(params.vehicleTypeId);
-            setTab("book");
-            window.scrollTo({ top: 0, behavior: "smooth" });
-          }}
-          onInspectVehicle={inspectVehicleDetail}
-          onSelectVehicle={(vehicleId) => {
-            setSelectedVehicleId(vehicleId);
-            setTab("book");
-          }}
-        />
-      )}
-
-      {tab === "book" && (
-        <>
-          <section className="search-filter-card" aria-label="Bộ lọc tìm xe trống lịch">
-            <div className="segmented-control" role="group" aria-label="Chế độ thuê xe">
-              <button
-                type="button"
-                className={rentalMode === "SELF_DRIVE" ? "active" : ""}
-                onClick={() => setRentalMode("SELF_DRIVE")}
-              >
-                Tự lái (cần KYC + Cọc)
-              </button>
-              <button
-                type="button"
-                className={rentalMode === "WITH_DRIVER" ? "active" : ""}
-                onClick={() => setRentalMode("WITH_DRIVER")}
-              >
-                Có tài xế (Miễn cọc xe)
-              </button>
-            </div>
-
-            <div className="search-primary-row">
-              <label>
-                Tìm theo tên xe / khu vực
-                <span className="address-input-wrap" style={{ minHeight: 42 }}>
-                  <Search size={15} />
-                  <input
-                    value={searchKeyword}
-                    onChange={(e) => setSearchKeyword(e.target.value)}
-                    placeholder="VinFast, City, Quận 1..."
-                  />
+    <div className="min-h-screen flex flex-col bg-surface text-on-surface">
+      {/* FIXED FROSTED HEADER MATCHING STITCH */}
+      <header className="fixed top-0 left-0 right-0 z-50 bg-surface/90 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
+        <div className="h-20 max-w-7xl mx-auto px-6 lg:px-12 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-8">
+            <button
+              type="button"
+              onClick={() => setTab("home")}
+              className="flex items-center gap-3 text-left cursor-pointer"
+            >
+              <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center shadow-sm">
+                <span className="material-symbols-outlined text-secondary-fixed text-[22px]">
+                  directions_car
                 </span>
-              </label>
-              <label>
-                Nhận xe lúc
-                <input
-                  type="datetime-local"
-                  value={pickupInput}
-                  required
-                  onChange={(e) => setPickupInput(e.target.value)}
-                />
-              </label>
-              <label>
-                Trả xe lúc
-                <input
-                  type="datetime-local"
-                  value={returnInput}
-                  required
-                  onChange={(e) => setReturnInput(e.target.value)}
-                />
-              </label>
-              <label>
-                Nhóm phương tiện
-                <select
-                  value={categoryFilter}
-                  onChange={(e) => setCategoryFilter(e.target.value as typeof categoryFilter)}
-                >
-                  <option value="">Tất cả (Ô tô & Xe máy)</option>
-                  <option value="CAR">Ô tô</option>
-                  <option value="MOTORBIKE">Xe máy</option>
-                </select>
-              </label>
-              <label>
-                Nguồn xe
-                <select
-                  value={ownershipFilter}
-                  onChange={(e) => setOwnershipFilter(e.target.value as typeof ownershipFilter)}
-                >
-                  <option value="">Tất cả xe (B2C + P2P)</option>
-                  <option value="PLATFORM">Đội xe GoRent (Duyệt ngay)</option>
-                  <option value="PARTNER">Xe Đối tác (Chủ xe duyệt)</option>
-                </select>
-              </label>
-            </div>
-
-            <div className="search-secondary-row">
-              <div className="filter-pills">
-                <button
-                  type="button"
-                  className={`filter-chip ${transmissionFilter === "AUTO" ? "active" : ""}`}
-                  onClick={() => setTransmissionFilter((p) => (p === "AUTO" ? "" : "AUTO"))}
-                >
-                  Số tự động
-                </button>
-                <button
-                  type="button"
-                  className={`filter-chip ${fuelFilter === "ELECTRIC" ? "active" : ""}`}
-                  onClick={() => setFuelFilter((p) => (p === "ELECTRIC" ? "" : "ELECTRIC"))}
-                >
-                  Xe điện
-                </button>
-                <button
-                  type="button"
-                  className={`filter-chip ${pickupMethod === "DELIVERY" ? "active" : ""}`}
-                  onClick={() => setPickupMethod((p) => (p === "DELIVERY" ? "SELF_PICKUP" : "DELIVERY"))}
-                >
-                  Hỗ trợ giao tận nơi
-                </button>
               </div>
-              <div className="search-secondary-controls">
-                <label className="inline-select-label">
-                  <span>Giá tiền:</span>
-                  <select
-                    aria-label="Giá tiền"
-                    value={priceRange}
-                    onChange={(e) => setPriceRange(e.target.value as PriceRange)}
-                  >
-                    <option value="">Tất cả mức giá</option>
-                    <option value="UNDER_300K">Dưới 300.000đ/ngày</option>
-                    <option value="300K_800K">300.000đ – 800.000đ/ngày</option>
-                    <option value="800K_1200K">800.000đ – 1.200.000đ/ngày</option>
-                    <option value="OVER_1200K">Trên 1.200.000đ/ngày</option>
-                  </select>
-                </label>
-                <button
-                  type="button"
-                  className={`filter-chip ${showAdvancedSearch || advancedActiveCount > 0 ? "active" : ""}`}
-                  aria-expanded={showAdvancedSearch}
-                  onClick={() => setShowAdvancedSearch((prev) => !prev)}
-                >
-                  <SlidersHorizontal size={14} />
-                  <span>Tìm kiếm nâng cao{advancedActiveCount > 0 ? ` (${advancedActiveCount})` : ""}</span>
-                  <ChevronDown
-                    size={14}
-                    style={{
-                      transform: showAdvancedSearch ? "rotate(180deg)" : "rotate(0deg)",
-                      transition: "transform 150ms ease"
-                    }}
-                  />
-                </button>
+              <div className="flex flex-col">
+                <span className="font-title-lg text-title-lg tracking-tight text-on-surface leading-tight">
+                  GoRent<span className="text-secondary font-bold ml-1">Prestige</span>
+                </span>
+                <span className="font-label-sm text-[9px] text-on-surface-variant uppercase tracking-widest leading-none">
+                  Accessible Luxury Fleet
+                </span>
               </div>
-            </div>
+            </button>
 
-            {showAdvancedSearch && (
-              <div className="advanced-search-panel" aria-label="Tìm kiếm nâng cao">
-                <div className="advanced-search-grid">
-                  <label>
-                    Phân khúc xe
-                    <select value={vehicleTypeId} onChange={(e) => setVehicleTypeId(e.target.value)}>
-                      <option value="">Mọi phân khúc ({vehicleTypes.data?.length ?? 0})</option>
-                      {vehicleTypes.data?.map((vt) => (
-                        <option key={vt.id} value={vt.id}>
-                          {vt.name} ({vt.capacity} chỗ)
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Hạng bằng lái (GPLX)
-                    <select
-                      value={licenseClassFilter}
-                      onChange={(e) => setLicenseClassFilter(e.target.value)}
-                    >
-                      <option value="">Tất cả hạng bằng</option>
-                      {licenseClassOptions.map((cls) => (
-                        <option key={cls} value={cls}>
-                          Hạng {cls}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Số chỗ tối thiểu
-                    <select value={minSeats} onChange={(e) => setMinSeats(e.target.value)}>
-                      <option value="">Bất kỳ</option>
-                      <option value="2">Từ 2 chỗ</option>
-                      <option value="4">Từ 4 chỗ</option>
-                      <option value="5">Từ 5 chỗ</option>
-                      <option value="7">Từ 7 chỗ</option>
-                    </select>
-                  </label>
-                  <label>
-                    Hộp số
-                    <select
-                      value={transmissionFilter}
-                      onChange={(e) => setTransmissionFilter(e.target.value as typeof transmissionFilter)}
-                    >
-                      <option value="">Tất cả hộp số</option>
-                      <option value="AUTO">Số tự động</option>
-                      <option value="MANUAL">Số sàn</option>
-                    </select>
-                  </label>
-                  <label>
-                    Nhiên liệu
-                    <select
-                      value={fuelFilter}
-                      onChange={(e) => setFuelFilter(e.target.value as typeof fuelFilter)}
-                    >
-                      <option value="">Tất cả nhiên liệu</option>
-                      <option value="GASOLINE">Xăng</option>
-                      <option value="ELECTRIC">Xe điện</option>
-                      <option value="HYBRID">Hybrid</option>
-                      <option value="DIESEL">Dầu</option>
-                    </select>
-                  </label>
-                  <label>
-                    Cọc thế chấp tối đa
-                    <select value={maxDeposit} onChange={(e) => setMaxDeposit(e.target.value)}>
-                      <option value="">Không giới hạn</option>
-                      <option value="2000000">≤ 2.000.000đ</option>
-                      <option value="3000000">≤ 3.000.000đ</option>
-                      <option value="5000000">≤ 5.000.000đ</option>
-                    </select>
-                  </label>
-                  <label>
-                    Trang bị / Tiện ích
-                    <select value={featureFilter} onChange={(e) => setFeatureFilter(e.target.value)}>
-                      <option value="">Tất cả trang bị</option>
-                      <option value="Camera 360">Camera 360</option>
-                      <option value="ADAS">Hỗ trợ lái ADAS</option>
-                      <option value="CarPlay">Apple CarPlay</option>
-                      <option value="ABS">Phanh ABS</option>
-                      <option value="VETC">Thu phí tự động VETC</option>
-                    </select>
-                  </label>
-                  <label>
-                    Sắp xếp kết quả
-                    <select value={sortBy} onChange={(e) => setSortBy(e.target.value as SortOption)}>
-                      <option value="default">Đề xuất & Đánh giá cao</option>
-                      <option value="price_asc">Giá ngày: Thấp → Cao</option>
-                      <option value="price_desc">Giá ngày: Cao → Thấp</option>
-                      <option value="deposit_asc">Cọc thế chấp thấp nhất</option>
-                    </select>
-                  </label>
-                </div>
-                <div className="advanced-search-footer">
-                  <span className="muted-copy">
-                    Tìm thấy <strong>{vehicles.length}</strong> xe phù hợp với tiêu chí chi tiết
-                  </span>
-                  <button type="button" className="text-button" onClick={resetAdvancedFilters}>
-                    <RotateCcw size={14} /> Đặt lại bộ lọc
-                  </button>
-                </div>
-              </div>
-            )}
-          </section>
-
-          <div className="catalog-split">
-            <section className="catalog-main" aria-label="Danh sách xe trống lịch">
-              <div className="section-title-row">
-                <h2>Xe trống lịch ({vehicles.length})</h2>
-                <span>Đã loại trừ xe trùng lịch thuê & bảo dưỡng</span>
-              </div>
-
-              <Feedback loading={catalog.loading && !vehicles.length} />
-
-              <div className="vehicle-grid">
-                {vehicles.map((v) => {
-                  const isSelected = selectedVehicle?.id === v.id;
-                  return (
-                    <article
-                      key={v.id}
-                      className={`vehicle-option ${isSelected ? "selected" : ""}`}
-                      onClick={() => setSelectedVehicleId(v.id)}
-                    >
-                      <VehicleThumbnail vehicle={v} />
-                      <div className="vehicle-card-body">
-                        <div className="vehicle-card-header">
-                          <div>
-                            <h3>
-                              {v.brand} {v.model} ({v.year})
-                            </h3>
-                          </div>
-                          <span className="plate-pill">{v.plateNumber}</span>
-                        </div>
-
-                        <div className="vehicle-specs-row">
-                          <span className="spec-chip">
-                            <Users size={12} /> {v.seats} chỗ
-                          </span>
-                          <span className="spec-chip">{labels[v.transmission] ?? v.transmission}</span>
-                          <span className="spec-chip">
-                            <Fuel size={12} /> {labels[v.fuelType] ?? v.fuelType}
-                          </span>
-                          {v.dailyKmLimit && (
-                            <span className="spec-chip">
-                              <Gauge size={12} /> {v.dailyKmLimit}km/ngày
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="vehicle-location-line" title={v.pickupAddress}>
-                          <MapPin size={14} style={{ flexShrink: 0, color: "var(--brand)" }} />
-                          <span>{v.pickupAddress}</span>
-                        </div>
-
-                        <div className="vehicle-card-footer">
-                          <div className="vehicle-price-block">
-                            <strong>{money(v.dailyRate)}/ngày</strong>
-                            <small>
-                              {money(v.hourlyRate)}/giờ · Cọc {money(v.securityDepositAmount)}
-                            </small>
-                          </div>
-                          <div className="vehicle-card-actions" onClick={(e) => e.stopPropagation()}>
-                            <button
-                              type="button"
-                              className="secondary-button compact"
-                              onClick={() => void inspectVehicleDetail(v)}
-                            >
-                              <Eye size={14} /> Chi tiết
-                            </button>
-                            <button
-                              type="button"
-                              className={isSelected ? "primary-button compact" : "secondary-button compact"}
-                              onClick={() => setSelectedVehicleId(v.id)}
-                            >
-                              {isSelected ? (
-                                <>
-                                  <Check size={14} /> Đã chọn
-                                </>
-                              ) : (
-                                "Chọn xe"
-                              )}
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-
-              {!catalog.loading && !vehicles.length && (
-                <div className="surface-card empty-copy">
-                  Không có xe trống lịch phù hợp bộ lọc trong khung giờ này. Hãy thử mở rộng thời gian hoặc
-                  đổi phân khúc xe.
-                </div>
-              )}
-            </section>
-
-            <aside className="checkout-dock" aria-label="Bản đồ và tóm tắt đặt xe">
-              <div className="dock-map-box">
-                <MapCanvas
-                  vehicles={vehicles}
-                  selectedVehicleId={selectedVehicle?.id}
-                  onSelectVehicle={setSelectedVehicleId}
-                  pickup={
-                    selectedVehicle
-                      ? {
-                          address: selectedVehicle.pickupAddress,
-                          lat: Number(selectedVehicle.pickupLat),
-                          lng: Number(selectedVehicle.pickupLng)
-                        }
-                      : null
-                  }
-                  delivery={pickupMethod === "DELIVERY" ? deliveryPoint : null}
-                />
-              </div>
-
-              <form className="checkout-card live-form" onSubmit={bookRental} style={{ margin: 0 }}>
-                {selectedVehicle ? (
-                  <div className="selected-vehicle-banner">
-                    <div>
-                      <strong>
-                        {selectedVehicle.brand} {selectedVehicle.model} ({selectedVehicle.plateNumber})
-                      </strong>
-                      <small>
-                        {labels[selectedVehicle.ownershipType]} ·{" "}
-                        {selectedVehicle.ownershipType === "PLATFORM"
-                          ? "Duyệt tự động"
-                          : "Chủ xe duyệt nhanh"}
-                      </small>
-                    </div>
-                    <button
-                      type="button"
-                      className="text-button"
-                      onClick={() => void inspectVehicleDetail(selectedVehicle)}
-                    >
-                      Thông số
-                    </button>
-                  </div>
-                ) : (
-                  <p className="muted-copy">Chọn một xe từ danh sách để tính giá & đặt thuê.</p>
-                )}
-
-                <div className="segmented-control" role="group" aria-label="Phương thức nhận xe">
-                  <button
-                    type="button"
-                    className={pickupMethod === "SELF_PICKUP" ? "active" : ""}
-                    onClick={() => setPickupMethod("SELF_PICKUP")}
-                  >
-                    Nhận tại bãi/nhà xe
-                  </button>
-                  <button
-                    type="button"
-                    disabled={selectedVehicle ? !selectedVehicle.supportsDelivery : false}
-                    className={pickupMethod === "DELIVERY" ? "active" : ""}
-                    onClick={() => setPickupMethod("DELIVERY")}
-                  >
-                    Giao xe tận nơi
-                  </button>
-                </div>
-
-                {pickupMethod === "DELIVERY" && (
-                  <AddressAutocomplete
-                    label="Địa chỉ giao xe tận nơi"
-                    value={deliveryPoint}
-                    onChange={setDeliveryPoint}
-                  />
-                )}
-
-                <label className="check-label">
-                  <input
-                    type="checkbox"
-                    checked={includeTripInsurance}
-                    onChange={(e) => setIncludeTripInsurance(e.target.checked)}
-                  />
-                  <span>Bảo hiểm chuyến thuê (60.000đ/ngày, bảo vệ thân vỏ & tai nạn)</span>
-                </label>
-
-                <div className="promo-control">
-                  <input
-                    value={promoCode}
-                    onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
-                    placeholder="Mã giảm giá (vd: RENT10)"
-                  />
-                  <button
-                    type="button"
-                    className="secondary-button compact"
-                    onClick={() => setAppliedPromo(promoCode.trim())}
-                  >
-                    <Sparkles size={15} /> Áp dụng
-                  </button>
-                </div>
-
-                <div className="segmented-control payment-control" role="group" aria-label="Thanh toán">
-                  {(
-                    [
-                      ["WALLET", "Ví GoRent"],
-                      ["VIETQR", "VietQR"],
-                      ["CASH", "Tiền mặt"]
-                    ] as const
-                  ).map(([m, label]) => (
-                    <button
-                      type="button"
-                      key={m}
-                      className={paymentMethod === m ? "active" : ""}
-                      onClick={() => setPaymentMethod(m)}
-                    >
-                      <CreditCard size={14} /> {label}
-                    </button>
-                  ))}
-                </div>
-
-                <Feedback error={quoteError} loading={quoteBusy} />
-
-                {quote && (
-                  <div className="booking-total">
-                    <div>
-                      <span>
-                        Tiền thuê ({quote.duration.totalHours}h · {quote.duration.billableDays} ngày)
-                      </span>
-                      <strong>{money(quote.baseRentalFee)}</strong>
-                    </div>
-                    {quote.surchargeAmount > 0 && (
-                      <div>
-                        <span>Phụ phí cuối tuần / lễ</span>
-                        <strong>{money(quote.surchargeAmount)}</strong>
-                      </div>
-                    )}
-                    {quote.driverFee > 0 && (
-                      <div>
-                        <span>Phí tài xế riêng</span>
-                        <strong>{money(quote.driverFee)}</strong>
-                      </div>
-                    )}
-                    {quote.deliveryFee > 0 && (
-                      <div>
-                        <span>Phí giao xe ({quote.deliveryDistanceKm.toFixed(1)} km)</span>
-                        <strong>{money(quote.deliveryFee)}</strong>
-                      </div>
-                    )}
-                    <div>
-                      <span>Phí nền tảng + Bảo hiểm</span>
-                      <strong>{money(quote.platformServiceFee + quote.tripInsuranceFee)}</strong>
-                    </div>
-                    {quote.discountAmount > 0 && (
-                      <div>
-                        <span>Khuyến mãi {appliedPromo}</span>
-                        <strong style={{ color: "var(--brand-strong)" }}>
-                          −{money(quote.discountAmount)}
-                        </strong>
-                      </div>
-                    )}
-                    <div className="total-highlight">
-                      <span>
-                        Tổng tiền thuê dự kiến <small>(VAT {money(quote.vatAmount)})</small>
-                      </span>
-                      <strong>{money(quote.estimatedRentalTotal)}</strong>
-                    </div>
-                    <div className="deposit-highlight">
-                      <span>
-                        <ShieldCheck size={14} style={{ verticalAlign: "text-bottom", marginRight: 4 }} />
-                        Cọc thế chấp hoàn lại
-                      </span>
-                      <strong>{money(quote.securityDepositAmount)}</strong>
-                    </div>
-                  </div>
-                )}
-
-                {kycBlocked && (
-                  <div
-                    className="error-line"
-                    style={{ margin: 0, justifyContent: "space-between", alignItems: "center" }}
-                  >
-                    <span>{kycWarningText}</span>
-                    <button type="button" className="text-button" onClick={() => setTab("kyc")}>
-                      Nộp KYC ngay
-                    </button>
-                  </div>
-                )}
-
-                <button
-                  className="primary-button booking-submit"
-                  disabled={submitBusy || !selectedVehicle || !quote || kycBlocked}
-                >
-                  Xác nhận đặt thuê xe {quote ? `(${money(quote.estimatedRentalTotal)})` : ""}
-                </button>
-              </form>
-            </aside>
+            <nav className="hidden xl:flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setTab("search");
+                }}
+                className={`px-3.5 py-2 font-label-md text-label-md rounded-xl transition-colors cursor-pointer ${
+                  tab === "search" || tab === "detail"
+                    ? "bg-surface-container-high text-on-surface font-bold"
+                    : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
+                }`}
+              >
+                Tìm xe
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setRentalMode("SELF_DRIVE");
+                  setTab("search");
+                }}
+                className={`px-3.5 py-2 font-label-md text-label-md rounded-xl transition-colors cursor-pointer ${
+                  tab === "search" && rentalMode === "SELF_DRIVE"
+                    ? "text-secondary font-bold"
+                    : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
+                }`}
+              >
+                Thuê xe tự lái
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setRentalMode("WITH_DRIVER");
+                  setTab("search");
+                }}
+                className={`px-3.5 py-2 font-label-md text-label-md rounded-xl transition-colors cursor-pointer ${
+                  tab === "search" && rentalMode === "WITH_DRIVER"
+                    ? "text-secondary font-bold"
+                    : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
+                }`}
+              >
+                Xe có tài xế
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab("private-driver")}
+                className={`px-3.5 py-2 font-label-md text-label-md rounded-xl transition-colors cursor-pointer flex items-center gap-1.5 ${
+                  tab === "private-driver"
+                    ? "bg-secondary-container text-on-secondary-container font-bold"
+                    : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
+                }`}
+              >
+                <span className="material-symbols-outlined text-[16px]">badge</span>
+                <span>Tài xế riêng</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPromotionCode("PRESTIGE10");
+                  setNotice("Ưu đãi Prestige: Nhập mã PRESTIGE10 khi đặt xe để nhận giảm 10% phí thuê!");
+                  setTab("search");
+                }}
+                className="px-3.5 py-2 font-label-md text-label-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors rounded-xl cursor-pointer"
+              >
+                Ưu đãi
+              </button>
+            </nav>
           </div>
 
-          <CustomerGuideSections />
-        </>
-      )}
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => requireAuthTab("rentals")}
+              className={`hidden md:flex items-center gap-2 px-3.5 py-2 rounded-xl font-label-md text-sm transition-colors cursor-pointer ${
+                tab === "rentals"
+                  ? "bg-primary-container text-secondary-fixed font-bold"
+                  : "bg-surface-container hover:bg-surface-container-high text-on-surface"
+              }`}
+            >
+              <span className="material-symbols-outlined text-[18px] text-secondary">luggage</span>
+              <span>Chuyến đi của tôi ({rentals.length})</span>
+            </button>
 
-      {tab === "rentals" && (
-        <CustomerRentalsTab
-          rentals={rentals.data ?? []}
-          displayedRental={displayedRental}
-          onSelectRental={setSelectedRental}
-          onAction={runRentalAction}
-          busy={submitBusy}
-          toIsoWithOffset={toIsoWithOffset}
-        />
-      )}
+            <button
+              type="button"
+              onClick={() => requireAuthTab("kyc")}
+              className={`hidden md:flex items-center gap-1.5 px-3.5 py-2 rounded-xl font-label-md text-sm transition-colors cursor-pointer ${
+                tab === "kyc"
+                  ? "bg-primary-container text-secondary-fixed font-bold"
+                  : "bg-surface-container hover:bg-surface-container-high text-on-surface"
+              }`}
+            >
+              <span className="material-symbols-outlined text-[18px] text-secondary">verified_user</span>
+              <span>KYC &amp; Ví</span>
+            </button>
 
-      {tab === "kyc" && <CustomerKycTab docs={docs.data ?? []} onSubmit={submitKyc} busy={submitBusy} />}
+            <PortalUserMenu variant="compact" />
+          </div>
+        </div>
 
-      {tab === "wallet" && wallet.data && (
-        <CustomerWalletTab
-          wallet={wallet.data}
-          topUpAmount={topUpAmount}
-          setTopUpAmount={setTopUpAmount}
-          onTopUp={createTopUp}
-          busy={submitBusy}
-        />
-      )}
+        {/* Mobile quick nav */}
+        <div className="xl:hidden flex items-center gap-1.5 px-4 pb-2.5 overflow-x-auto no-scrollbar">
+          {[
+            { id: "home" as const, label: "Trang chủ" },
+            { id: "search" as const, label: "Tìm xe" },
+            { id: "private-driver" as const, label: "Tài xế riêng" },
+            { id: "rentals" as const, label: "Chuyến đi" },
+            { id: "kyc" as const, label: "KYC & Ví" }
+          ].map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => requireAuthTab(m.id)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer ${
+                tab === m.id
+                  ? "bg-primary-container text-secondary-fixed"
+                  : "bg-surface-container-low text-on-surface-variant"
+              }`}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+      </header>
 
-      {inspectedVehicle && (
-        <VehicleDetailModal
-          vehicle={inspectedVehicle}
-          selected={selectedVehicle?.id === inspectedVehicle.id}
-          onSelect={() => setSelectedVehicleId(inspectedVehicle.id)}
-          close={() => setInspectedVehicle(null)}
-        />
-      )}
+      <main className="w-full pt-28 xl:pt-20 flex-1">
+        {(notice || error) && (
+          <div className="max-w-7xl mx-auto px-6 lg:px-12 pt-4 space-y-2">
+            {notice && <p className="inline-success">{notice}</p>}
+            <Feedback error={error} />
+          </div>
+        )}
+
+        {/* TAB 1: HOME LANDING */}
+        {tab === "home" && (
+          <CustomerHomeView
+            vehicles={vehicles}
+            vehicleTypes={vehicleTypes}
+            defaultStartAt={startAt}
+            defaultEndAt={endAt}
+            onExploreCatalog={(filters) => {
+              if (filters?.rentalMode) setRentalMode(filters.rentalMode);
+              if (filters?.vehicleTypeId !== undefined) setVehicleTypeId(filters.vehicleTypeId);
+              if (filters?.address) setSearchAddress(filters.address);
+              if (filters?.startAt) setStartAt(filters.startAt);
+              if (filters?.endAt) setEndAt(filters.endAt);
+              setTab("search");
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
+            onOpenPrivateDriver={(preset) => {
+              if (preset?.pickup) setPrivatePickupPreset(preset.pickup);
+              setTab("private-driver");
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
+            onSelectVehicle={openDetail}
+          />
+        )}
+
+        {/* TAB 2: CATALOG SEARCH & MAP (Stitch KH-03 exact structure) */}
+        {tab === "search" && (
+          <div className="flex flex-col w-full bg-surface">
+            {/* Sticky Search Strip / Top Filter Dock */}
+            <section className="sticky top-20 z-40 bg-surface/90 backdrop-blur-xl shadow-sm px-4 lg:px-10 py-3.5 transition-all">
+              <div className="max-w-7xl mx-auto flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-3">
+                {/* Primary Inputs Group */}
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-2 flex-1 items-center">
+                  {/* Location Picker */}
+                  <div className="md:col-span-4 relative">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowLocationEdit((v) => !v);
+                        setShowScheduleEdit(false);
+                      }}
+                      className="w-full text-left bg-surface-container-lowest rounded-xl p-2.5 flex items-center gap-3 shadow-sm hover:shadow transition-shadow cursor-pointer"
+                    >
+                      <div className="w-9 h-9 rounded-lg bg-surface-container-low flex items-center justify-center text-secondary shrink-0">
+                        <span className="material-symbols-outlined text-[20px]">location_on</span>
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <span className="block font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
+                          Địa điểm nhận xe
+                        </span>
+                        <div className="flex items-center justify-between">
+                          <span className="font-title-md text-title-md text-on-surface truncate">
+                            {searchAddress?.address || "TP. Hồ Chí Minh"}
+                          </span>
+                          <span className="material-symbols-outlined text-on-surface-variant text-[18px]">
+                            unfold_more
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+                    {showLocationEdit && (
+                      <div className="absolute left-0 top-full mt-2 w-full sm:w-80 bg-surface-container-lowest rounded-xl p-4 shadow-xl border border-outline-variant/30 z-50 space-y-2">
+                        <AddressAutocomplete
+                          label="Nhập điểm nhận xe"
+                          value={searchAddress}
+                          onChange={(pt) => {
+                            setSearchAddress(pt);
+                          }}
+                          required={false}
+                        />
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => setShowLocationEdit(false)}
+                            className="px-3 py-1 rounded-lg bg-primary text-secondary-fixed text-xs font-bold cursor-pointer"
+                          >
+                            Xong
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Schedule / Date & Time Selector */}
+                  <div className="md:col-span-5 relative">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowScheduleEdit((v) => !v);
+                        setShowLocationEdit(false);
+                      }}
+                      className="w-full text-left bg-surface-container-lowest rounded-xl p-2.5 flex items-center gap-3 shadow-sm hover:shadow transition-shadow cursor-pointer"
+                    >
+                      <div className="w-9 h-9 rounded-lg bg-surface-container-low flex items-center justify-center text-secondary shrink-0">
+                        <span className="material-symbols-outlined text-[20px]">calendar_month</span>
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between">
+                          <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
+                            Thời gian thuê
+                          </span>
+                          <span className="font-label-sm text-label-sm text-secondary font-semibold bg-secondary-fixed/30 px-2 py-0.5 rounded-full">
+                            {rentalDaysCount} ngày
+                          </span>
+                        </div>
+                        <div className="font-title-md text-title-md text-on-surface truncate">
+                          {startAt.replace("T", " ").slice(5)} → {endAt.replace("T", " ").slice(5)}
+                        </div>
+                      </div>
+                    </button>
+                    {showScheduleEdit && (
+                      <div className="absolute left-0 top-full mt-2 w-full sm:w-96 bg-surface-container-lowest rounded-xl p-4 shadow-xl border border-outline-variant/30 z-50 space-y-3">
+                        <div className="space-y-1">
+                          <span className="text-[11px] font-bold uppercase text-on-surface-variant">
+                            Nhận xe
+                          </span>
+                          <input
+                            type="datetime-local"
+                            value={startAt}
+                            onChange={(e) => setStartAt(e.target.value)}
+                            className="w-full px-3 py-2 rounded-lg bg-surface-container-low text-xs text-on-surface"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <span className="text-[11px] font-bold uppercase text-on-surface-variant">
+                            Trả xe
+                          </span>
+                          <input
+                            type="datetime-local"
+                            value={endAt}
+                            onChange={(e) => setEndAt(e.target.value)}
+                            className="w-full px-3 py-2 rounded-lg bg-surface-container-low text-xs text-on-surface"
+                          />
+                        </div>
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => setShowScheduleEdit(false)}
+                            className="px-3 py-1 rounded-lg bg-primary text-secondary-fixed text-xs font-bold cursor-pointer"
+                          >
+                            Áp dụng
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Service Sub-mode Tabs */}
+                  <div className="md:col-span-3 bg-surface-container-low p-1 rounded-xl flex items-center justify-between gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setRentalMode("SELF_DRIVE")}
+                      className={`flex-1 py-2 px-2 text-center rounded-lg font-label-md text-label-md transition-all cursor-pointer ${
+                        rentalMode === "SELF_DRIVE"
+                          ? "bg-surface-container-lowest text-on-surface shadow-sm font-bold"
+                          : "text-on-surface-variant hover:text-on-surface"
+                      }`}
+                    >
+                      Tự lái
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRentalMode("WITH_DRIVER")}
+                      className={`flex-1 py-2 px-2 text-center rounded-lg font-label-md text-label-md transition-all cursor-pointer ${
+                        rentalMode === "WITH_DRIVER"
+                          ? "bg-surface-container-lowest text-on-surface shadow-sm font-bold"
+                          : "text-on-surface-variant hover:text-on-surface"
+                      }`}
+                    >
+                      Có tài
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTab("private-driver")}
+                      className="flex-1 py-2 px-1 text-center rounded-lg text-on-surface-variant hover:text-on-surface font-label-md text-label-md transition-all truncate cursor-pointer"
+                    >
+                      Tài xế riêng
+                    </button>
+                  </div>
+                </div>
+
+                {/* Action Cluster: View Toggle & Re-search CTA */}
+                <div className="flex items-center gap-2 shrink-0">
+                  <div className="bg-surface-container-lowest p-1 rounded-xl flex items-center shadow-sm">
+                    <button
+                      type="button"
+                      onClick={() => setViewMode("LIST")}
+                      title="Xem dạng danh sách"
+                      className={`px-3 py-2 rounded-lg flex items-center gap-1.5 font-label-md text-label-md transition-all cursor-pointer ${
+                        viewMode === "LIST"
+                          ? "bg-primary text-on-primary shadow-sm"
+                          : "text-on-surface-variant hover:text-on-surface"
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-[18px]">view_agenda</span>
+                      <span className="hidden sm:inline">Danh sách</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setViewMode("MAP")}
+                      title="Xem trên bản đồ"
+                      className={`px-3 py-2 rounded-lg flex items-center gap-1.5 font-label-md text-label-md transition-all cursor-pointer ${
+                        viewMode === "MAP"
+                          ? "bg-primary text-on-primary shadow-sm"
+                          : "text-on-surface-variant hover:text-on-surface"
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-[18px]">explore</span>
+                      <span className="hidden sm:inline">Bản đồ</span>
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => void vehiclesRes.reload()}
+                    className="px-6 py-3 rounded-xl bg-primary text-secondary-fixed hover:bg-inverse-surface active:scale-[0.98] font-title-md text-title-md flex items-center gap-2 shadow-md hover:shadow-lg transition-all cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[20px]">search</span>
+                    <span>Tìm lại</span>
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            {/* Main Exploration Workspace: 12-Column Responsive Layout */}
+            <div className="max-w-7xl mx-auto px-4 lg:px-10 py-8 w-full">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+                {/* LEFT COLUMN: ADVANCED FILTER RAIL (3 cols / 25%) */}
+                <aside className="lg:col-span-3 flex flex-col gap-6">
+                  <div className="bg-surface-container-lowest rounded-xl p-5 shadow-sm space-y-6">
+                    {/* Filter Header */}
+                    <div className="flex items-center justify-between pb-3">
+                      <div className="flex items-center gap-2">
+                        <span className="material-symbols-outlined text-secondary text-[22px]">tune</span>
+                        <h2 className="font-title-lg text-title-lg text-on-surface">Bộ lọc nâng cao</h2>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSourcePlatform(true);
+                          setSourcePartner(true);
+                          setVehicleTypeId("");
+                          setTransmissionFilter("");
+                          setFuelFilter("");
+                          setMaxDailyRate(10_000_000);
+                          setPolicyFreeDelivery(true);
+                          setPolicyFreeCancel(true);
+                          setPolicyNoMortgage(false);
+                        }}
+                        className="font-label-sm text-label-sm text-secondary hover:underline uppercase tracking-wider cursor-pointer"
+                      >
+                        Xóa tất cả
+                      </button>
+                    </div>
+
+                    {/* Section: Fleet Source (Nguồn phương tiện) */}
+                    <div className="space-y-3 pt-2">
+                      <span className="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider block">
+                        Nguồn phương tiện
+                      </span>
+                      <div className="space-y-2.5">
+                        <label className="flex items-start gap-3 p-2.5 rounded-lg hover:bg-surface-container-low transition-colors cursor-pointer group">
+                          <input
+                            type="checkbox"
+                            checked={sourcePlatform}
+                            onChange={(e) => setSourcePlatform(e.target.checked)}
+                            className="mt-0.5 w-4 h-4 rounded text-primary focus:ring-0 cursor-pointer accent-primary"
+                          />
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-title-md text-title-md text-on-surface">
+                                GoRent Official
+                              </span>
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-secondary-fixed/50 text-on-secondary-fixed text-[10px] font-bold tracking-tight">
+                                <span className="material-symbols-outlined text-[11px]">verified</span>
+                                SÀN
+                              </span>
+                            </div>
+                            <p className="font-body-sm text-body-sm text-on-surface-variant">
+                              Xe công ty quản lý, bảo dưỡng khắt khe
+                            </p>
+                          </div>
+                        </label>
+
+                        <label className="flex items-start gap-3 p-2.5 rounded-lg hover:bg-surface-container-low transition-colors cursor-pointer group">
+                          <input
+                            type="checkbox"
+                            checked={sourcePartner}
+                            onChange={(e) => setSourcePartner(e.target.checked)}
+                            className="mt-0.5 w-4 h-4 rounded text-primary focus:ring-0 cursor-pointer accent-primary"
+                          />
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-title-md text-title-md text-on-surface">
+                                Đối tác Partner
+                              </span>
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-[10px] font-bold">
+                                KIỂM DUYỆT
+                              </span>
+                            </div>
+                            <p className="font-body-sm text-body-sm text-on-surface-variant">
+                              Xe đối tác cá nhân &amp; doanh nghiệp uy tín
+                            </p>
+                          </div>
+                        </label>
+                      </div>
+                    </div>
+
+                    {/* Section: Vehicle Categories & Segments */}
+                    <div className="space-y-3 pt-2">
+                      <span className="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider block">
+                        Phân khúc &amp; Loại xe
+                      </span>
+                      <div className="space-y-2">
+                        {vehicleTypes.map((t) => {
+                          const checked = vehicleTypeId === t.id;
+                          const count = vehicles.filter((v) => v.vehicleType.id === t.id).length;
+                          return (
+                            <label
+                              key={t.id}
+                              className={`flex items-center justify-between p-2 rounded-lg transition-colors cursor-pointer ${
+                                checked ? "bg-surface-container-low" : "hover:bg-surface-container-low"
+                              }`}
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => setVehicleTypeId(checked ? "" : t.id)}
+                                  className="w-4 h-4 rounded accent-primary cursor-pointer"
+                                />
+                                <span
+                                  className={`font-body-md text-body-md text-on-surface truncate ${
+                                    checked ? "font-semibold" : ""
+                                  }`}
+                                >
+                                  {t.name} ({t.capacity} chỗ)
+                                </span>
+                              </div>
+                              <span
+                                className={`font-label-sm text-label-sm ${
+                                  checked ? "text-secondary font-bold" : "text-on-surface-variant"
+                                }`}
+                              >
+                                {count}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Section: Daily Price Slider Range */}
+                    <div className="space-y-3 pt-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider">
+                          Khoảng giá / ngày
+                        </span>
+                        <span className="font-label-md text-label-md text-secondary font-bold">
+                          Tối đa {(maxDailyRate / 1_000_000).toFixed(1).replace(".0", "")} Tr
+                        </span>
+                      </div>
+                      <div className="space-y-2">
+                        <input
+                          type="range"
+                          min={600_000}
+                          max={10_000_000}
+                          step={200_000}
+                          value={maxDailyRate}
+                          onChange={(e) => setMaxDailyRate(Number(e.target.value))}
+                          className="w-full accent-primary h-1.5 bg-surface-container rounded-lg cursor-pointer"
+                        />
+                        <div className="flex items-center justify-between font-label-sm text-label-sm text-on-surface-variant">
+                          <span>600.000 đ</span>
+                          <span>5.000.000 đ</span>
+                          <span>10.000.000 đ</span>
+                        </div>
+                      </div>
+                      <div className="bg-surface-container-low p-2.5 rounded-lg flex items-center justify-between">
+                        <div className="text-left">
+                          <span className="block text-[11px] text-on-surface-variant">Từ</span>
+                          <span className="font-title-md text-title-md text-on-surface font-semibold">
+                            600K
+                          </span>
+                        </div>
+                        <span className="material-symbols-outlined text-on-surface-variant text-[16px]">
+                          arrow_forward
+                        </span>
+                        <div className="text-right">
+                          <span className="block text-[11px] text-on-surface-variant">Đến</span>
+                          <span className="font-title-md text-title-md text-secondary font-bold">
+                            {Math.round(maxDailyRate / 1000).toLocaleString("vi-VN")}K / ngày
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Section: Transmission (Hộp số truyền động) */}
+                    <div className="space-y-3 pt-2">
+                      <span className="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider block">
+                        Hộp số truyền động
+                      </span>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTransmissionFilter(transmissionFilter === "AUTO" ? "" : "AUTO")
+                          }
+                          className={`p-2.5 rounded-xl text-center cursor-pointer flex flex-col items-center gap-1 transition-all ${
+                            transmissionFilter === "AUTO"
+                              ? "bg-surface-container-low ring-1 ring-primary"
+                              : "bg-surface-container-lowest hover:bg-surface-container-low"
+                          }`}
+                        >
+                          <span
+                            className={`material-symbols-outlined text-[20px] ${
+                              transmissionFilter === "AUTO" ? "text-primary" : "text-on-surface-variant"
+                            }`}
+                          >
+                            auto_transmission
+                          </span>
+                          <span
+                            className={`font-label-md text-label-md ${
+                              transmissionFilter === "AUTO"
+                                ? "text-on-surface font-semibold"
+                                : "text-on-surface-variant"
+                            }`}
+                          >
+                            Số tự động (AT)
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTransmissionFilter(transmissionFilter === "MANUAL" ? "" : "MANUAL")
+                          }
+                          className={`p-2.5 rounded-xl text-center cursor-pointer flex flex-col items-center gap-1 transition-all ${
+                            transmissionFilter === "MANUAL"
+                              ? "bg-surface-container-low ring-1 ring-primary"
+                              : "bg-surface-container-lowest hover:bg-surface-container-low"
+                          }`}
+                        >
+                          <span
+                            className={`material-symbols-outlined text-[20px] ${
+                              transmissionFilter === "MANUAL" ? "text-primary" : "text-on-surface-variant"
+                            }`}
+                          >
+                            settings
+                          </span>
+                          <span
+                            className={`font-label-md text-label-md ${
+                              transmissionFilter === "MANUAL"
+                                ? "text-on-surface font-semibold"
+                                : "text-on-surface-variant"
+                            }`}
+                          >
+                            Số sàn (MT)
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Section: Fuel Type (Nhiên liệu) */}
+                    <div className="space-y-3 pt-2">
+                      <span className="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider block">
+                        Nhiên liệu
+                      </span>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setFuelFilter(fuelFilter === "GASOLINE" ? "" : "GASOLINE")}
+                          className={`py-2 px-2 rounded-lg text-center cursor-pointer font-label-sm text-label-sm flex items-center justify-center gap-1 transition-colors ${
+                            fuelFilter === "GASOLINE"
+                              ? "bg-surface-container text-on-surface font-semibold"
+                              : "bg-surface-container-low hover:bg-surface-container text-on-surface-variant"
+                          }`}
+                        >
+                          <span className="material-symbols-outlined text-[15px] text-secondary">
+                            local_gas_station
+                          </span>
+                          Xăng
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFuelFilter(fuelFilter === "DIESEL" ? "" : "DIESEL")}
+                          className={`py-2 px-2 rounded-lg text-center cursor-pointer font-label-sm text-label-sm flex items-center justify-center gap-1 transition-colors ${
+                            fuelFilter === "DIESEL"
+                              ? "bg-surface-container text-on-surface font-semibold"
+                              : "bg-surface-container-low hover:bg-surface-container text-on-surface-variant"
+                          }`}
+                        >
+                          <span className="material-symbols-outlined text-[15px]">oil_barrel</span>
+                          Dầu
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFuelFilter(fuelFilter === "ELECTRIC" ? "" : "ELECTRIC")}
+                          className={`py-2 px-2 rounded-lg text-center cursor-pointer font-label-sm text-label-sm flex items-center justify-center gap-1 transition-colors ${
+                            fuelFilter === "ELECTRIC"
+                              ? "bg-surface-container text-on-surface font-semibold"
+                              : "bg-surface-container-low hover:bg-surface-container text-on-surface-variant"
+                          }`}
+                        >
+                          <span className="material-symbols-outlined text-[15px] text-on-tertiary-container">
+                            electric_bolt
+                          </span>
+                          Điện EV
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Section: Handover & Guarantee Preferences */}
+                    <div className="space-y-3 pt-2">
+                      <span className="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider block">
+                        Chính sách ưu tiên
+                      </span>
+                      <div className="space-y-2">
+                        <label className="flex items-center gap-3 p-1.5 rounded-lg hover:bg-surface-container-low transition-colors cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={policyFreeDelivery}
+                            onChange={(e) => setPolicyFreeDelivery(e.target.checked)}
+                            className="w-4 h-4 rounded accent-primary"
+                          />
+                          <span className="font-body-sm text-body-sm text-on-surface">
+                            Giao xe tận nơi miễn phí 5km
+                          </span>
+                        </label>
+                        <label className="flex items-center gap-3 p-1.5 rounded-lg hover:bg-surface-container-low transition-colors cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={policyFreeCancel}
+                            onChange={(e) => setPolicyFreeCancel(e.target.checked)}
+                            className="w-4 h-4 rounded accent-primary"
+                          />
+                          <span className="font-body-sm text-body-sm text-on-surface">
+                            Miễn phí hoàn hủy trước 48h
+                          </span>
+                        </label>
+                        <label className="flex items-center gap-3 p-1.5 rounded-lg hover:bg-surface-container-low transition-colors cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={policyNoMortgage}
+                            onChange={(e) => setPolicyNoMortgage(e.target.checked)}
+                            className="w-4 h-4 rounded accent-primary"
+                          />
+                          <span className="font-body-sm text-body-sm text-on-surface">
+                            Không cần thế chấp tài sản lớn
+                          </span>
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Concierge Hotline Callout Box */}
+                  <div className="bg-surface-container rounded-xl p-5 flex items-start gap-4">
+                    <div className="w-10 h-10 rounded-xl bg-primary text-secondary-fixed flex items-center justify-center shrink-0">
+                      <span className="material-symbols-outlined text-[20px]">phone_in_talk</span>
+                    </div>
+                    <div className="space-y-1">
+                      <h4 className="font-title-md text-title-md text-on-surface">
+                        Cần xe gấp theo đoàn?
+                      </h4>
+                      <p className="font-body-sm text-body-sm text-on-surface-variant">
+                        Chuyên viên hỗ trợ chuẩn bị xe chỉ trong 30 phút.
+                      </p>
+                      <a
+                        href="tel:19008899"
+                        className="inline-block font-label-md text-label-md text-secondary font-bold pt-1 hover:underline"
+                      >
+                        1900 8899 (Phím 1)
+                      </a>
+                    </div>
+                  </div>
+                </aside>
+
+                {/* RIGHT COLUMN: FLEET GRID (9 cols / 75%) */}
+                <section className="lg:col-span-9 flex flex-col gap-6">
+                  {/* Results Bar: Count + Dynamic Sorter */}
+                  <div className="bg-surface-container-lowest rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
+                    <div className="flex items-center gap-2">
+                      <div className="w-2.5 h-2.5 rounded-full bg-secondary" />
+                      <span className="font-title-md text-title-md text-on-surface">
+                        Tìm thấy{" "}
+                        <strong className="text-secondary font-headline-sm">
+                          {filteredCatalog.length}
+                        </strong>{" "}
+                        phương tiện phù hợp tại{" "}
+                        <span className="underline decoration-secondary/40 underline-offset-4">
+                          {searchAddress?.address || "TP. Hồ Chí Minh"}
+                        </span>
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2 self-end sm:self-center">
+                      <span className="font-body-sm text-body-sm text-on-surface-variant whitespace-nowrap">
+                        Sắp xếp theo:
+                      </span>
+                      <div className="relative">
+                        <select
+                          value={sortBy}
+                          onChange={(e) =>
+                            setSortBy(
+                              e.target.value as "RATING" | "PRICE_ASC" | "PRICE_DESC" | "YEAR_DESC"
+                            )
+                          }
+                          className="appearance-none bg-surface-container-low text-on-surface font-label-md text-label-md rounded-xl pl-3 pr-8 py-2 focus:outline-none cursor-pointer"
+                        >
+                          <option value="RATING">Đánh giá cao nhất</option>
+                          <option value="PRICE_ASC">Giá: Thấp đến cao</option>
+                          <option value="PRICE_DESC">Giá: Cao đến thấp</option>
+                          <option value="YEAR_DESC">Xe đời mới nhất (2023-2024)</option>
+                        </select>
+                        <span className="material-symbols-outlined absolute right-2 top-2.5 text-on-surface-variant pointer-events-none text-[18px]">
+                          keyboard_arrow_down
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <Feedback
+                    error={vehiclesRes.error}
+                    loading={vehiclesRes.loading && !vehicles.length}
+                  />
+
+                  {viewMode === "MAP" ? (
+                    <div className="h-[520px] rounded-2xl overflow-hidden shadow-md bg-surface-container-lowest p-2">
+                      <MapCanvas
+                        pickup={searchAddress}
+                        vehicles={filteredCatalog}
+                        selectedVehicleId={detailVehicleId ?? undefined}
+                        onSelectVehicle={openDetail}
+                      />
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+                      {pagedCatalog.map((v) => {
+                        const img = v.images?.[0]?.imageUrl || FALLBACK_CAR_IMAGE;
+                        const isFav = Boolean(favorites[v.id]);
+                        return (
+                          <article
+                            key={v.id}
+                            className="group bg-surface-container-lowest rounded-xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col"
+                          >
+                            {/* Media Viewport */}
+                            <div className="relative h-48 w-full bg-surface-container-high overflow-hidden">
+                              <img
+                                src={img}
+                                alt={`${v.brand} ${v.model}`}
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                              />
+                              {/* Floating Brand Badges */}
+                              <div className="absolute top-3 left-3 flex flex-col gap-1.5 items-start">
+                                {v.ownershipType === "PLATFORM" ? (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-primary/85 backdrop-blur-md text-secondary-fixed text-[11px] font-bold tracking-wide shadow-sm">
+                                    <span className="material-symbols-outlined text-[13px] text-secondary">
+                                      verified
+                                    </span>
+                                    GoRent Official
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-lowest/90 backdrop-blur-md text-primary text-[11px] font-bold tracking-wide shadow-sm">
+                                    <span className="material-symbols-outlined text-[13px] text-secondary">
+                                      handshake
+                                    </span>
+                                    Đối tác Partner
+                                  </span>
+                                )}
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-surface-container-lowest/90 backdrop-blur-md text-on-surface text-[10px] font-semibold shadow-sm">
+                                  {v.supportedModes === "BOTH"
+                                    ? "Tự lái / Có tài"
+                                    : v.supportedModes === "WITH_DRIVER"
+                                      ? "Có tài / VIP"
+                                      : "Tự lái"}
+                                </span>
+                              </div>
+                              {/* Wishlist Heart */}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setFavorites((prev) => ({ ...prev, [v.id]: !prev[v.id] }))
+                                }
+                                aria-label="Lưu xe yêu thích"
+                                className={`absolute top-3 right-3 w-8 h-8 rounded-full bg-surface-container-lowest/80 backdrop-blur-md flex items-center justify-center transition-colors cursor-pointer ${
+                                  isFav ? "text-error" : "text-on-surface hover:text-error"
+                                }`}
+                              >
+                                <span
+                                  className={`material-symbols-outlined text-[18px] ${
+                                    isFav ? "ms-fill" : ""
+                                  }`}
+                                >
+                                  favorite
+                                </span>
+                              </button>
+                              {/* Rating Chip */}
+                              <div className="absolute bottom-3 right-3 px-2 py-1 rounded-lg bg-surface-container-lowest/90 backdrop-blur-md flex items-center gap-1 shadow-sm">
+                                <span className="material-symbols-outlined ms-fill text-secondary text-[14px]">
+                                  star
+                                </span>
+                                <span className="font-label-sm text-label-sm text-on-surface font-bold">
+                                  {Number(v.ratingAvg || 4.9).toFixed(1)}
+                                </span>
+                                <span className="text-[10px] text-on-surface-variant">
+                                  ({v.totalRentals || 92})
+                                </span>
+                              </div>
+                            </div>
+
+                            {/* Vehicle Content */}
+                            <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
+                              <div>
+                                <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider block">
+                                  {v.vehicleType.name}
+                                </span>
+                                <h3 className="font-title-lg text-title-lg text-on-surface font-bold group-hover:text-secondary transition-colors line-clamp-1">
+                                  {v.brand} {v.model} {v.year}
+                                </h3>
+                              </div>
+
+                              {/* Specification Micro-Grid */}
+                              <div className="grid grid-cols-3 gap-2 py-2 bg-surface-container-low rounded-lg p-2.5">
+                                <div className="flex items-center gap-1.5 text-on-surface-variant">
+                                  <span className="material-symbols-outlined text-[16px] text-secondary">
+                                    airline_seat_recline_normal
+                                  </span>
+                                  <span className="font-body-sm text-body-sm truncate">
+                                    {v.seats} Chỗ
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1.5 text-on-surface-variant">
+                                  <span className="material-symbols-outlined text-[16px] text-secondary">
+                                    auto_transmission
+                                  </span>
+                                  <span className="font-body-sm text-body-sm truncate">
+                                    {v.transmission === "MANUAL" ? "Số sàn" : "Tự động"}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1.5 text-on-surface-variant">
+                                  <span className="material-symbols-outlined text-[16px] text-secondary">
+                                    {v.fuelType === "ELECTRIC"
+                                      ? "electric_bolt"
+                                      : "local_gas_station"}
+                                  </span>
+                                  <span className="font-body-sm text-body-sm truncate">
+                                    {v.fuelType === "ELECTRIC"
+                                      ? "Điện"
+                                      : v.fuelType === "DIESEL"
+                                        ? "Dầu"
+                                        : "Xăng"}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {/* Pricing & CTA Anchor */}
+                              <div className="flex items-end justify-between pt-2">
+                                <div>
+                                  <span className="block text-[11px] text-on-surface-variant">
+                                    Giá ưu đãi
+                                  </span>
+                                  <div className="flex items-baseline gap-1">
+                                    <span className="font-headline-sm text-headline-sm text-on-surface font-bold">
+                                      {money(v.dailyRate)}
+                                    </span>
+                                    <span className="font-body-sm text-body-sm text-on-surface-variant">
+                                      /ngày
+                                    </span>
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => openDetail(v.id)}
+                                  className="px-4 py-2 rounded-xl bg-primary text-on-primary hover:bg-inverse-surface font-label-md text-label-md shadow-sm transition-all cursor-pointer"
+                                >
+                                  Xem chi tiết
+                                </button>
+                              </div>
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Trust & Technical Support Guarantee Banner */}
+                  <div className="bg-surface-container-low rounded-xl p-6 flex flex-col md:flex-row items-center justify-between gap-6 shadow-sm">
+                    <div className="flex items-center gap-4">
+                      <div className="w-12 h-12 rounded-xl bg-primary text-secondary-fixed flex items-center justify-center shrink-0">
+                        <span className="material-symbols-outlined text-[24px]">verified_user</span>
+                      </div>
+                      <div>
+                        <h4 className="font-title-lg text-title-lg text-on-surface font-bold">
+                          Bảo hiểm 2 chiều MIC &amp; Hỗ trợ cứu hộ 24/7 toàn quốc
+                        </h4>
+                        <p className="font-body-md text-body-md text-on-surface-variant">
+                          100% dòng xe được kiểm định 45 hạng mục kỹ thuật an toàn trước khi bàn giao.
+                          Miễn phí đổi xe tương đương nếu phát sinh sự cố.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <span className="font-label-sm text-label-sm text-secondary font-bold bg-surface-container-lowest px-3 py-1.5 rounded-full shadow-sm">
+                        An tâm hành trình
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Accessible Luxury Pagination Component */}
+                  <nav aria-label="Pagination" className="flex items-center justify-center gap-2 pt-4 pb-8">
+                    <button
+                      type="button"
+                      disabled={catalogPage <= 1}
+                      onClick={() => setCatalogPage((p) => Math.max(1, p - 1))}
+                      className="w-10 h-10 rounded-xl bg-surface-container-lowest text-on-surface-variant hover:text-on-surface hover:bg-surface-container flex items-center justify-center shadow-sm transition-all disabled:opacity-40 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">chevron_left</span>
+                    </button>
+                    {Array.from({ length: Math.max(1, Math.min(totalCatalogPages, 7)) }, (_, idx) => {
+                      const pageNum = idx + 1;
+                      return (
+                        <button
+                          key={pageNum}
+                          type="button"
+                          onClick={() => setCatalogPage(pageNum)}
+                          className={`w-10 h-10 rounded-xl font-label-md text-label-md shadow-sm transition-all cursor-pointer ${
+                            catalogPage === pageNum
+                              ? "bg-primary text-on-primary"
+                              : "bg-surface-container-lowest text-on-surface hover:bg-surface-container-low"
+                          }`}
+                        >
+                          {pageNum}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      disabled={catalogPage >= totalCatalogPages}
+                      onClick={() => setCatalogPage((p) => Math.min(totalCatalogPages, p + 1))}
+                      className="w-10 h-10 rounded-xl bg-surface-container-lowest text-on-surface hover:bg-surface-container flex items-center justify-center shadow-sm transition-all disabled:opacity-40 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">chevron_right</span>
+                    </button>
+                  </nav>
+                </section>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: VEHICLE DETAIL & CHECKOUT */}
+        {tab === "detail" && (
+          <CustomerVehicleDetailView
+            detail={detailRes.data}
+            loading={detailRes.loading}
+            error={detailRes.error}
+            rentalMode={rentalMode}
+            onChangeRentalMode={setRentalMode}
+            pickupMethod={pickupMethod}
+            onChangePickupMethod={setPickupMethod}
+            startAt={startAt}
+            endAt={endAt}
+            onChangeStartAt={setStartAt}
+            onChangeEndAt={setEndAt}
+            deliveryPoint={deliveryPoint}
+            onChangeDeliveryPoint={setDeliveryPoint}
+            promotionCode={promotionCode}
+            onChangePromotionCode={setPromotionCode}
+            includeInsurance={includeInsurance}
+            onChangeIncludeInsurance={setIncludeInsurance}
+            paymentMethod={paymentMethod}
+            onChangePaymentMethod={setPaymentMethod}
+            quote={quote}
+            quoteBusy={quoteBusy}
+            onCalculateQuote={() => void calculateQuote()}
+            onBook={submitVehicleBooking}
+            bookBusy={busy}
+            onBack={() => setTab("search")}
+            onOpenKyc={() => requireAuthTab("kyc")}
+          />
+        )}
+
+        {/* TAB 4: PRIVATE DRIVER */}
+        {tab === "private-driver" && (
+          <PrivateDriverView
+            initialPickup={privatePickupPreset}
+            onGoHome={() => setTab("home")}
+            onBooked={(created) => {
+              if (!isAuthenticated) {
+                navigate("/login");
+                return;
+              }
+              setNotice(`Đã đặt dịch vụ tài xế riêng #${created.bookingCode}!`);
+              setSelectedRentalId(created.id);
+              setTab("rentals");
+              void rentalsRes.reload();
+            }}
+          />
+        )}
+
+        {/* TAB 5: RENTALS & VIETQR */}
+        {tab === "rentals" && (
+          <CustomerRentalsTab
+            rentals={rentals}
+            activeDetail={activeRental.data}
+            selectedId={selectedRentalId}
+            onSelect={setSelectedRentalId}
+            onAction={handleRentalAction}
+            busy={busy}
+          />
+        )}
+
+        {/* TAB 6: KYC & ESCROW WALLET */}
+        {tab === "kyc" && (
+          <CustomerKycTab
+            docs={docsRes.data ?? []}
+            wallet={walletRes.data}
+            onSubmit={handleKycSubmit}
+            onReloadWallet={async () => {
+              await walletRes.reload();
+            }}
+            busy={busy}
+          />
+        )}
+      </main>
+
+      <SiteFooter
+        variant={tab === "home" || tab === "private-driver" ? "dark" : "light"}
+        onNavigateTab={(next) => {
+          requireAuthTab(next);
+        }}
+      />
     </div>
   );
 }

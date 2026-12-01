@@ -99,10 +99,15 @@ export async function notifyRental(id: string, event = "rental.status.changed") 
   if (rental.driver) emitToUser(rental.driver.userId, event, payload);
   emitToRental(id, event, payload);
 
+  const customerCar = rental.customerVehicleInfo as { modelName?: string } | null;
+  const vehicleLabel = rental.vehicle
+    ? `${rental.vehicle.brand} ${rental.vehicle.model}`
+    : (customerCar?.modelName ?? "chuyến tài xế riêng");
+
   const notificationCopy: Partial<Record<typeof rental.status, { title: string; body: string }>> = {
     PENDING_PAYMENT: {
       title: `Đơn thuê ${rental.bookingCode} chờ thanh toán`,
-      body: `Vui lòng hoàn tất thanh toán để giữ lịch xe ${rental.vehicle.brand} ${rental.vehicle.model}.`
+      body: `Vui lòng hoàn tất thanh toán để giữ lịch ${vehicleLabel}.`
     },
     PENDING_CONFIRMATION: {
       title: `Đơn thuê ${rental.bookingCode} chờ xác nhận`,

@@ -508,7 +508,18 @@ async function main() {
   });
   const staffDriver = await prisma.driverProfile.upsert({
     where: { userId: staffDriverUser.id },
-    update: { verificationStatus: "APPROVED", onlineStatus: "ONLINE" },
+    update: {
+      verificationStatus: "APPROVED",
+      onlineStatus: "ONLINE",
+      experienceYears: 6,
+      bio: "Tài xế công ty chuyên phục vụ đưa đón sân bay, đi tỉnh & giao nhận xe chuẩn 5 sao.",
+      languages: "Tiếng Việt, Tiếng Anh cơ bản",
+      supportsPrivateDriver: true,
+      transmissionSupported: "BOTH",
+      privateHourlyRate: 150000,
+      privateDailyRate: 1200000,
+      privateIntercityRate: 1500000
+    },
     create: {
       userId: staffDriverUser.id,
       licenseNumber: "790998877665",
@@ -517,6 +528,16 @@ async function main() {
       employmentType: "COMPANY_STAFF",
       verificationStatus: "APPROVED",
       onlineStatus: "ONLINE",
+      ratingAvg: 4.92,
+      totalRentals: 145,
+      experienceYears: 6,
+      bio: "Tài xế công ty chuyên phục vụ đưa đón sân bay, đi tỉnh & giao nhận xe chuẩn 5 sao.",
+      languages: "Tiếng Việt, Tiếng Anh cơ bản",
+      supportsPrivateDriver: true,
+      transmissionSupported: "BOTH",
+      privateHourlyRate: 150000,
+      privateDailyRate: 1200000,
+      privateIntercityRate: 1500000,
       approvedAt: new Date()
     }
   });
@@ -529,6 +550,69 @@ async function main() {
     where: { driverId: staffDriver.id },
     update: { lat: 10.7769, lng: 106.7009 },
     create: { driverId: staffDriver.id, lat: 10.7769, lng: 106.7009 }
+  });
+
+  const vipDriverUser = await prisma.user.upsert({
+    where: { phone: "0933333334" },
+    update: { passwordHash: driverHash, fullName: "Nguyễn Văn Hùng" },
+    create: {
+      phone: "0933333334",
+      email: "vipdriver@gorent.local",
+      passwordHash: driverHash,
+      fullName: "Nguyễn Văn Hùng"
+    }
+  });
+  await ensureRole(vipDriverUser.id, "CUSTOMER");
+  await ensureRole(vipDriverUser.id, "DRIVER");
+  await prisma.customerProfile.upsert({
+    where: { userId: vipDriverUser.id },
+    update: {},
+    create: { userId: vipDriverUser.id }
+  });
+  const vipDriver = await prisma.driverProfile.upsert({
+    where: { userId: vipDriverUser.id },
+    update: {
+      verificationStatus: "APPROVED",
+      onlineStatus: "ONLINE",
+      experienceYears: 8,
+      bio: "8 năm cầm lái Mercedes, Porsche, Land Rover; tác phong Vest VIP, thông thạo tiếng Anh & ký NDA.",
+      languages: "Tiếng Việt, Tiếng Anh",
+      supportsPrivateDriver: true,
+      transmissionSupported: "BOTH",
+      privateHourlyRate: 150000,
+      privateDailyRate: 1200000,
+      privateIntercityRate: 1500000
+    },
+    create: {
+      userId: vipDriverUser.id,
+      licenseNumber: "790887766554",
+      licenseClass: "D",
+      identityNumber: "079088004444",
+      employmentType: "FREELANCE_PARTNER",
+      verificationStatus: "APPROVED",
+      onlineStatus: "ONLINE",
+      ratingAvg: 4.98,
+      totalRentals: 280,
+      experienceYears: 8,
+      bio: "8 năm cầm lái Mercedes, Porsche, Land Rover; tác phong Vest VIP, thông thạo tiếng Anh & ký NDA.",
+      languages: "Tiếng Việt, Tiếng Anh",
+      supportsPrivateDriver: true,
+      transmissionSupported: "BOTH",
+      privateHourlyRate: 150000,
+      privateDailyRate: 1200000,
+      privateIntercityRate: 1500000,
+      approvedAt: new Date()
+    }
+  });
+  await prisma.driverWallet.upsert({
+    where: { driverId: vipDriver.id },
+    update: {},
+    create: { driverId: vipDriver.id }
+  });
+  await prisma.driverLocation.upsert({
+    where: { driverId: vipDriver.id },
+    update: { lat: 10.7952, lng: 106.7218 },
+    create: { driverId: vipDriver.id, lat: 10.7952, lng: 106.7218 }
   });
 
   const seedVehicles = [

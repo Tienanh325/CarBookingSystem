@@ -2,26 +2,89 @@ import { z } from "zod";
 
 const pointSchema = z.object({
   address: z.string().trim().min(3).max(191),
-  lat: z.number().min(-90).max(90),
-  lng: z.number().min(-180).max(180)
+  lat: z.number().min(-90).max(90).optional(),
+  lng: z.number().min(-180).max(180).optional()
 });
 
-export const estimateRentalSchema = z.object({
-  vehicleId: z.string().uuid(),
+const customerVehicleInfoSchema = z.object({
+  transmission: z.enum(["AUTO", "MANUAL"]).default("AUTO"),
+  modelName: z.string().trim().min(2).max(120),
+  segment: z.string().trim().max(80).optional(),
+  licensePlate: z.string().trim().min(4).max(30),
+  color: z.string().trim().max(40).optional()
+});
+
+const driverPreferencesSchema = z.object({
+  vipAttire: z.boolean().default(false),
+  nonSmoking: z.boolean().default(true),
+  englishSpeaking: z.boolean().default(false),
+  ndaRequired: z.boolean().default(false),
+  notes: z.string().trim().max(500).optional()
+});
+
+const baseEstimateRentalSchema = z.object({
+  vehicleId: z.string().uuid().optional(),
   pickupAt: z.coerce.date(),
   returnAt: z.coerce.date(),
-  rentalMode: z.enum(["SELF_DRIVE", "WITH_DRIVER"]).default("SELF_DRIVE"),
+  rentalMode: z.enum(["SELF_DRIVE", "WITH_DRIVER", "DRIVER_ONLY"]).default("SELF_DRIVE"),
   pickupMethod: z.enum(["SELF_PICKUP", "DELIVERY"]).default("SELF_PICKUP"),
   deliveryPoint: pointSchema.optional(),
+  deliveryAddress: z.string().trim().min(3).max(191).optional(),
+  preferredDriverId: z.string().uuid().optional(),
+  privateDriverPackage: z.enum(["HOURLY", "DAILY", "INTERCITY"]).optional(),
+  customerVehicleInfo: customerVehicleInfoSchema.optional(),
+  driverPreferences: driverPreferencesSchema.optional(),
   promotionCode: z.string().trim().min(1).max(40).optional(),
   includeTripInsurance: z.boolean().default(false)
 });
 
-export const createRentalSchema = estimateRentalSchema.extend({
-  returnPoint: pointSchema.optional(),
-  preferredDriverId: z.string().uuid().optional(),
-  paymentMethod: z.enum(["CASH", "WALLET", "VIETQR"]).default("WALLET")
+export const estimateRentalSchema = baseEstimateRentalSchema.superRefine((data, ctx) => {
+  if (data.rentalMode !== "DRIVER_ONLY" && !data.vehicleId) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["vehicleId"],
+      message: "Vui long chon xe de thue"
+    });
+  }
 });
+
+export const createRentalSchema = baseEstimateRentalSchema
+  .extend({
+    returnPoint: pointSchema.optional(),
+    returnAddress: z.string().trim().min(3).max(191).optional(),
+    paymentMethod: z.enum(["CASH", "WALLET", "VIETQR"]).default("WALLET")
+  })
+  .superRefine((data, ctx) => {
+    const hasDeliveryAddress = Boolean(data.deliveryPoint?.address || data.deliveryAddress);
+    if (data.rentalMode !== "DRIVER_ONLY" && !data.vehicleId) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["vehicleId"],
+        message: "Vui long chon xe de thue"
+      });
+    }
+    if (data.rentalMode !== "DRIVER_ONLY" && data.pickupMethod === "DELIVERY" && !hasDeliveryAddress) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["deliveryPoint"],
+        message: "Vui long nhap dia chi giao xe tan noi"
+      });
+    }
+    if (data.rentalMode === "DRIVER_ONLY" && !data.customerVehicleInfo) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["customerVehicleInfo"],
+        message: "Vui long nhap thong tin xe cua ban de tai xe rieng phuc vu"
+      });
+    }
+    if (data.rentalMode === "DRIVER_ONLY" && !hasDeliveryAddress) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["deliveryPoint"],
+        message: "Vui long nhap diem don khach / dia chi xe dau"
+      });
+    }
+  });
 
 export const rentalIdParamSchema = z.object({
   id: z.string().uuid()

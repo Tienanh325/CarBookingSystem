@@ -992,6 +992,21 @@ paths:
           $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/Unprocessable"
+  /api/drivers/available:
+    get:
+      tags:
+        - Drivers
+      operationId: getDriversAvailable
+      summary: GET /api/drivers/available
+      description: List verified chauffeurs available for private driver or with-driver rentals.
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/ApiErrorResponse"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
   /api/drivers/register:
     post:
       tags:

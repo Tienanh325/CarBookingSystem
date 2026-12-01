@@ -169,15 +169,22 @@ export async function getSharedRental(token: string) {
     throw new ApiError(404, "RENTAL_SHARE_NOT_FOUND", "Lien ket chia se khong ton tai hoac da het han");
   }
   const rental = link.rental;
+  const customerCar = rental.customerVehicleInfo as {
+    modelName?: string;
+    licensePlate?: string;
+    segment?: string;
+  } | null;
   return {
     rentalId: rental.id,
     bookingCode: rental.bookingCode,
     status: rental.status,
     pickupAddress: rental.pickupAddress,
     returnAddress: rental.returnAddress,
-    vehicleType: rental.vehicle.vehicleType.name,
-    vehicleName: `${rental.vehicle.brand} ${rental.vehicle.model}`,
-    plateNumber: rental.vehicle.plateNumber,
+    vehicleType: rental.vehicle?.vehicleType.name ?? customerCar?.segment ?? "Tài xế riêng",
+    vehicleName: rental.vehicle
+      ? `${rental.vehicle.brand} ${rental.vehicle.model}`
+      : (customerCar?.modelName ?? "Xe cá nhân khách hàng"),
+    plateNumber: rental.vehicle?.plateNumber ?? customerCar?.licensePlate ?? "—",
     driver: rental.driver ? { fullName: rental.driver.user.fullName } : null,
     latestLocation: rental.locationPoints[0] ?? null,
     updatedAt: rental.updatedAt,

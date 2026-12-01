@@ -246,14 +246,50 @@ export type Driver = {
   } | null;
 };
 
+export type CustomerVehicleInfo = {
+  transmission: "AUTO" | "MANUAL";
+  modelName: string;
+  segment?: string;
+  licensePlate: string;
+  color?: string;
+};
+
+export type DriverPreferences = {
+  vipAttire?: boolean;
+  nonSmoking?: boolean;
+  englishSpeaking?: boolean;
+  ndaRequired?: boolean;
+  notes?: string;
+};
+
+export type AvailableDriver = {
+  id: string;
+  licenseClass?: string | null;
+  employmentType: "COMPANY_STAFF" | "FREELANCE_PARTNER";
+  onlineStatus: string;
+  ratingAvg: string | number;
+  totalRentals: number;
+  experienceYears: number;
+  bio?: string | null;
+  languages?: string | null;
+  transmissionSupported: string;
+  privateHourlyRate: string | number;
+  privateDailyRate: string | number;
+  privateIntercityRate: string | number;
+  user: { id: string; fullName: string; avatarUrl?: string | null };
+};
+
 export type RentalBooking = {
   id: string;
   bookingCode: string;
   customerId: string;
-  vehicleId: string;
+  vehicleId?: string | null;
   ownerId?: string | null;
   driverId?: string | null;
-  rentalMode: "SELF_DRIVE" | "WITH_DRIVER";
+  rentalMode: "SELF_DRIVE" | "WITH_DRIVER" | "DRIVER_ONLY";
+  privateDriverPackage?: "HOURLY" | "DAILY" | "INTERCITY" | null;
+  customerVehicleInfo?: CustomerVehicleInfo | null;
+  driverPreferences?: DriverPreferences | null;
   pickupMethod: "SELF_PICKUP" | "DELIVERY";
   pickupAddress: string;
   pickupLat: string | number;
@@ -301,7 +337,7 @@ export type RentalBooking = {
   status: string;
   createdAt: string;
   customer: User;
-  vehicle: Vehicle;
+  vehicle?: Vehicle | null;
   owner?: OwnerProfile | null;
   driver?: Driver | null;
   payments?: Payment[];
@@ -314,8 +350,8 @@ export type RentalBooking = {
 };
 
 export type RentalQuote = {
-  vehicle: Vehicle;
-  rentalMode: "SELF_DRIVE" | "WITH_DRIVER";
+  vehicle?: Vehicle | null;
+  rentalMode: "SELF_DRIVE" | "WITH_DRIVER" | "DRIVER_ONLY";
   pickupMethod: "SELF_PICKUP" | "DELIVERY";
   deliveryDistanceKm: number;
   duration: { totalHours: number; fullDays: number; remainingHours: number; billableDays: number };
@@ -504,7 +540,11 @@ export const labels: Record<string, string> = {
   EXPIRED: "Hết hạn thanh toán",
   // Modes & Vehicle attributes
   SELF_DRIVE: "Tự lái",
-  WITH_DRIVER: "Có tài xế",
+  WITH_DRIVER: "Xe có tài xế",
+  DRIVER_ONLY: "Thuê tài xế riêng",
+  HOURLY: "Theo giờ / Đô thị",
+  DAILY: "Trọn gói theo ngày",
+  INTERCITY: "Đường dài / Đi tỉnh",
   BOTH: "Tự lái & Có tài xế",
   SELF_PICKUP: "Nhận tại bãi/nhà xe",
   DELIVERY: "Giao xe tận nơi",
@@ -587,3 +627,29 @@ export const labels: Record<string, string> = {
 
 export const terminal = (status: string) =>
   status === "COMPLETED" || status.startsWith("CANCELLED") || status === "EXPIRED";
+
+export function rentalVehicleTitle(
+  rental: Pick<RentalBooking, "vehicle" | "customerVehicleInfo" | "rentalMode">
+) {
+  if (rental.vehicle) return `${rental.vehicle.brand} ${rental.vehicle.model}`;
+  if (rental.customerVehicleInfo?.modelName) return rental.customerVehicleInfo.modelName;
+  return rental.rentalMode === "DRIVER_ONLY" ? "Xe cá nhân khách hàng" : "Phương tiện GoRent";
+}
+
+export function rentalVehiclePlate(rental: Pick<RentalBooking, "vehicle" | "customerVehicleInfo">) {
+  return rental.vehicle?.plateNumber ?? rental.customerVehicleInfo?.licensePlate ?? "Xe riêng";
+}
+
+export function rentalSourceLabel(rental: Pick<RentalBooking, "vehicle" | "rentalMode">) {
+  if (rental.vehicle) return labels[rental.vehicle.ownershipType] ?? rental.vehicle.ownershipType;
+  return rental.rentalMode === "DRIVER_ONLY" ? "Xe cá nhân của khách" : "GoRent";
+}
+
+export const roleNames: Record<string, string> = {
+  CUSTOMER: "Khách thuê xe",
+  OWNER: "Chủ xe đối tác",
+  DRIVER: "Tài xế",
+  ADMIN: "Quản trị viên",
+  OPERATOR: "Điều hành viên",
+  SUPPORT: "Hỗ trợ khách hàng"
+};

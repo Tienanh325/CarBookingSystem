@@ -14,7 +14,7 @@ type ListQuery = {
   search?: string;
   status?: string;
   ownershipType?: "PLATFORM" | "PARTNER";
-  rentalMode?: "SELF_DRIVE" | "WITH_DRIVER";
+  rentalMode?: "SELF_DRIVE" | "WITH_DRIVER" | "DRIVER_ONLY";
   page: number;
   limit: number;
 };
@@ -420,7 +420,8 @@ export async function listRentals(query: ListQuery) {
             OR: [
               { bookingCode: { contains: query.search } },
               { customer: { fullName: { contains: query.search } } },
-              { vehicle: { plateNumber: { contains: query.search } } }
+              { vehicle: { plateNumber: { contains: query.search } } },
+              { driver: { user: { fullName: { contains: query.search } } } }
             ]
           }
         : {}

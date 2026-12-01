@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AlertCircle, Check, FileText, KeyRound, MapPin, ShieldCheck, User, X } from "lucide-react";
-import { date, labels, money, type RentalBooking } from "../types";
+import {
+  date,
+  labels,
+  money,
+  rentalSourceLabel,
+  rentalVehiclePlate,
+  rentalVehicleTitle,
+  type RentalBooking
+} from "../types";
 import { StatusBadge, statusTone } from "./StatusBadge";
 
 export function Feedback({ error, loading }: { error?: string; loading?: boolean }) {
@@ -154,7 +162,7 @@ export function RentalDetails({ rental }: { rental: RentalBooking }) {
         <div>
           <span className="eyebrow">Hợp đồng thuê xe</span>
           <h3 style={{ fontSize: 18, fontWeight: 800 }}>
-            <span className="mono">{rental.bookingCode}</span> · {rental.vehicle.brand} {rental.vehicle.model}
+            <span className="mono">{rental.bookingCode}</span> · {rentalVehicleTitle(rental)}
           </h3>
         </div>
         <StatusBadge tone={statusTone(rental.status)}>{labels[rental.status] ?? rental.status}</StatusBadge>
@@ -191,11 +199,21 @@ export function RentalDetails({ rental }: { rental: RentalBooking }) {
         <div className="quote-breakdown-row">
           <span>Phương tiện</span>
           <strong>
-            {rental.vehicle.brand} {rental.vehicle.model} (
-            <span className="mono">{rental.vehicle.plateNumber}</span>) ·{" "}
-            {labels[rental.vehicle.ownershipType] ?? rental.vehicle.ownershipType}
+            {rentalVehicleTitle(rental)} (<span className="mono">{rentalVehiclePlate(rental)}</span>) ·{" "}
+            {rentalSourceLabel(rental)}
           </strong>
         </div>
+        {rental.rentalMode === "DRIVER_ONLY" && rental.privateDriverPackage && (
+          <div className="quote-breakdown-row">
+            <span>Gói tài xế riêng</span>
+            <strong>
+              {labels[rental.privateDriverPackage] ?? rental.privateDriverPackage}
+              {rental.customerVehicleInfo?.transmission
+                ? ` · ${labels[rental.customerVehicleInfo.transmission] ?? rental.customerVehicleInfo.transmission}`
+                : ""}
+            </strong>
+          </div>
+        )}
         <div className="quote-breakdown-row">
           <span>Hình thức & Giao nhận</span>
           <strong>

@@ -1,4 +1,4 @@
-/* Supplemental overrides kept minimal; core tokens live in styles.css */
+/* GoRent Prestige Enhancements & Private Driver Styles */
 .extra-charge-row {
   display: grid;
   grid-template-columns: 1.2fr 1fr 1.2fr auto;
@@ -6,8 +6,655 @@
   align-items: center;
 }
 
-@media (max-width: 719px) {
-  .extra-charge-row {
+.prestige-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  width: fit-content;
+}
+
+.prestige-pill.gold {
+  background: rgba(197, 160, 89, 0.14);
+  color: #775a19;
+  border: 1px solid rgba(197, 160, 89, 0.35);
+}
+
+.prestige-pill.sky {
+  background: rgba(2, 132, 199, 0.1);
+  color: #0284c7;
+  border: 1px solid rgba(2, 132, 199, 0.24);
+}
+
+.prestige-pill.emerald {
+  background: rgba(16, 185, 129, 0.12);
+  color: #059669;
+  border: 1px solid rgba(16, 185, 129, 0.25);
+}
+
+/* 3 Service Pillars on Home */
+.prestige-pillars-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.prestige-pillar-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 24px;
+  border-radius: 20px;
+  background: #ffffff;
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
+  transition:
+    transform 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.prestige-pillar-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+
+.prestige-pillar-card.featured {
+  border: 1px solid rgba(197, 160, 89, 0.45);
+  background: linear-gradient(180deg, #fffdf8 0%, #ffffff 100%);
+}
+
+.prestige-pillar-card h3 {
+  font-size: 19px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.prestige-pillar-card p {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.prestige-pillar-card ul {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ink-secondary);
+  flex: 1;
+}
+
+.pillar-footer {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.pillar-footer small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.pillar-footer strong {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+/* Private Driver Booking Page */
+.private-driver-page {
+  display: grid;
+  gap: 22px;
+}
+
+.pd-hero-banner {
+  display: grid;
+  gap: 18px;
+  padding: 26px;
+  border-radius: 22px;
+  background: linear-gradient(180deg, #fffdf9 0%, #ffffff 100%);
+  border: 1px solid rgba(197, 160, 89, 0.35);
+  box-shadow: var(--shadow-sm);
+}
+
+.pd-hero-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.pd-hero-top h2 {
+  margin-top: 8px;
+  font-size: clamp(22px, 2.8vw, 30px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.pd-hero-top p {
+  margin-top: 6px;
+  max-width: 680px;
+}
+
+.pd-hotline-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-xs);
+}
+
+.pd-hotline-icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: #0f172a;
+  color: #fed488;
+}
+
+.pd-hotline-card small {
+  display: block;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.pd-hotline-card strong {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.pd-trust-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.pd-trust-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #eff4ff;
+  border: 1px solid #dbeafe;
+  color: #0f172a;
+}
+
+.pd-trust-box svg {
+  flex-shrink: 0;
+  color: #0284c7;
+  margin-top: 2px;
+}
+
+.pd-trust-box strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.pd-trust-box span {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.pd-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(320px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.pd-steps-col,
+.pd-summary-col {
+  display: grid;
+  gap: 18px;
+}
+
+.pd-step-card {
+  display: grid;
+  gap: 14px;
+  padding: 22px;
+  border-radius: 20px;
+  background: #ffffff;
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
+}
+
+.pd-step-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pd-step-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pd-step-num {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: #0f172a;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.pd-step-title h3 {
+  font-size: 16.5px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.pd-step-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--gold-strong);
+}
+
+.pd-package-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.pd-package-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 16px;
+  border: 1.5px solid var(--line);
+  background: #ffffff;
+  text-align: left;
+  transition: all 150ms ease;
+}
+
+.pd-package-card:hover {
+  border-color: #94a3b8;
+}
+
+.pd-package-card.active {
+  border-color: #0f172a;
+  background: #f8faff;
+  box-shadow: 0 8px 20px -6px rgba(15, 23, 42, 0.16);
+}
+
+.pd-pkg-badge {
+  position: absolute;
+  top: -10px;
+  right: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #0f172a;
+  color: #fed488;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.pd-pkg-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #0f172a;
+}
+
+.pd-pkg-check {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: #0f172a;
+  color: #ffffff;
+}
+
+.pd-package-card strong {
+  font-size: 14.5px;
+  font-weight: 750;
+  color: var(--ink);
+}
+
+.pd-package-card p {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+  flex: 1;
+}
+
+.pd-pkg-price {
+  display: flex;
+  align-items: baseline;
+  gap: 3px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+
+.pd-pkg-price span {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.pd-pkg-price small {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.pd-form-stack {
+  display: grid;
+  gap: 12px;
+}
+
+.pd-form-stack label,
+.pd-two-cols label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.pd-form-stack input,
+.pd-form-stack select,
+.pd-step-card textarea {
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  background: #f8faff;
+  font-size: 13.5px;
+}
+
+.pd-quick-hubs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.pd-two-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.pd-transmission-toggle {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.pd-transmission-toggle button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1.5px solid var(--line);
+  background: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.pd-transmission-toggle button.active {
+  border-color: #0f172a;
+  background: #0f172a;
+  color: #ffffff;
+}
+
+.pd-prefs-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.pd-pref-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: #f8fafc;
+  cursor: pointer;
+}
+
+.pd-pref-item.active {
+  border-color: rgba(197, 160, 89, 0.55);
+  background: #fffdf7;
+}
+
+.pd-pref-item input {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  accent-color: #0f172a;
+}
+
+.pd-pref-item strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.pd-pref-item span {
+  display: block;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.pd-summary-card,
+.pd-driver-roster {
+  display: grid;
+  gap: 14px;
+  padding: 20px;
+  border-radius: 20px;
+  background: #ffffff;
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
+}
+
+.pd-summary-head,
+.pd-roster-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pd-summary-head h3 {
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.pd-summary-meta {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 14px;
+  background: #f8faff;
+  border: 1px solid #e2e8f0;
+  font-size: 13px;
+}
+
+.pd-summary-meta > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pd-summary-meta span {
+  color: var(--muted);
+}
+
+.pd-summary-guarantees {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+  color: #059669;
+  font-weight: 600;
+}
+
+.pd-driver-list {
+  display: grid;
+  gap: 10px;
+}
+
+.pd-driver-card {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1.5px solid var(--line);
+  background: #ffffff;
+  text-align: left;
+  transition: all 150ms ease;
+}
+
+.pd-driver-card.active {
+  border-color: #c5a059;
+  background: #fffdf7;
+}
+
+.pd-driver-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pd-driver-avatar {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  background: #0f172a;
+  color: #fed488;
+  font-size: 12px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.pd-driver-top strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.pd-driver-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+  color: #775a19;
+}
+
+.pd-driver-top small {
+  display: block;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.pd-driver-bio {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+}
+
+.driver-own-car-banner {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+  color: #ffffff;
+  display: grid;
+  gap: 4px;
+}
+
+.driver-own-car-banner strong {
+  display: block;
+  margin-top: 6px;
+  font-size: 15px;
+}
+
+.driver-own-car-banner small {
+  display: block;
+  color: #cbd5e1;
+  font-size: 12.5px;
+}
+
+.driver-own-car-banner .prestige-pill.gold {
+  background: rgba(254, 212, 136, 0.16);
+  color: #fed488;
+  border-color: rgba(254, 212, 136, 0.35);
+}
+
+@media (max-width: 1024px) {
+  .prestige-pillars-grid {
     grid-template-columns: 1fr;
+  }
+
+  .pd-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 719px) {
+  .extra-charge-row,
+  .pd-trust-strip,
+  .pd-package-grid,
+  .pd-two-cols,
+  .pd-transmission-toggle,
+  .pd-prefs-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .pd-hero-banner,
+  .pd-step-card {
+    padding: 16px;
   }
 }

@@ -147,7 +147,7 @@ export type RentalTaxBreakdownInput = {
   taxInclusive: boolean;
   bookingDepositRate: number;
   securityDepositAmount: number;
-  rentalMode: "SELF_DRIVE" | "WITH_DRIVER";
+  rentalMode: "SELF_DRIVE" | "WITH_DRIVER" | "DRIVER_ONLY";
 };
 
 export function calculateRentalQuoteTotals(input: RentalTaxBreakdownInput) {
@@ -203,8 +203,8 @@ export type SettlementExtraCharge = {
 };
 
 export type SettlementCalculationInput = {
-  ownershipType: "PLATFORM" | "PARTNER";
-  rentalMode: "SELF_DRIVE" | "WITH_DRIVER";
+  ownershipType?: "PLATFORM" | "PARTNER" | null;
+  rentalMode: "SELF_DRIVE" | "WITH_DRIVER" | "DRIVER_ONLY";
   ownerTaxProfileType?: "INDIVIDUAL" | "BUSINESS" | null;
   driverEmploymentType?: "COMPANY_STAFF" | "FREELANCE_PARTNER" | null;
   baseRentalFee: number;
@@ -265,7 +265,7 @@ export function calculateRentalSettlement(input: SettlementCalculationInput) {
 
   if (input.ownershipType === "PLATFORM") {
     platformGrossRevenue += rentalBaseValue + input.deliveryFee + ownerExtraTaxable;
-  } else {
+  } else if (input.ownershipType === "PARTNER") {
     const commissionableOwnerBase = rentalBaseValue + ownerExtraTaxable;
     platformCommissionAmount = Math.round(commissionableOwnerBase * input.commissionRate);
     platformGrossRevenue += platformCommissionAmount;
@@ -280,7 +280,10 @@ export function calculateRentalSettlement(input: SettlementCalculationInput) {
   let driverCommissionAmount = 0;
   let driverTaxWithheld = 0;
   let driverNetAmount = 0;
-  if (input.rentalMode === "WITH_DRIVER" && input.driverFee + driverExtraTaxable > 0) {
+  if (
+    (input.rentalMode === "WITH_DRIVER" || input.rentalMode === "DRIVER_ONLY") &&
+    input.driverFee + driverExtraTaxable > 0
+  ) {
     const driverGross = input.driverFee + driverExtraTaxable;
     driverCommissionAmount = Math.round(driverGross * input.driverCommissionRate);
     platformGrossRevenue += driverCommissionAmount;

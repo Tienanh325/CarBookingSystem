@@ -43,11 +43,6 @@ export const env = {
   objectStorageAccessKey: process.env.OBJECT_STORAGE_ACCESS_KEY,
   objectStorageSecretKey: process.env.OBJECT_STORAGE_SECRET_KEY,
   objectStorageForcePathStyle: process.env.OBJECT_STORAGE_FORCE_PATH_STYLE !== "false",
-  routingBaseUrl: process.env.ROUTING_BASE_URL ?? "https://router.project-osrm.org",
-  routingApiToken: process.env.ROUTING_API_TOKEN,
-  mapboxAccessToken: process.env.MAPBOX_ACCESS_TOKEN,
-  geocodingBaseUrl: process.env.GEOCODING_BASE_URL ?? "https://photon.komoot.io",
-  geocodingApiToken: process.env.GEOCODING_API_TOKEN,
   driverLocationMaxAgeSeconds: readNumber("DRIVER_LOCATION_MAX_AGE_SECONDS", 120),
   rentalPaymentTtlMinutes: readNumber("RENTAL_PAYMENT_TTL_MINUTES", 30),
   rentalPinSecret:
@@ -110,12 +105,6 @@ if (isProduction) {
   }
   if (!env.redisUrl) throw new Error("REDIS_URL is required in production");
   if (!env.metricsToken) throw new Error("METRICS_TOKEN is required in production");
-  if (!env.mapboxAccessToken && env.routingBaseUrl.includes("router.project-osrm.org")) {
-    throw new Error("Production routing must use MAPBOX_ACCESS_TOKEN or an SLA-backed ROUTING_BASE_URL");
-  }
-  if (env.geocodingBaseUrl.includes("photon.komoot.io")) {
-    throw new Error("Production geocoding must use an SLA-backed GEOCODING_BASE_URL");
-  }
   if (!env.vietQrReconciliationUrl || !env.vietQrReconciliationToken) {
     throw new Error("Production payment reconciliation provider is required");
   }

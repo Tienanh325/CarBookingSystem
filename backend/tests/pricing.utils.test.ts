@@ -177,4 +177,52 @@ describe("calculateRentalSettlement", () => {
     expect(result.platformNetRevenue).toBe(1_000_000);
     expect(result.partnerNetAmount).toBe(0);
   });
+
+  it("supports DRIVER_ONLY private driver rentals with zero vehicle fee, zero security deposit, and driver commission settlement", () => {
+    const quote = calculateRentalQuoteTotals({
+      baseRentalFee: 0,
+      surchargeAmount: 0,
+      driverFee: 600_000,
+      deliveryFee: 0,
+      platformServiceFee: 0,
+      tripInsuranceFee: 0,
+      discountAmount: 0,
+      platformShareRate: 1,
+      vatRate: 0.1,
+      taxInclusive: true,
+      bookingDepositRate: 0.3,
+      securityDepositAmount: 5_000_000,
+      rentalMode: "DRIVER_ONLY"
+    });
+    expect(quote.estimatedRentalTotal).toBe(600_000);
+    expect(quote.securityDepositAmount).toBe(0);
+
+    const settlement = calculateRentalSettlement({
+      ownershipType: null,
+      rentalMode: "DRIVER_ONLY",
+      driverEmploymentType: "FREELANCE_PARTNER",
+      baseRentalFee: 0,
+      surchargeAmount: 0,
+      driverFee: 600_000,
+      deliveryFee: 0,
+      platformServiceFee: 0,
+      tripInsuranceFee: 0,
+      promoPlatformCost: 0,
+      promoPartnerCost: 0,
+      estimatedRentalTotal: 600_000,
+      depositHeldAmount: 0,
+      commissionRate: 0,
+      driverCommissionRate: 0.1,
+      vatRate: 0.1,
+      partnerWithholdingRate: 0.05,
+      driverWithholdingRate: 0.045,
+      extraCharges: []
+    });
+    // Driver gross 600,000 -> 10% commission 60,000 -> 540,000 -> 4.5% withholding 24,300 -> 515,700 net
+    expect(settlement.platformCommissionAmount).toBe(60_000);
+    expect(settlement.platformGrossRevenue).toBe(60_000);
+    expect(settlement.driverTaxWithheld).toBe(24_300);
+    expect(settlement.driverNetAmount).toBe(515_700);
+    expect(settlement.partnerNetAmount).toBe(0);
+  });
 });

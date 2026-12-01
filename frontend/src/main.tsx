@@ -5,7 +5,6 @@ import "leaflet/dist/leaflet.css";
 import App from "./App";
 import { LiveProvider } from "./services/live";
 import "./styles.css";
-import "./live.css";
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {

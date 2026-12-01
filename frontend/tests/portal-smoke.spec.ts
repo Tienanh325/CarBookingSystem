@@ -16,11 +16,13 @@ async function apiData<T>(response: import("@playwright/test").APIResponse): Pro
 }
 
 async function ensureUser(request: APIRequestContext, phone: string, fullName: string) {
-  const registered = await request.post(`${apiUrl}/auth/register`, {
-    data: { phone, fullName, password }
-  });
-  if (registered.ok()) return apiData<AuthResult>(registered);
-  return apiData<AuthResult>(await request.post(`${apiUrl}/auth/login`, { data: { phone, password } }));
+  const loggedIn = await request.post(`${apiUrl}/auth/login`, { data: { phone, password } });
+  if (loggedIn.ok()) return apiData<AuthResult>(loggedIn);
+  return apiData<AuthResult>(
+    await request.post(`${apiUrl}/auth/register`, {
+      data: { phone, fullName, password }
+    })
+  );
 }
 
 async function adminAuth(request: APIRequestContext) {
@@ -76,10 +78,30 @@ async function ensureDriver(request: APIRequestContext, phone: string, suffix: s
 }
 
 async function login(page: Page, phone: string, loginPassword = password) {
-  await page.goto("/");
+  await page.goto("/login");
   await page.getByLabel("Số điện thoại").fill(phone);
   await page.getByLabel("Mật khẩu").fill(loginPassword);
-  await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+  await page.locator('form button[type="submit"]').click();
+}
+
+async function ensureSidebarOpen(page: Page) {
+  const menuBtn = page.locator("header button").filter({ hasText: /^menu$/ });
+  if (!(await menuBtn.isVisible())) return;
+  const isOpen = await page
+    .locator("aside")
+    .first()
+    .evaluate((el) => el.getBoundingClientRect().left >= 0);
+  if (!isOpen) {
+    await menuBtn.click();
+    await expect
+      .poll(() =>
+        page
+          .locator("aside")
+          .first()
+          .evaluate((el) => Math.round(el.getBoundingClientRect().left))
+      )
+      .toBe(0);
+  }
 }
 
 async function expectNoHorizontalOverflow(page: Page) {
@@ -90,7 +112,7 @@ async function expectNoHorizontalOverflow(page: Page) {
   expect(dimensions.content, JSON.stringify(dimensions)).toBeLessThanOrEqual(dimensions.viewport + 1);
 }
 
-test("customer searches available vehicles, sees quote + deposit breakdown, and checks wallet", async ({
+test("customer searches available vehicles, sees quote + deposit breakdown, private driver, and checks wallet", async ({
   page,
   request
 }, testInfo) => {
@@ -99,78 +121,67 @@ test("customer searches available vehicles, sees quote + deposit breakdown, and 
   await ensureUser(request, phone, `Khách hàng UI ${suffix}`);
   await login(page, phone);
 
-  // Test Sigo-style customer homepage
-  await expect(page.getByRole("heading", { name: /Thuê xe tự lái & có tài xế/ })).toBeVisible({
+  // Stitch Customer Landing Hero
+  await expect(page.getByRole("heading", { name: /Hành trình đẳng cấp/ })).toBeVisible({
     timeout: 10_000
   });
-  await expect(page.getByRole("button", { name: "Tìm xe ngay" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Tìm xe ngay/ })).toBeVisible();
 
-  // Navigate to booking catalog tab
-  await page.getByRole("button", { name: "Đặt xe" }).click();
-  await expect(page.getByRole("heading", { name: "Chọn xe phù hợp nhu cầu" })).toBeVisible({
+  // Navigate to catalog view
+  await page.getByRole("button", { name: /Tìm xe ngay/ }).click();
+  await expect(page.getByRole("heading", { name: "Bộ lọc nâng cao" })).toBeVisible({
     timeout: 10_000
   });
-  await expect(page.getByTitle("Cập nhật trực tiếp")).toBeVisible({ timeout: 8_000 });
-  await expect(page.locator(".vehicle-option").first()).toBeVisible({ timeout: 8_000 });
-  await expect(page.getByText(/Tổng tiền thuê dự kiến/)).toBeVisible({ timeout: 8_000 });
+  await expect(page.getByRole("button", { name: "Xem chi tiết" }).first()).toBeVisible({ timeout: 8_000 });
 
-  await expect(page.getByLabel("Giá tiền")).toBeVisible();
-  await page.getByRole("button", { name: /Tìm kiếm nâng cao/ }).click();
-  await expect(page.getByLabel("Phân khúc xe")).toBeVisible();
-  await expect(page.getByLabel("Hạng bằng lái (GPLX)")).toBeVisible();
-  await expect(page.getByText("Cọc thế chấp tối đa")).toBeVisible();
-  const selectBoxes = await page
-    .locator(".advanced-search-grid select")
-    .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON()));
-  for (let i = 0; i < selectBoxes.length; i += 1) {
-    for (let j = i + 1; j < selectBoxes.length; j += 1) {
-      const a = selectBoxes[i];
-      const b = selectBoxes[j];
-      const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
-      const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
-      expect(overlapX > 1 && overlapY > 1).toBe(false);
-    }
-  }
-  await page.getByRole("button", { name: /Tìm kiếm nâng cao/ }).click();
+  // Open Stitch Vehicle Detail & sticky pricing breakdown
+  await page.getByRole("button", { name: "Xem chi tiết" }).first().click();
+  await expect(page.getByRole("heading", { name: "Thông số kỹ thuật vận hành" })).toBeVisible({
+    timeout: 8_000
+  });
+  await expect(page.getByRole("button", { name: /Đặt xe & Đóng cọc ngay/ })).toBeVisible({ timeout: 8_000 });
+  await page.getByRole("button", { name: "Tìm kiếm xe" }).click();
+  await expect(page.getByRole("heading", { name: "Bộ lọc nâng cao" })).toBeVisible();
 
-  // Test Sigo-style vehicle detail modal tabs
-  await page.getByRole("button", { name: "Chi tiết" }).first().click();
-  await expect(page.getByRole("button", { name: "Thủ tục & Thế chấp" })).toBeVisible();
-  await page.getByRole("button", { name: "Thủ tục & Thế chấp" }).click();
-  await expect(page.getByText("Tài sản thế chấp (Cọc hoàn lại)")).toBeVisible();
-  await page.getByRole("button", { name: "Đóng" }).first().click();
+  // Test KYC & Wallet tab
+  await page.locator("header button:visible").filter({ hasText: "KYC & Ví" }).first().click();
+  await expect(page.getByText(/Hệ thống bảo mật GoRent Shield/)).toBeVisible({ timeout: 8_000 });
+  await expect(page.getByText("Số dư khả dụng")).toBeVisible({ timeout: 8_000 });
 
-  // Test Sigo-style customer guide sections
-  await expect(page.getByRole("heading", { name: "Thuê xe dễ dàng chỉ với 4 bước" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Câu hỏi thường gặp (FAQ)" })).toBeVisible();
-  await page.locator(".guide-faq-trigger").first().click();
-
-  await page.getByRole("button", { name: /Có tài xế/ }).click();
-  await expect(page.locator(".booking-submit")).toHaveText(/Xác nhận đặt thuê xe/);
-
-  await page.getByRole("button", { name: /Ví & Cọc/ }).click();
-  await expect(page.getByText("Số dư khả dụng")).toBeVisible();
-
-  await expect(page.locator(".site-footer")).toBeVisible();
+  // Test Private Driver booking tab (Thuê tài xế riêng - DRIVER_ONLY)
+  await page.locator("header button:visible").filter({ hasText: "Tài xế riêng" }).first().click();
   await expect(
-    page.getByRole("heading", { name: "Nền tảng thuê xe hợp nhất, minh bạch từng khoản phí" })
-  ).toBeVisible();
-  await page.getByRole("button", { name: /Tìm hiểu thêm về chúng tôi/ }).click();
-  await expect(page.getByRole("heading", { name: /Về chúng tôi · GoRent 3-in-1/ })).toBeVisible();
-  await page.getByRole("button", { name: "Đóng" }).first().click();
+    page.getByRole("heading", { name: /Đặt Tài Xế Riêng Cầm Lái Xe Của Bạn/ })
+  ).toBeVisible({ timeout: 8_000 });
+  await expect(page.getByRole("button", { name: /Xác Nhận Đặt Tài Xế Riêng/ })).toBeVisible({
+    timeout: 8_000
+  });
+
+  // Verify Stitch SiteFooter
+  await expect(page.locator("footer")).toBeVisible();
+  await expect(page.locator("footer").getByText(/GoRent Prestige Mobility Corporation/)).toBeVisible();
 
   await expectNoHorizontalOverflow(page);
 });
 
 test("seeded partner owner inspects rentals, vehicles, and wallet", async ({ page }) => {
   await login(page, "0922222222", "Owner@123");
-  await page.getByRole("link", { name: "Chủ xe" }).first().click();
-  await expect(page.getByText(/Cổng Chủ xe Đối tác/)).toBeVisible({ timeout: 8_000 });
-  await expect(page.getByText(/Gia nhập mạng lưới Chủ xe GoRent/)).toBeVisible({ timeout: 8_000 });
-  await page.getByRole("button", { name: /Đội xe/ }).click();
+  await expect(page.getByRole("heading", { name: /Đơn thuê mới cần duyệt/ })).toBeVisible({
+    timeout: 10_000
+  });
+  await ensureSidebarOpen(page);
+  await expect(page.getByText("GoRent Partner")).toBeVisible({ timeout: 8_000 });
+
+  await page.getByRole("button", { name: "Đội xe của tôi" }).click();
+  await page.getByRole("button", { name: "Thêm xe mới" }).click();
   await expect(page.getByRole("heading", { name: "Đăng ký xe cho thuê mới" })).toBeVisible();
-  await page.getByRole("button", { name: /Ví & Thuế/ }).click();
-  await expect(page.getByText("Chờ quyết toán T+N")).toBeVisible();
+  await page.getByRole("button", { name: "Đóng" }).first().click();
+
+  await ensureSidebarOpen(page);
+  await page.getByRole("button", { name: "Ví & Đối soát" }).click();
+  await expect(page.getByRole("heading", { name: "Rút tiền doanh thu Chủ xe" })).toBeVisible({
+    timeout: 8_000
+  });
   await expectNoHorizontalOverflow(page);
 });
 
@@ -179,27 +190,34 @@ test("approved driver switches online/offline through the real API", async ({ pa
   const phone = `07${suffix}`;
   await ensureDriver(request, phone, suffix);
   await login(page, phone);
-  await page.getByRole("link", { name: "Tài xế" }).first().click();
 
-  await expect(page.getByText(/Cổng Tài xế/)).toBeVisible();
-  await expect(page.getByText(/Đồng hành cùng GoRent/)).toBeVisible({ timeout: 8_000 });
-  await page.getByRole("button", { name: "Trực tuyến", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Nghỉ" })).toBeVisible();
-  await page.getByRole("button", { name: "Nghỉ" }).click();
-  await expect(page.getByRole("button", { name: "Trực tuyến", exact: true })).toBeVisible();
+  await expect(page.getByText("VIP Concierge 5★")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("Số dư khả dụng")).toBeVisible({ timeout: 8_000 });
+
+  const onlineSwitch = page.getByRole("switch");
+  const initialState = await onlineSwitch.getAttribute("aria-checked");
+  await onlineSwitch.click();
+  await expect(onlineSwitch).toHaveAttribute("aria-checked", initialState === "true" ? "false" : "true", {
+    timeout: 8_000
+  });
+  await onlineSwitch.click();
+  await expect(onlineSwitch).toHaveAttribute("aria-checked", initialState ?? "false", { timeout: 8_000 });
   await expectNoHorizontalOverflow(page);
 });
 
-test("admin loads all GoRent financial, tax, fleet, and operational screens", async ({ page }) => {
+test("admin loads all GoRent financial, tax, fleet, and operational screens without ACCOUNTANT role", async ({
+  page
+}) => {
+  test.setTimeout(60_000);
   await login(page, "0900000000", "Admin@123456");
-  await expect(page.getByRole("heading", { name: "Tổng quan & Lợi nhuận", exact: true })).toBeVisible({
+  await expect(page.getByRole("heading", { name: "P&L & Đối soát doanh thu", exact: true })).toBeVisible({
     timeout: 10_000
   });
-  await expect(page.getByTitle("Cập nhật trực tiếp")).toBeVisible({ timeout: 8_000 });
-  await expect(page.getByText("Lợi nhuận ròng thực tế")).toBeVisible();
-  await expect(page.locator(".site-footer")).toHaveCount(0);
+  await expect(page.getByText("Doanh Thu Thuần Sàn")).toBeVisible({ timeout: 8_000 });
+  await expect(page.locator("footer")).toHaveCount(0);
 
-  // Expand parent menu groups before navigating nested sections
+  // Navigate across Vận hành, Đội xe & Đối tác, Tài chính & Thuế sections
+  await ensureSidebarOpen(page);
   for (const groupName of ["Đội xe & Đối tác", "Tài chính & Thuế"]) {
     const toggle = page.getByRole("button", { name: new RegExp(groupName) });
     if ((await toggle.getAttribute("aria-expanded")) !== "true") {
@@ -208,6 +226,8 @@ test("admin loads all GoRent financial, tax, fleet, and operational screens", as
   }
 
   for (const section of [
+    "Điều phối & Giám sát GPS",
+    "Phân xử & Khấu trừ cọc",
     "Đơn thuê xe",
     "Đội xe & B2C",
     "Loại xe & GPLX",
@@ -223,23 +243,28 @@ test("admin loads all GoRent financial, tax, fleet, and operational screens", as
     "Đối soát VietQR",
     "Báo cáo CSV"
   ]) {
+    await ensureSidebarOpen(page);
     await page.getByRole("button", { name: section, exact: true }).click();
     await expect(page.locator("h1", { hasText: section })).toBeVisible();
   }
 
-  // Test bottom sidebar search filter
+  // Test topbar sidebar search filter + RBAC check (no Kế toán role)
   await page.getByLabel("Tìm kiếm chức năng").fill("RBAC");
+  await ensureSidebarOpen(page);
   await page.getByRole("button", { name: "Phân quyền RBAC", exact: true }).click();
   await expect(page.locator("h1", { hasText: "Phân quyền RBAC" })).toBeVisible();
+  await expect(page.getByText("Kế toán viên")).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
 
-  // Admin navigates to Personal Profile page and can log out
-  await page.getByRole("link", { name: "Cá nhân" }).first().click();
+  // Admin navigates to Personal Profile page via PortalUserMenu and logs out
+  await page.getByRole("button", { name: "Tài khoản và chuyển cổng" }).click();
+  await page.getByRole("link", { name: /Hồ sơ tài khoản & Mật khẩu/ }).click();
   await expect(page.getByRole("heading", { name: "Thông tin cá nhân" })).toBeVisible({ timeout: 8_000 });
   await expect(page.getByRole("heading", { name: "Quyền hạn Vận hành & Quản trị" })).toBeVisible();
   await expectNoHorizontalOverflow(page);
-  await page.locator(".profile-hero-actions").getByRole("button", { name: "Đăng xuất" }).click();
-  await expect(page.getByRole("heading", { name: "Đăng nhập GoRent" })).toBeVisible({ timeout: 8_000 });
+
+  await page.getByRole("button", { name: "Đăng xuất" }).click();
+  await expect(page.getByRole("heading", { name: "Đăng nhập hệ thống" })).toBeVisible({ timeout: 8_000 });
 });
 
 test("logged-in user can view, edit personal info, and log out on profile page", async ({
@@ -251,10 +276,11 @@ test("logged-in user can view, edit personal info, and log out on profile page",
   await ensureUser(request, phone, `Hồ Sơ ${suffix}`);
   await login(page, phone);
 
-  await page.getByRole("link", { name: "Cá nhân" }).first().click();
+  await page.getByRole("button", { name: "Tài khoản và chuyển cổng" }).click();
+  await page.getByRole("link", { name: /Hồ sơ tài khoản & Mật khẩu/ }).click();
   await expect(page.getByRole("heading", { name: "Thông tin cá nhân" })).toBeVisible({ timeout: 8_000 });
   await expect(page.getByLabel("Họ và tên")).not.toHaveValue("", { timeout: 8_000 });
-  await expect(page.getByRole("heading", { name: "Hồ sơ Khách thuê xe" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Hồ sơ Khách thuê/ })).toBeVisible();
 
   const updatedName = `Nguyễn Cập Nhật ${suffix}-${Date.now().toString().slice(-4)}`;
   await page.getByLabel("Họ và tên").fill(updatedName);
@@ -262,12 +288,12 @@ test("logged-in user can view, edit personal info, and log out on profile page",
   await page.getByRole("button", { name: "Lưu thông tin cá nhân" }).click();
 
   await expect(page.getByText("Đã lưu thông tin cá nhân thành công.")).toBeVisible({ timeout: 8_000 });
-  await expect(page.locator(".profile-hero-meta h1")).toHaveText(updatedName);
+  await expect(page.locator("h1").filter({ hasText: updatedName })).toBeVisible();
 
   await page.reload();
-  await expect(page.locator(".profile-hero-meta h1")).toHaveText(updatedName, { timeout: 8_000 });
+  await expect(page.locator("h1").filter({ hasText: updatedName })).toBeVisible({ timeout: 8_000 });
   await expectNoHorizontalOverflow(page);
 
-  await page.locator(".profile-hero-actions").getByRole("button", { name: "Đăng xuất" }).click();
-  await expect(page.getByRole("heading", { name: "Đăng nhập GoRent" })).toBeVisible({ timeout: 8_000 });
+  await page.getByRole("button", { name: "Đăng xuất" }).click();
+  await expect(page.getByRole("heading", { name: "Đăng nhập hệ thống" })).toBeVisible({ timeout: 8_000 });
 });

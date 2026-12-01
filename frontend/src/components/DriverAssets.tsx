@@ -1,4 +1,3 @@
-import { CheckCircle2, FileUp } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { mutate } from "../services/api";
 import { useResource } from "../services/live";
@@ -57,59 +56,77 @@ export function DriverAssets() {
   }
 
   return (
-    <section className="surface-card" style={{ display: "grid", gap: 14 }}>
-      <div>
-        <span className="eyebrow">Pháp lý & Giấy phép</span>
-        <h2 style={{ fontSize: 18, fontWeight: 750, marginTop: 2 }}>Hồ sơ & Bằng lái tài xế</h2>
-      </div>
-      {message && (
-        <p className="inline-success" style={{ margin: 0 }}>
-          <CheckCircle2 size={16} /> {message}
-        </p>
-      )}
-      <Feedback error={error || documents.error} loading={documents.loading && !documents.data} />
-      <div className="history-list">
-        {documents.data?.map((item) => (
-          <div className="history-row" key={item.id}>
-            <div className="history-row-top">
-              <strong>{labels[item.type] ?? item.type}</strong>
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <section className="lg:col-span-7 bg-white rounded-2xl p-6 border border-slate-200/80 shadow-sm space-y-4">
+        <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+          <div>
+            <span className="eyebrow">Pháp lý & Bằng lái VIP</span>
+            <h2 className="font-heading text-lg font-bold text-slate-900">Hồ sơ đã nộp</h2>
+          </div>
+          <span className="px-3 py-1 rounded-full bg-amber-50 text-[#775a19] text-xs font-bold">
+            {documents.data?.length ?? 0} tài liệu
+          </span>
+        </div>
+
+        <Feedback error={error || documents.error} loading={documents.loading && !documents.data} />
+        {message && <p className="inline-success">{message}</p>}
+
+        <div className="space-y-3">
+          {documents.data?.map((item) => (
+            <div
+              key={item.id}
+              className="p-4 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            >
+              <div>
+                <strong className="font-heading text-sm font-bold text-slate-900 block">
+                  {labels[item.type] ?? item.type}
+                </strong>
+                <span className="text-xs text-slate-500">
+                  {item.originalName || "Tệp đính kèm"}
+                  {item.expiresAt ? ` · Hết hạn ${new Date(item.expiresAt).toLocaleDateString("vi-VN")}` : ""}
+                </span>
+                {item.rejectionReason && (
+                  <p className="text-xs text-red-600 font-semibold mt-1">{item.rejectionReason}</p>
+                )}
+              </div>
               <StatusBadge tone={statusTone(item.status)}>{labels[item.status] ?? item.status}</StatusBadge>
             </div>
-            <span>
-              {item.originalName || "Tệp đính kèm"}
-              {item.expiresAt ? ` · Hết hạn ${new Date(item.expiresAt).toLocaleDateString("vi-VN")}` : ""}
-            </span>
-            {item.rejectionReason && <small className="danger-text">{item.rejectionReason}</small>}
-          </div>
-        ))}
-        {!documents.loading && !documents.data?.length && (
-          <p className="empty-copy">Chưa có giấy tờ nào được tải lên.</p>
-        )}
-      </div>
-      <form className="live-form" onSubmit={upload} style={{ margin: 0 }}>
-        <label>
-          Loại hồ sơ
-          <select name="type">
-            <option value="DRIVER_LICENSE">Giấy phép lái xe (B2/C/D)</option>
-            <option value="IDENTITY">CCCD / CMND</option>
-            <option value="HEALTH_CHECK">Giấy khám sức khỏe</option>
-            <option value="CRIMINAL_RECORD">Lý lịch tư pháp</option>
-          </select>
-        </label>
-        <div className="coordinate-fields">
+          ))}
+          {!documents.loading && !documents.data?.length && (
+            <p className="text-sm text-slate-500 py-4 text-center">Chưa có giấy tờ nào được tải lên.</p>
+          )}
+        </div>
+      </section>
+
+      <section className="lg:col-span-5 bg-white rounded-2xl p-6 border border-slate-200/80 shadow-sm space-y-4">
+        <div>
+          <span className="eyebrow">Tải lên định danh</span>
+          <h2 className="font-heading text-lg font-bold text-slate-900">Bổ sung giấy tờ tài xế</h2>
+        </div>
+
+        <form className="live-form" onSubmit={upload}>
           <label>
-            Tệp đính kèm (JPG/PNG/PDF)
-            <input name="file" type="file" accept="image/jpeg,image/png,application/pdf" required />
+            Loại hồ sơ
+            <select name="type">
+              <option value="DRIVER_LICENSE">Giấy phép lái xe (B2/C/D)</option>
+              <option value="IDENTITY">CCCD / CMND</option>
+              <option value="HEALTH_CHECK">Giấy khám sức khỏe</option>
+              <option value="CRIMINAL_RECORD">Lý lịch tư pháp</option>
+            </select>
           </label>
           <label>
             Ngày hết hạn (nếu có)
             <input name="expiresAt" type="date" />
           </label>
-        </div>
-        <button className="primary-button" disabled={busy}>
-          <FileUp size={16} /> Tải giấy tờ lên
-        </button>
-      </form>
-    </section>
+          <label>
+            Chọn ảnh hoặc PDF hồ sơ
+            <input name="file" type="file" accept="image/*,.pdf" required />
+          </label>
+          <button type="submit" disabled={busy} className="primary-button">
+            Tải lên thẩm định
+          </button>
+        </form>
+      </section>
+    </div>
   );
 }

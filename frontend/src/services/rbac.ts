@@ -125,3 +125,29 @@ export function canPerformAdminAction(
   if (permissions !== undefined) return permissions.includes(actionPermissions[action]);
   return hasAnyRole(roles, actionRoles[action]);
 }
+
+export function canAccessPath(
+  user: { roles: readonly string[]; permissions?: readonly string[] } | null | undefined,
+  path: string
+) {
+  if (path === "/customer") {
+    if (!user) return true;
+    return user.roles.includes("CUSTOMER") || user.roles.includes("ADMIN");
+  }
+  if (!user) return false;
+  if (path === "/owner") return user.roles.includes("OWNER") || user.roles.includes("ADMIN");
+  if (path === "/driver") return user.roles.includes("DRIVER") || user.roles.includes("ADMIN");
+  if (path === "/admin") return canAccessOperationsPortal(user.roles, user.permissions);
+  if (path === "/profile") return true;
+  return false;
+}
+
+export function landingPathForUser(
+  user: { roles: readonly string[]; permissions?: readonly string[] } | null | undefined
+) {
+  if (!user) return "/customer";
+  if (canAccessOperationsPortal(user.roles, user.permissions)) return "/admin";
+  if (user.roles.includes("OWNER")) return "/owner";
+  if (user.roles.includes("DRIVER")) return "/driver";
+  return "/customer";
+}

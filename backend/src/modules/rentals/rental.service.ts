@@ -149,14 +149,31 @@ export async function assertDriverAvailableTx(
 export async function createRental(
   customerId: string,
   input: {
-    vehicleId: string;
+    vehicleId?: string;
     pickupAt: Date;
     returnAt: Date;
-    rentalMode: "SELF_DRIVE" | "WITH_DRIVER";
+    rentalMode: "SELF_DRIVE" | "WITH_DRIVER" | "DRIVER_ONLY";
     pickupMethod: "SELF_PICKUP" | "DELIVERY";
-    deliveryPoint?: { address: string; lat: number; lng: number };
-    returnPoint?: { address: string; lat: number; lng: number };
+    deliveryPoint?: { address: string; lat?: number; lng?: number };
+    deliveryAddress?: string;
+    returnPoint?: { address: string; lat?: number; lng?: number };
+    returnAddress?: string;
     preferredDriverId?: string;
+    privateDriverPackage?: "HOURLY" | "DAILY" | "INTERCITY";
+    customerVehicleInfo?: {
+      transmission: "AUTO" | "MANUAL";
+      modelName: string;
+      segment?: string;
+      licensePlate: string;
+      color?: string;
+    };
+    driverPreferences?: {
+      vipAttire?: boolean;
+      nonSmoking?: boolean;
+      englishSpeaking?: boolean;
+      ndaRequired?: boolean;
+      notes?: string;
+    };
     promotionCode?: string;
     includeTripInsurance?: boolean;
     paymentMethod: PaymentMethod;
@@ -165,8 +182,16 @@ export async function createRental(
   if (!["CASH", "WALLET", "VIETQR"].includes(input.paymentMethod)) {
     throw new ApiError(422, "PAYMENT_NOT_CONFIGURED", "Phuong thuc thanh toan chua duoc ho tro");
   }
-  if (input.pickupMethod === "DELIVERY" && !input.deliveryPoint) {
+  const normalizedDeliveryPoint =
+    input.deliveryPoint ?? (input.deliveryAddress ? { address: input.deliveryAddress } : undefined);
+  const normalizedReturnPoint =
+    input.returnPoint ?? (input.returnAddress ? { address: input.returnAddress } : undefined);
+
+  if (input.pickupMethod === "DELIVERY" && !normalizedDeliveryPoint?.address) {
     throw new ApiError(422, "DELIVERY_ADDRESS_REQUIRED", "Vui long nhap dia chi giao xe tan noi");
+  }
+  if (input.rentalMode === "DRIVER_ONLY" && (!normalizedDeliveryPoint?.address || !input.customerVehicleInfo)) {
+    throw new ApiError(422, "DRIVER_ONLY_DETAILS_REQUIRED", "Vui long nhap diem don va thong tin xe cua ban");
   }
 
   const created = await prisma.$transaction(
@@ -174,7 +199,7 @@ export async function createRental(
       const quote = await estimateRentalQuote(input, customerId, tx);
       const vehicle = quote.vehicle;
 
-      if (input.rentalMode === "SELF_DRIVE") {
+      if (input.rentalMode === "SELF_DRIVE" && vehicle) {
         await verifyCustomerSelfDriveKyc(
           customerId,
           vehicle.vehicleType.requiredLicenseClass,
@@ -183,10 +208,15 @@ export async function createRental(
         );
       }
 
-      await assertVehicleAvailableTx(tx, vehicle.id, input.pickupAt, input.returnAt, vehicle.bufferMinutes);
+      if (vehicle) {
+        await assertVehicleAvailableTx(tx, vehicle.id, input.pickupAt, input.returnAt, vehicle.bufferMinutes);
+      }
 
       let assignedDriverId: string | undefined;
-      if (input.rentalMode === "WITH_DRIVER" && input.preferredDriverId) {
+      if (
+        (input.rentalMode === "WITH_DRIVER" || input.rentalMode === "DRIVER_ONLY") &&
+        input.preferredDriverId
+      ) {
         await assertDriverAvailableTx(tx, input.preferredDriverId, input.pickupAt, input.returnAt);
         assignedDriverId = input.preferredDriverId;
       }
@@ -201,36 +231,60 @@ export async function createRental(
       const initialStatus: RentalStatus =
         input.paymentMethod === "VIETQR"
           ? "PENDING_PAYMENT"
-          : vehicle.ownershipType === "PARTNER"
+          : vehicle?.ownershipType === "PARTNER"
             ? "PENDING_CONFIRMATION"
             : assignedDriverId
               ? "DRIVER_ASSIGNED"
               : "CONFIRMED";
 
       const commissionRate =
-        vehicle.ownershipType === "PARTNER"
+        vehicle?.ownershipType === "PARTNER"
           ? Number(vehicle.owner?.commissionRate ?? env.platformCommissionRate)
           : 0;
 
+      const defaultLat = Number(vehicle?.pickupLat ?? 10.7769);
+      const defaultLng = Number(vehicle?.pickupLng ?? 106.7009);
       const pickupAddr =
-        input.pickupMethod === "DELIVERY" && input.deliveryPoint
-          ? input.deliveryPoint
-          : {
-              address: vehicle.pickupAddress,
-              lat: Number(vehicle.pickupLat),
-              lng: Number(vehicle.pickupLng)
-            };
-      const returnAddr = input.returnPoint ?? pickupAddr;
+        (input.pickupMethod === "DELIVERY" || input.rentalMode === "DRIVER_ONLY") && normalizedDeliveryPoint
+          ? {
+              address: normalizedDeliveryPoint.address,
+              lat: normalizedDeliveryPoint.lat ?? defaultLat,
+              lng: normalizedDeliveryPoint.lng ?? defaultLng
+            }
+          : vehicle
+            ? {
+                address: vehicle.pickupAddress,
+                lat: Number(vehicle.pickupLat),
+                lng: Number(vehicle.pickupLng)
+              }
+            : { address: "TP. Hồ Chí Minh", lat: 10.7769, lng: 106.7009 };
+      const returnAddr = normalizedReturnPoint
+        ? {
+            address: normalizedReturnPoint.address,
+            lat: normalizedReturnPoint.lat ?? pickupAddr.lat,
+            lng: normalizedReturnPoint.lng ?? pickupAddr.lng
+          }
+        : pickupAddr;
 
       const booking = await tx.rentalBooking.create({
         data: {
           bookingCode: generateBookingCode(),
           customerId,
-          vehicleId: vehicle.id,
-          ownerId: vehicle.ownerId,
+          vehicleId: vehicle?.id ?? null,
+          ownerId: vehicle?.ownerId ?? null,
           driverId: assignedDriverId,
           rentalMode: input.rentalMode,
-          pickupMethod: input.pickupMethod,
+          privateDriverPackage:
+            input.rentalMode === "DRIVER_ONLY" ? (input.privateDriverPackage ?? "HOURLY") : null,
+          customerVehicleInfo:
+            input.rentalMode === "DRIVER_ONLY" && input.customerVehicleInfo
+              ? (input.customerVehicleInfo as Prisma.InputJsonValue)
+              : undefined,
+          driverPreferences:
+            input.rentalMode === "DRIVER_ONLY" && input.driverPreferences
+              ? (input.driverPreferences as Prisma.InputJsonValue)
+              : undefined,
+          pickupMethod: input.rentalMode === "DRIVER_ONLY" ? "DELIVERY" : input.pickupMethod,
           pickupAddress: pickupAddr.address,
           pickupLat: pickupAddr.lat,
           pickupLng: pickupAddr.lng,
@@ -285,7 +339,7 @@ export async function createRental(
             create: {
               toStatus: initialStatus,
               changedById: customerId,
-              note: "Tao don thue xe"
+              note: input.rentalMode === "DRIVER_ONLY" ? "Tao don thue tai xe rieng" : "Tao don thue xe"
             }
           }
         }
@@ -565,7 +619,11 @@ export async function submitCheckOut(
     const taxSnap = (rental.taxSnapshot ?? {}) as { vatRate?: number };
     const vatRate = Number(taxSnap.vatRate ?? rental.vatRate ?? 0.1);
     const ownerBeneficiary: ChargeBeneficiary =
-      rental.vehicle.ownershipType === "PARTNER" ? "OWNER" : "PLATFORM";
+      rental.vehicle?.ownershipType === "PARTNER"
+        ? "OWNER"
+        : rental.rentalMode === "DRIVER_ONLY"
+          ? "DRIVER"
+          : "PLATFORM";
 
     const proposedCharges: Prisma.RentalExtraChargeCreateManyInput[] = [];
     const billableDays = Math.max(
@@ -573,7 +631,7 @@ export async function submitCheckOut(
       Math.ceil((rental.returnAt.getTime() - rental.pickupAt.getTime()) / (24 * 3_600_000))
     );
 
-    if (checkIn && snapshot.dailyKmLimit) {
+    if (rental.vehicle && checkIn && snapshot.dailyKmLimit) {
       const drivenKm = input.odometerKm - checkIn.odometerKm;
       const allowedKm = snapshot.dailyKmLimit * billableDays;
       const overKm = Math.max(0, drivenKm - allowedKm);
@@ -601,13 +659,13 @@ export async function submitCheckOut(
     const lateMs = actualReturnAt.getTime() - (rental.returnAt.getTime() + graceMs);
     if (lateMs > 0) {
       const lateHours = Math.ceil(lateMs / 3_600_000);
-      const unitPrice = Number(snapshot.lateFeePerHour ?? rental.vehicle.lateFeePerHour);
+      const unitPrice = Number(snapshot.lateFeePerHour ?? rental.vehicle?.lateFeePerHour ?? 150_000);
       const amount = Math.round(lateHours * unitPrice);
       const vatAmount = Math.round(amount - amount / (1 + vatRate));
       proposedCharges.push({
         rentalId,
         category: "LATE_RETURN",
-        description: `Trả xe trễ ${lateHours} giờ`,
+        description: `Trả xe / kết thúc ca trễ ${lateHours} giờ`,
         quantity: lateHours,
         unitPrice,
         amount,
@@ -619,7 +677,7 @@ export async function submitCheckOut(
       });
     }
 
-    if (checkIn && input.fuelLevelPct < checkIn.fuelLevelPct) {
+    if (rental.vehicle && checkIn && input.fuelLevelPct < checkIn.fuelLevelPct) {
       const missingPct = checkIn.fuelLevelPct - input.fuelLevelPct;
       const unitPrice = rental.vehicle.vehicleType.category === "MOTORBIKE" ? 3000 : 15000;
       const amount = Math.round(missingPct * unitPrice);
@@ -653,7 +711,13 @@ export async function submitCheckOut(
         amount,
         taxable,
         vatAmount,
-        beneficiary: item.beneficiary ?? defaultBeneficiary(item.category, rental.vehicle.ownershipType),
+        beneficiary:
+          item.beneficiary ??
+          (rental.vehicle
+            ? defaultBeneficiary(item.category, rental.vehicle.ownershipType)
+            : item.category === "TOLL_AND_FINE"
+              ? "THIRD_PARTY"
+              : "DRIVER"),
         status: "PROPOSED",
         evidenceUrls: item.evidenceUrls,
         proposedById: actorUserId
@@ -750,7 +814,7 @@ export async function finalizeRentalSettlementTx(
   const driverWithholdingRate = Number(taxSnap.driverWithholdingRate ?? 0.045);
 
   const settlement = calculateRentalSettlement({
-    ownershipType: rental.vehicle.ownershipType,
+    ownershipType: rental.vehicle?.ownershipType ?? null,
     rentalMode: rental.rentalMode,
     ownerTaxProfileType: rental.owner?.taxProfileType,
     driverEmploymentType: rental.driver?.employmentType,
@@ -785,7 +849,7 @@ export async function finalizeRentalSettlementTx(
     actorId
   });
 
-  if (rental.vehicle.ownershipType === "PARTNER" && rental.ownerId && rental.owner) {
+  if (rental.vehicle?.ownershipType === "PARTNER" && rental.ownerId && rental.owner) {
     const ownerBase =
       Math.max(
         0,
@@ -823,7 +887,11 @@ export async function finalizeRentalSettlementTx(
     });
   }
 
-  if (rental.rentalMode === "WITH_DRIVER" && rental.driverId && rental.driver) {
+  if (
+    (rental.rentalMode === "WITH_DRIVER" || rental.rentalMode === "DRIVER_ONLY") &&
+    rental.driverId &&
+    rental.driver
+  ) {
     const driverGross =
       Number(rental.driverFee) +
       activeCharges
@@ -857,7 +925,7 @@ export async function finalizeRentalSettlementTx(
     await tx.operatingExpense.create({
       data: {
         rentalId,
-        vehicleId: rental.vehicle.ownershipType === "PLATFORM" ? rental.vehicleId : null,
+        vehicleId: rental.vehicle?.ownershipType === "PLATFORM" ? rental.vehicleId : null,
         category: "PROMO_SUBSIDY",
         amount: Number(rental.promoPlatformCost),
         description: `Chi phí trợ giá khuyến mãi đơn ${rental.bookingCode}`,
@@ -892,10 +960,12 @@ export async function finalizeRentalSettlementTx(
       }
     }
   });
-  await tx.vehicle.update({
-    where: { id: rental.vehicleId },
-    data: { totalRentals: { increment: 1 } }
-  });
+  if (rental.vehicleId) {
+    await tx.vehicle.update({
+      where: { id: rental.vehicleId },
+      data: { totalRentals: { increment: 1 } }
+    });
+  }
   if (rental.inspections[0]) {
     await tx.rentalInspection.update({
       where: { id: rental.inspections[0].id },
@@ -1030,30 +1100,38 @@ export async function requestExtension(
       throw new ApiError(422, "EXTENSION_TIME_INVALID", "Thoi gian gia han phai sau thoi gian tra cu");
     }
 
-    await assertVehicleAvailableTx(
-      tx,
-      rental.vehicleId,
-      rental.returnAt,
-      input.newReturnAt,
-      rental.vehicle.bufferMinutes,
-      rental.id
-    );
+    if (rental.vehicleId && rental.vehicle) {
+      await assertVehicleAvailableTx(
+        tx,
+        rental.vehicleId,
+        rental.returnAt,
+        input.newReturnAt,
+        rental.vehicle.bufferMinutes,
+        rental.id
+      );
+    }
     if (rental.driverId) {
       await assertDriverAvailableTx(tx, rental.driverId, rental.returnAt, input.newReturnAt, rental.id);
     }
 
-    const base = calculateDurationCharge(
-      Number(rental.vehicle.hourlyRate),
-      Number(rental.vehicle.dailyRate),
-      rental.returnAt,
-      input.newReturnAt,
-      1
-    );
+    const pricingSnap = (rental.pricingSnapshot ?? {}) as {
+      driverHourlyRate?: number;
+      driverDailyRate?: number;
+    };
+    const base = rental.vehicle
+      ? calculateDurationCharge(
+          Number(rental.vehicle.hourlyRate),
+          Number(rental.vehicle.dailyRate),
+          rental.returnAt,
+          input.newReturnAt,
+          1
+        )
+      : { amount: 0 };
     const driver =
-      rental.rentalMode === "WITH_DRIVER"
+      rental.rentalMode === "WITH_DRIVER" || rental.rentalMode === "DRIVER_ONLY"
         ? calculateDurationCharge(
-            Number(rental.vehicle.driverHourlyRate),
-            Number(rental.vehicle.driverDailyRate),
+            Number(rental.vehicle?.driverHourlyRate ?? pricingSnap.driverHourlyRate ?? 150_000),
+            Number(rental.vehicle?.driverDailyRate ?? pricingSnap.driverDailyRate ?? 1_200_000),
             rental.returnAt,
             input.newReturnAt,
             1
@@ -1063,11 +1141,14 @@ export async function requestExtension(
     const rules = await tx.surchargeRule.findMany({
       where: {
         isActive: true,
-        OR: [{ vehicleTypeId: null }, { vehicleTypeId: rental.vehicle.vehicleTypeId }]
+        OR: [
+          { vehicleTypeId: null },
+          ...(rental.vehicle ? [{ vehicleTypeId: rental.vehicle.vehicleTypeId }] : [])
+        ]
       }
     });
     const surcharge = calculateSurcharges(
-      base.amount,
+      rental.vehicle ? base.amount : driver.amount,
       rules.map((r) => ({ ...r, multiplier: Number(r.multiplier), fixedAmount: Number(r.fixedAmount) })),
       { at: rental.returnAt, endAt: input.newReturnAt, weatherCondition: "NORMAL" }
     );
@@ -1081,7 +1162,7 @@ export async function requestExtension(
       : Math.round(rawSubtotal * vatRate);
     const totalAmount = taxInclusive ? rawSubtotal : rawSubtotal + vatAmount;
 
-    const autoApprove = rental.vehicle.ownershipType === "PLATFORM";
+    const autoApprove = !rental.vehicle || rental.vehicle.ownershipType === "PLATFORM";
     if (autoApprove && rental.paymentMethod === "WALLET") {
       await holdCustomerWallet(tx, {
         userId: customerId,
@@ -1228,7 +1309,7 @@ export async function rateRental(
     const rating = await tx.rating.create({
       data: {
         rentalId,
-        vehicleId: rental.vehicleId,
+        vehicleId: rental.vehicleId ?? null,
         fromUserId: customerId,
         toUserId: targetUserId,
         vehicleScore: input.vehicleScore,
@@ -1236,14 +1317,16 @@ export async function rateRental(
         comment: input.comment
       }
     });
-    const vehicleAgg = await tx.rating.aggregate({
-      where: { vehicleId: rental.vehicleId },
-      _avg: { vehicleScore: true }
-    });
-    await tx.vehicle.update({
-      where: { id: rental.vehicleId },
-      data: { ratingAvg: vehicleAgg._avg.vehicleScore ?? 5 }
-    });
+    if (rental.vehicleId) {
+      const vehicleAgg = await tx.rating.aggregate({
+        where: { vehicleId: rental.vehicleId },
+        _avg: { vehicleScore: true }
+      });
+      await tx.vehicle.update({
+        where: { id: rental.vehicleId },
+        data: { ratingAvg: vehicleAgg._avg.vehicleScore ?? 5 }
+      });
+    }
     if (rental.ownerId && rental.owner) {
       const ownerAgg = await tx.rating.aggregate({
         where: { toUserId: rental.owner.userId },

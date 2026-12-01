@@ -8,6 +8,7 @@ const PUBLIC_OPERATIONS = new Set([
   "GET /api/vehicle-types",
   "GET /api/vehicles/available",
   "GET /api/vehicles/{id}",
+  "GET /api/drivers/available",
   "POST /api/auth/register",
   "POST /api/auth/login",
   "POST /api/auth/forgot-password",
@@ -126,8 +127,8 @@ describe("OpenAPI contract", () => {
     const actual = mountedExpressOperations();
     const documented = new Set(documentedOperations(openApiDocument).keys());
 
-    expect(actual.size).toBe(164);
-    expect(documented.size).toBe(164);
+    expect(actual.size).toBe(165);
+    expect(documented.size).toBe(165);
     expect([...actual].filter((operation) => !documented.has(operation))).toEqual([]);
     expect([...documented].filter((operation) => !actual.has(operation))).toEqual([]);
   });

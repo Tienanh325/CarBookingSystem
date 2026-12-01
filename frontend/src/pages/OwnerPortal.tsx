@@ -1,28 +1,15 @@
-import { useState, type FormEvent } from "react";
-import {
-  Building2,
-  CalendarX,
-  Car,
-  Check,
-  Edit3,
-  FileText,
-  Home,
-  Plus,
-  ShieldCheck,
-  Trash2,
-  Wallet,
-  X
-} from "lucide-react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ConfirmReasonModal, Feedback, Modal, RentalDetails } from "../components/LiveUI";
-import { OwnerHomeView } from "../components/OwnerHomeView";
+import { PortalUserMenu } from "../components/PortalUserMenu";
 import { StatusBadge, statusTone } from "../components/StatusBadge";
-import { VehicleThumbnail } from "../components/VehicleVisual";
 import { mutate } from "../services/api";
-import { useResource } from "../services/live";
+import { useLive, useResource } from "../services/live";
 import {
   date,
   labels,
   money,
+  rentalVehiclePlate,
+  rentalVehicleTitle,
   terminal,
   type OwnerProfile,
   type OwnerWallet,
@@ -32,52 +19,90 @@ import {
   type VehicleType
 } from "../types";
 
-type Tab = "home" | "rentals" | "vehicles" | "wallet";
-
+type OwnerTab = "dashboard" | "vehicles" | "schedule" | "rentals" | "wallet" | "tax";
 type ExtraDraft = { category: string; amount: string; description: string };
 
+const FALLBACK_OWNER_CAR =
+  "https://lh3.googleusercontent.com/aida-public/AB6AXuAQV8GSWibe9iQ13ibSlKroybk99vrkBbToQZBTXtlzPznVR-sPYMkFpC1HnetXlactjF3-1887rVH9WyNlgDz7SpgNXxceVoIBjSiEHt4xbdbhVyJizor183S4iYeL5z7NBoRFk4P-xf9YyPA15s4px4fhtIqeC6kTMKDFqPQdU0dGi-gtmOMBQmqlTAOongtnARPG9jLCbEm2rwO0fAQEVFH2rwrr-SW18vnB3_E";
+
+function initialsFromName(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "GR";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0] ?? ""}${parts[parts.length - 1][0] ?? ""}`.toUpperCase();
+}
+
 export function OwnerPortal() {
-  const [tab, setTab] = useState<Tab>("home");
-  const [rentalFilter, setRentalFilter] = useState<"ALL" | "PENDING" | "ACTIVE" | "DISPUTED" | "COMPLETED">(
-    "ALL"
-  );
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const [selectedRentalId, setSelectedRentalId] = useState<string>("");
-  const [selectedVehicleForBlocks, setSelectedVehicleForBlocks] = useState<string>("");
-  const [editingVehicle, setEditingVehicle] = useState<Vehicle | null>(null);
-  const [rejectingRentalId, setRejectingRentalId] = useState<string | null>(null);
-  const [extraDrafts, setExtraDrafts] = useState<ExtraDraft[]>([
-    { category: "CLEANING_FEE", amount: "", description: "" }
-  ]);
+  const { auth } = useLive();
+  const [tab, setTab] = useState<OwnerTab>("dashboard");
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const profile = useResource<OwnerProfile>("/owners/me");
   const vehicles = useResource<Vehicle[]>("/owners/me/vehicles");
+  const vehicleTypes = useResource<VehicleType[]>("/vehicle-types");
   const rentals = useResource<RentalBooking[]>("/rentals?as=owner");
   const wallet = useResource<OwnerWallet>("/owners/me/wallet");
-  const vehicleTypes = useResource<VehicleType[]>("/vehicle-types");
+
+  const [selectedRentalId, setSelectedRentalId] = useState("");
+  const [rentalFilter, setRentalFilter] = useState("ALL");
+  const [editingVehicle, setEditingVehicle] = useState<Vehicle | null>(null);
+  const [showAddVehicleModal, setShowAddVehicleModal] = useState(false);
+  const [selectedVehicleForBlocks, setSelectedVehicleForBlocks] = useState<string>("");
+  const [showBlocksModal, setShowBlocksModal] = useState(false);
+  const [rejectingRentalId, setRejectingRentalId] = useState<string | null>(null);
+  const [autoApproveEnabled, setAutoApproveEnabled] = useState(false);
+  const [calAnchor, setCalAnchor] = useState(() => {
+    const now = new Date();
+    return { year: now.getFullYear(), month: now.getMonth() };
+  });
+
   const blocks = useResource<VehicleAvailabilityBlock[]>(
     selectedVehicleForBlocks ? `/owners/me/vehicles/${selectedVehicleForBlocks}/blocks` : null
   );
 
-  const filteredRentals = (rentals.data ?? []).filter((r) => {
-    if (rentalFilter === "PENDING") return r.status === "PENDING_CONFIRMATION";
-    if (rentalFilter === "ACTIVE") return !terminal(r.status) && r.status !== "PENDING_CONFIRMATION";
-    if (rentalFilter === "DISPUTED") return r.status === "DISPUTED";
-    if (rentalFilter === "COMPLETED") return r.status === "COMPLETED";
-    return true;
-  });
+  const [extraDrafts, setExtraDrafts] = useState<ExtraDraft[]>([
+    { category: "CLEANING_FEE", amount: "", description: "" }
+  ]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
 
-  const selectedRental =
-    filteredRentals.find((r) => r.id === selectedRentalId) ?? filteredRentals[0] ?? rentals.data?.[0] ?? null;
+  useEffect(() => {
+    if (!selectedVehicleForBlocks && vehicles.data?.length) {
+      setSelectedVehicleForBlocks(vehicles.data[0].id);
+    }
+  }, [vehicles.data, selectedVehicleForBlocks]);
 
-  async function run(action: () => Promise<unknown>, success: string) {
+  const filteredRentals = useMemo(() => {
+    const items = rentals.data ?? [];
+    if (rentalFilter === "PENDING") return items.filter((r) => r.status === "PENDING_CONFIRMATION");
+    if (rentalFilter === "ACTIVE") return items.filter((r) => !terminal(r.status));
+    if (rentalFilter === "DISPUTED") return items.filter((r) => r.status === "DISPUTED");
+    if (rentalFilter === "COMPLETED") return items.filter((r) => r.status === "COMPLETED");
+    return items;
+  }, [rentals.data, rentalFilter]);
+
+  useEffect(() => {
+    if (!selectedRentalId && filteredRentals.length > 0) setSelectedRentalId(filteredRentals[0].id);
+  }, [filteredRentals, selectedRentalId]);
+
+  const selectedRental = useMemo(
+    () => (rentals.data ?? []).find((r) => r.id === selectedRentalId) ?? filteredRentals[0] ?? null,
+    [rentals.data, filteredRentals, selectedRentalId]
+  );
+
+  const pendingRentals = useMemo(
+    () => (rentals.data ?? []).filter((r) => r.status === "PENDING_CONFIRMATION"),
+    [rentals.data]
+  );
+
+  async function run(action: () => Promise<unknown>, okMsg: string) {
     setBusy(true);
     setError("");
     setNotice("");
     try {
       await action();
+      setNotice(okMsg);
       await Promise.all([
         profile.reload(),
         vehicles.reload(),
@@ -85,7 +110,6 @@ export function OwnerPortal() {
         wallet.reload(),
         blocks.reload()
       ]);
-      setNotice(success);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -101,24 +125,26 @@ export function OwnerPortal() {
       () =>
         mutate("/owners/me/vehicles", {
           vehicleTypeId: String(f.get("vehicleTypeId")),
-          plateNumber: String(f.get("plateNumber")),
-          brand: String(f.get("brand")),
-          model: String(f.get("model")),
+          plateNumber: String(f.get("plateNumber")).trim().toUpperCase(),
+          brand: String(f.get("brand")).trim(),
+          model: String(f.get("model")).trim(),
           year: Number(f.get("year") || 2024),
           transmission: String(f.get("transmission") || "AUTO"),
           fuelType: String(f.get("fuelType") || "GASOLINE"),
-          seats: Number(f.get("seats") || 5),
-          supportedModes: String(f.get("supportedModes") || "BOTH"),
-          supportsDelivery: f.get("supportsDelivery") === "on",
           hourlyRate: Number(f.get("hourlyRate")),
           dailyRate: Number(f.get("dailyRate")),
           securityDepositAmount: Number(f.get("securityDepositAmount")),
-          pickupAddress: String(f.get("pickupAddress")),
+          supportedModes: String(f.get("supportedModes") || "BOTH"),
+          deliveryEnabled: f.get("supportsDelivery") === "on",
+          pickupAddress: String(f.get("pickupAddress")).trim(),
           pickupLat: 10.7769,
           pickupLng: 106.7009
         }),
-      "Đã gửi xe đối tác mới, chờ quản trị viên duyệt."
-    ).then(() => form.reset());
+      "Đã đăng ký xe mới! Đang chờ Admin duyệt trước khi hiển thị."
+    ).then(() => {
+      form.reset();
+      setShowAddVehicleModal(false);
+    });
   }
 
   async function updateVehicle(e: FormEvent<HTMLFormElement>) {
@@ -134,15 +160,14 @@ export function OwnerPortal() {
             dailyRate: Number(f.get("dailyRate")),
             securityDepositAmount: Number(f.get("securityDepositAmount")),
             supportedModes: String(f.get("supportedModes")),
-            supportsDelivery: f.get("supportsDelivery") === "on",
-            isActive: f.get("isActive") === "on",
-            pickupAddress: String(f.get("pickupAddress"))
+            pickupAddress: String(f.get("pickupAddress")),
+            deliveryEnabled: f.get("supportsDelivery") === "on",
+            isActive: f.get("isActive") === "on"
           },
           "PATCH"
         ),
-      "Đã cập nhật thông số & bảng giá xe."
-    );
-    setEditingVehicle(null);
+      "Đã cập nhật thông tin xe đối tác!"
+    ).then(() => setEditingVehicle(null));
   }
 
   async function addBlock(e: FormEvent<HTMLFormElement>) {
@@ -155,10 +180,10 @@ export function OwnerPortal() {
         mutate(`/owners/me/vehicles/${selectedVehicleForBlocks}/blocks`, {
           startAt: new Date(String(f.get("startAt"))).toISOString(),
           endAt: new Date(String(f.get("endAt"))).toISOString(),
-          reason: String(f.get("reason") || "OWNER_USE"),
+          reason: String(f.get("reason")),
           note: String(f.get("note") || "")
         }),
-      "Đã khóa lịch xe."
+      "Đã khóa lịch bận của xe."
     ).then(() => form.reset());
   }
 
@@ -222,616 +247,1243 @@ export function OwnerPortal() {
   }
 
   const blockVehicle = vehicles.data?.find((v) => v.id === selectedVehicleForBlocks);
+  const partnerName = profile.data?.businessName ?? auth?.user.fullName ?? "Chủ xe đối tác";
+
+  const navItems: { id: OwnerTab; label: string; icon: string; badge?: number }[] = [
+    { id: "dashboard", label: "Tổng quan", icon: "dashboard" },
+    { id: "vehicles", label: "Đội xe của tôi", icon: "commute" },
+    { id: "schedule", label: "Lịch bận xe", icon: "calendar_month" },
+    {
+      id: "rentals",
+      label: "Đơn thuê cần duyệt",
+      icon: "assignment_turned_in",
+      badge: pendingRentals.length
+    },
+    { id: "wallet", label: "Ví & Đối soát", icon: "account_balance_wallet" },
+    { id: "tax", label: "Hồ sơ thuế", icon: "receipt_long" }
+  ];
+
+  const activeProtectedCount = (rentals.data ?? []).filter((r) =>
+    ["CONFIRMED", "DRIVER_ASSIGNED", "READY_FOR_HANDOVER", "IN_RENTAL"].includes(r.status)
+  ).length;
+  const calDays = useMemo(() => {
+    const first = new Date(calAnchor.year, calAnchor.month, 1);
+    const startDow = (first.getDay() + 6) % 7;
+    const totalDays = new Date(calAnchor.year, calAnchor.month + 1, 0).getDate();
+    const prevTotal = new Date(calAnchor.year, calAnchor.month, 0).getDate();
+    const today = new Date();
+    const vehicleBookings = (rentals.data ?? []).filter(
+      (r) => !selectedVehicleForBlocks || r.vehicleId === selectedVehicleForBlocks
+    );
+    const vehicleBlocks = blocks.data ?? [];
+
+    const cells: {
+      key: string;
+      day: number;
+      inMonth: boolean;
+      isToday: boolean;
+      tag?: string;
+      kind?: "CONFIRMED" | "PENDING" | "BLOCKED";
+    }[] = [];
+
+    for (let i = startDow - 1; i >= 0; i -= 1) {
+      cells.push({
+        key: `p-${i}`,
+        day: prevTotal - i,
+        inMonth: false,
+        isToday: false
+      });
+    }
+
+    for (let d = 1; d <= totalDays; d += 1) {
+      const ds = new Date(calAnchor.year, calAnchor.month, d, 0, 0, 0).getTime();
+      const de = new Date(calAnchor.year, calAnchor.month, d, 23, 59, 59).getTime();
+      const isToday =
+        today.getFullYear() === calAnchor.year &&
+        today.getMonth() === calAnchor.month &&
+        today.getDate() === d;
+
+      const blk = vehicleBlocks.find(
+        (b) => new Date(b.startAt).getTime() <= de && new Date(b.endAt).getTime() >= ds
+      );
+      const bk = vehicleBookings.find(
+        (r) =>
+          !["CANCELLED", "REJECTED"].includes(r.status) &&
+          new Date(r.pickupAt).getTime() <= de &&
+          new Date(r.returnAt).getTime() >= ds
+      );
+
+      let kind: "CONFIRMED" | "PENDING" | "BLOCKED" | undefined;
+      let tag: string | undefined;
+      if (blk) {
+        kind = "BLOCKED";
+        tag = blk.reason || "Bảo dưỡng";
+      } else if (bk) {
+        if (bk.status === "PENDING_CONFIRMATION" || bk.status === "PENDING_PAYMENT") {
+          kind = "PENDING";
+          tag = "Chờ duyệt";
+        } else {
+          kind = "CONFIRMED";
+          tag = `Đơn #${bk.bookingCode}`;
+        }
+      }
+
+      cells.push({ key: `d-${d}`, day: d, inMonth: true, isToday, tag, kind });
+    }
+
+    let nd = 1;
+    while (cells.length % 7 !== 0) {
+      cells.push({ key: `n-${nd}`, day: nd, inMonth: false, isToday: false });
+      nd += 1;
+    }
+    return cells;
+  }, [calAnchor, rentals.data, blocks.data, selectedVehicleForBlocks]);
 
   return (
-    <div className="portal-container">
-      <header className="workspace-topbar">
-        <div className="panel-heading">
-          <span className="eyebrow">Cổng Chủ xe Đối tác · Mô hình P2P</span>
-          <h1>{profile.data?.businessName ?? profile.data?.user?.fullName ?? "Chủ xe GoRent"}</h1>
-          {profile.data && (
-            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 8 }}>
-              <StatusBadge tone={statusTone(profile.data.verificationStatus)}>
-                {labels[profile.data.verificationStatus] ?? profile.data.verificationStatus}
-              </StatusBadge>
-              <span className="spec-chip">
-                Thuế: {labels[profile.data.taxProfileType] ?? profile.data.taxProfileType}
-              </span>
-              <span className="spec-chip">★ {Number(profile.data.ratingAvg).toFixed(1)}</span>
-              <span className="spec-chip">{vehicles.data?.length ?? 0} xe đăng ký</span>
-            </div>
-          )}
+    <div className="min-h-screen bg-surface font-body-md text-body-md text-on-surface overflow-x-hidden">
+      {/* FIXED DARK SIDEBAR (w-64 bg-primary-container) matching Stitch Partner CX-02/03/04 */}
+      <aside
+        className={`fixed left-0 top-0 h-screen w-64 bg-primary-container text-white z-50 flex flex-col pt-6 pb-8 shadow-2xl transition-transform lg:translate-x-0 ${
+          mobileNavOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
+        <div className="px-6 mb-8 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="material-symbols-outlined text-secondary-fixed-dim text-[26px]">
+              directions_car
+            </span>
+            <span className="font-title-lg text-title-lg tracking-tight text-secondary-fixed-dim">
+              GoRent Partner
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(false)}
+            className="lg:hidden text-white/70"
+          >
+            <span className="material-symbols-outlined">close</span>
+          </button>
         </div>
 
-        <nav className="live-tabs" aria-label="Cổng chủ xe">
-          {(
-            [
-              ["home", "Trang chủ", Home],
-              ["rentals", `Đơn thuê (${rentals.data?.length ?? 0})`, Building2],
-              ["vehicles", `Đội xe (${vehicles.data?.length ?? 0})`, Car],
-              ["wallet", "Ví & Thuế", Wallet]
-            ] as const
-          ).map(([id, label, Icon]) => (
-            <button key={id} type="button" className={tab === id ? "active" : ""} onClick={() => setTab(id)}>
-              <Icon size={15} /> {label}
-            </button>
-          ))}
-        </nav>
-      </header>
-
-      {notice && <p className="inline-success">{notice}</p>}
-      <Feedback error={error || profile.error || rentals.error} loading={rentals.loading && !rentals.data} />
-
-      {tab === "home" && (
-        <OwnerHomeView
-          onGoToVehicles={() => setTab("vehicles")}
-          onGoToRentals={() => setTab("rentals")}
-          vehicleCount={vehicles.data?.length ?? 0}
-          rentalCount={rentals.data?.length ?? 0}
-        />
-      )}
-
-      {tab === "rentals" && (
-        <div className="workspace-split">
-          <section className="surface-card" style={{ display: "grid", gap: 12 }}>
-            <div className="filter-pills">
-              {(
-                [
-                  ["ALL", "Tất cả"],
-                  ["PENDING", "Chờ duyệt"],
-                  ["ACTIVE", "Đang chạy"],
-                  ["DISPUTED", "Tranh chấp"],
-                  ["COMPLETED", "Hoàn tất"]
-                ] as const
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  className={`filter-chip ${rentalFilter === key ? "active" : ""}`}
-                  onClick={() => setRentalFilter(key)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <div className="history-list">
-              {filteredRentals.map((r) => (
-                <button
-                  type="button"
-                  key={r.id}
-                  className={`history-row ${selectedRental?.id === r.id ? "active" : ""}`}
-                  onClick={() => setSelectedRentalId(r.id)}
-                >
-                  <div className="history-row-top">
-                    <strong className="mono">{r.bookingCode}</strong>
-                    <StatusBadge tone={statusTone(r.status)}>{labels[r.status] ?? r.status}</StatusBadge>
-                  </div>
-                  <span>
-                    {r.vehicle.plateNumber} · Khách: {r.customer.fullName}
+        <nav className="flex-1 px-4 space-y-1" aria-label="Cổng chủ xe">
+          {navItems.map((item) => {
+            const activeNav = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setTab(item.id);
+                  setMobileNavOpen(false);
+                }}
+                className={`w-full flex items-center justify-between px-4 py-3 rounded-xl font-label-md text-label-md transition-all text-left cursor-pointer ${
+                  activeNav
+                    ? "bg-secondary-container text-on-secondary-container font-semibold"
+                    : "text-inverse-on-surface hover:bg-inverse-surface hover:text-inverse-on-surface"
+                }`}
+              >
+                <span className="flex items-center">
+                  <span className="material-symbols-outlined mr-3 text-[20px]">{item.icon}</span>
+                  <span>{item.label}</span>
+                </span>
+                {typeof item.badge === "number" && (
+                  <span className="px-2 py-0.5 rounded-full bg-secondary-fixed-dim text-on-secondary-fixed font-label-sm text-label-sm">
+                    {item.badge}
                   </span>
-                  <div className="history-row-top">
-                    <small>
-                      {date(r.pickupAt)} → {date(r.returnAt)}
-                    </small>
-                    <strong className="tabular">{money(r.finalTotal ?? r.estimatedRentalTotal)}</strong>
-                  </div>
-                </button>
-              ))}
-              {!filteredRentals.length && <p className="empty-copy">Chưa có đơn thuê nào trong mục này.</p>}
-            </div>
-          </section>
-
-          <section className="surface-card" style={{ display: "grid", gap: 16 }}>
-            {selectedRental ? (
-              <>
-                <RentalDetails rental={selectedRental} />
-
-                {selectedRental.status === "COMPLETED" && (
-                  <div className="booking-total">
-                    <div>
-                      <span>Hoa hồng sàn</span>
-                      <strong>{money(selectedRental.platformCommissionAmount)}</strong>
-                    </div>
-                    <div>
-                      <span>Thuế khấu trừ hộ (GTGT + TNCN)</span>
-                      <strong>{money(selectedRental.withholdingTaxAmount)}</strong>
-                    </div>
-                    <div className="total-highlight">
-                      <span>Thực nhận Chủ xe</span>
-                      <strong>{money(selectedRental.partnerNetAmount)}</strong>
-                    </div>
-                  </div>
                 )}
-
-                {selectedRental.status === "PENDING_CONFIRMATION" && (
-                  <div className="dual-actions">
-                    <button
-                      type="button"
-                      className="primary-button"
-                      disabled={busy}
-                      onClick={() =>
-                        void run(
-                          () => mutate(`/owners/rentals/${selectedRental.id}/confirm`, { approve: true }),
-                          "Đã xác nhận đơn thuê!"
-                        )
-                      }
-                    >
-                      <Check size={16} /> Chấp nhận đơn thuê
-                    </button>
-                    <button
-                      type="button"
-                      className="secondary-button danger-text"
-                      disabled={busy}
-                      onClick={() => setRejectingRentalId(selectedRental.id)}
-                    >
-                      <X size={16} /> Từ chối đơn
-                    </button>
-                  </div>
-                )}
-
-                {["CONFIRMED", "DRIVER_ASSIGNED", "READY_FOR_HANDOVER"].includes(selectedRental.status) && (
-                  <form
-                    className="live-form surface-card"
-                    style={{ background: "var(--surface-subtle)", margin: 0 }}
-                    onSubmit={(e) => void handleCheckIn(e, selectedRental.id)}
-                  >
-                    <h2 style={{ fontSize: 16, fontWeight: 750 }}>Biên bản Check-in bàn giao xe</h2>
-                    <div className="coordinate-fields">
-                      <label>
-                        ODO giao (km)
-                        <input name="odometerKm" type="number" defaultValue={10000} required min={0} />
-                      </label>
-                      <label>
-                        Mức nhiên liệu/pin (%)
-                        <input
-                          name="fuelLevelPct"
-                          type="number"
-                          defaultValue={100}
-                          required
-                          min={0}
-                          max={100}
-                        />
-                      </label>
-                    </div>
-                    <div className="coordinate-fields">
-                      <label>
-                        Tình trạng xe
-                        <input name="conditionNotes" placeholder="Tình trạng xe, vết trầy sẵn có..." />
-                      </label>
-                      <label>
-                        PIN 4 số từ khách (tùy chọn)
-                        <input name="pin" maxLength={4} placeholder="Nhập PIN để giao ngay" />
-                      </label>
-                    </div>
-                    <button className="primary-button" disabled={busy}>
-                      Xác nhận Check-in bàn giao
-                    </button>
-                  </form>
-                )}
-
-                {["IN_RENTAL", "OVERDUE"].includes(selectedRental.status) && (
-                  <form
-                    className="live-form surface-card"
-                    style={{ background: "var(--surface-subtle)", margin: 0 }}
-                    onSubmit={(e) => void handleCheckOut(e, selectedRental.id)}
-                  >
-                    <h2 style={{ fontSize: 16, fontWeight: 750 }}>
-                      Biên bản Check-out thu hồi xe & Chi phí phát sinh
-                    </h2>
-                    <div className="coordinate-fields">
-                      <label>
-                        ODO trả (km)
-                        <input name="odometerKm" type="number" defaultValue={10150} required min={0} />
-                      </label>
-                      <label>
-                        Mức nhiên liệu/pin (%)
-                        <input
-                          name="fuelLevelPct"
-                          type="number"
-                          defaultValue={100}
-                          required
-                          min={0}
-                          max={100}
-                        />
-                      </label>
-                    </div>
-                    <label>
-                      Ghi chú tình trạng khi nhận lại xe
-                      <input name="conditionNotes" placeholder="Ghi chú khi nhận lại xe..." />
-                    </label>
-                    <fieldset>
-                      <legend>Các khoản phát sinh (nếu có)</legend>
-                      {extraDrafts.map((row, idx) => (
-                        <div key={idx} className="extra-charge-row">
-                          <select
-                            value={row.category}
-                            onChange={(e) =>
-                              setExtraDrafts((prev) =>
-                                prev.map((it, i) => (i === idx ? { ...it, category: e.target.value } : it))
-                              )
-                            }
-                          >
-                            <option value="CLEANING_FEE">Phí vệ sinh (chịu thuế)</option>
-                            <option value="DAMAGE_FEE">Phí hư hỏng (chịu thuế)</option>
-                            <option value="TOLL_AND_FINE">VETC / Phạt nguội (Miễn VAT)</option>
-                          </select>
-                          <input
-                            type="number"
-                            min={0}
-                            placeholder="Số tiền (đ)"
-                            value={row.amount}
-                            onChange={(e) =>
-                              setExtraDrafts((prev) =>
-                                prev.map((it, i) => (i === idx ? { ...it, amount: e.target.value } : it))
-                              )
-                            }
-                          />
-                          <input
-                            placeholder="Mô tả chi tiết..."
-                            value={row.description}
-                            onChange={(e) =>
-                              setExtraDrafts((prev) =>
-                                prev.map((it, i) => (i === idx ? { ...it, description: e.target.value } : it))
-                              )
-                            }
-                          />
-                          {extraDrafts.length > 1 && (
-                            <button
-                              type="button"
-                              className="icon-button danger-text"
-                              aria-label="Xóa dòng phí"
-                              onClick={() => setExtraDrafts((prev) => prev.filter((_, i) => i !== idx))}
-                            >
-                              <Trash2 size={15} />
-                            </button>
-                          )}
-                        </div>
-                      ))}
-                      <button
-                        type="button"
-                        className="secondary-button compact"
-                        onClick={() =>
-                          setExtraDrafts((prev) => [
-                            ...prev,
-                            { category: "TOLL_AND_FINE", amount: "", description: "" }
-                          ])
-                        }
-                      >
-                        <Plus size={14} /> Thêm dòng phát sinh
-                      </button>
-                    </fieldset>
-                    <button className="primary-button" disabled={busy}>
-                      Hoàn tất Check-out
-                    </button>
-                  </form>
-                )}
-
-                {selectedRental.extensions
-                  ?.filter((ext) => ext.status === "PENDING")
-                  .map((ext) => (
-                    <div className="surface-card" key={ext.id} style={{ display: "grid", gap: 10 }}>
-                      <p style={{ fontSize: 13.5 }}>
-                        Yêu cầu gia hạn đến <strong>{date(ext.newReturnAt)}</strong> (+
-                        {money(ext.totalAmount)})
-                      </p>
-                      <div className="dual-actions">
-                        <button
-                          type="button"
-                          className="primary-button compact"
-                          onClick={() =>
-                            void run(
-                              () => mutate(`/owners/extensions/${ext.id}/review`, { approve: true }),
-                              "Đã duyệt gia hạn."
-                            )
-                          }
-                        >
-                          Chấp nhận gia hạn
-                        </button>
-                        <button
-                          type="button"
-                          className="secondary-button compact danger-text"
-                          onClick={() =>
-                            void run(
-                              () => mutate(`/owners/extensions/${ext.id}/review`, { approve: false }),
-                              "Đã từ chối gia hạn."
-                            )
-                          }
-                        >
-                          Từ chối
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-              </>
-            ) : (
-              <p className="empty-copy">Chọn một đơn thuê bên trái để xử lý giao nhận & quyết toán.</p>
-            )}
-          </section>
-        </div>
-      )}
-
-      {tab === "vehicles" && (
-        <div className="catalog-split">
-          <section style={{ display: "grid", gap: 14 }}>
-            <div className="section-title-row">
-              <h2>Đội xe đối tác của bạn ({vehicles.data?.length ?? 0})</h2>
-              <span>Quản lý giá, chế độ thuê và lịch khóa bận</span>
-            </div>
-            <div className="vehicle-grid">
-              {vehicles.data?.map((v) => (
-                <article className="vehicle-option" key={v.id}>
-                  <VehicleThumbnail vehicle={v} height={150} />
-                  <div className="vehicle-card-body">
-                    <div className="vehicle-card-header">
-                      <div>
-                        <h3>
-                          {v.brand} {v.model}
-                        </h3>
-                        <small className="muted-copy">{v.vehicleType.name}</small>
-                      </div>
-                      <StatusBadge tone={statusTone(v.registrationStatus)}>
-                        {labels[v.registrationStatus] ?? v.registrationStatus}
-                      </StatusBadge>
-                    </div>
-                    <div className="vehicle-specs-row">
-                      <span className="plate-pill">{v.plateNumber}</span>
-                      <span className="spec-chip">{labels[v.supportedModes]}</span>
-                      <span className="spec-chip">Cọc {money(v.securityDepositAmount)}</span>
-                    </div>
-                    <div className="vehicle-card-footer">
-                      <div className="vehicle-price-block">
-                        <strong>{money(v.dailyRate)}/ngày</strong>
-                        <small>{money(v.hourlyRate)}/giờ</small>
-                      </div>
-                      <div className="vehicle-card-actions">
-                        <button
-                          type="button"
-                          className="secondary-button compact"
-                          onClick={() => setEditingVehicle(v)}
-                        >
-                          <Edit3 size={14} /> Sửa giá
-                        </button>
-                        <button
-                          type="button"
-                          className="secondary-button compact"
-                          onClick={() => setSelectedVehicleForBlocks(v.id)}
-                        >
-                          <CalendarX size={14} /> Lịch bận
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </article>
-              ))}
-            </div>
-            {!vehicles.data?.length && (
-              <div className="surface-card empty-copy">
-                Bạn chưa đăng ký xe nào. Hãy đăng ký ở biểu mẫu bên cạnh.
-              </div>
-            )}
-          </section>
-
-          <aside className="surface-card">
-            <form className="live-form" onSubmit={addVehicle} style={{ margin: 0 }}>
-              <div>
-                <span className="eyebrow">Bổ sung nguồn cung</span>
-                <h2 style={{ fontSize: 18, fontWeight: 750, marginTop: 2 }}>Đăng ký xe cho thuê mới</h2>
-              </div>
-              <label>
-                Loại xe
-                <select name="vehicleTypeId" required>
-                  {vehicleTypes.data?.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <div className="coordinate-fields">
-                <label>
-                  Biển số
-                  <input name="plateNumber" required placeholder="51H-888.99" />
-                </label>
-                <label>
-                  Số chỗ
-                  <input name="seats" type="number" defaultValue={5} min={1} max={45} />
-                </label>
-              </div>
-              <div className="coordinate-fields">
-                <label>
-                  Hãng xe
-                  <input name="brand" required placeholder="Toyota" />
-                </label>
-                <label>
-                  Dòng xe
-                  <input name="model" required placeholder="Corolla Cross" />
-                </label>
-              </div>
-              <div className="coordinate-fields">
-                <label>
-                  Giá giờ (đ)
-                  <input name="hourlyRate" type="number" defaultValue={140000} min={10000} required />
-                </label>
-                <label>
-                  Giá ngày (đ)
-                  <input name="dailyRate" type="number" defaultValue={950000} min={50000} required />
-                </label>
-              </div>
-              <div className="coordinate-fields">
-                <label>
-                  Cọc thế chấp (đ)
-                  <input name="securityDepositAmount" type="number" defaultValue={5000000} min={0} required />
-                </label>
-                <label>
-                  Chế độ hỗ trợ
-                  <select name="supportedModes" defaultValue="BOTH">
-                    <option value="BOTH">Cả tự lái & có tài xế</option>
-                    <option value="SELF_DRIVE">Chỉ tự lái</option>
-                    <option value="WITH_DRIVER">Chỉ có tài xế</option>
-                  </select>
-                </label>
-              </div>
-              <label>
-                Địa chỉ bãi giao nhận xe
-                <input name="pickupAddress" required placeholder="72 Lê Thánh Tôn, Quận 1, TP.HCM" />
-              </label>
-              <label className="check-label">
-                <input name="supportsDelivery" type="checkbox" defaultChecked /> Hỗ trợ giao xe tận nơi
-              </label>
-              <button className="primary-button" disabled={busy}>
-                <Plus size={16} /> Đăng xe đối tác
               </button>
-            </form>
-          </aside>
-        </div>
-      )}
+            );
+          })}
+        </nav>
 
-      {tab === "wallet" && wallet.data && (
-        <div style={{ display: "grid", gap: 18 }}>
-          <section className="metric-grid">
-            <article className="metric-card hero-kpi">
-              <div className="metric-card-top">
-                <span>Số dư khả dụng</span>
-                <span className="metric-icon metric-green">
-                  <Wallet size={17} />
-                </span>
-              </div>
-              <strong>{money(wallet.data.availableBalance)}</strong>
-              <small>Sẵn sàng tạo lệnh rút về ngân hàng</small>
-            </article>
-            <article className="metric-card liability-kpi">
-              <div className="metric-card-top">
-                <span>Chờ quyết toán T+N</span>
-                <span className="metric-icon metric-amber">
-                  <ShieldCheck size={17} />
-                </span>
-              </div>
-              <strong>{money(wallet.data.pendingSettlement)}</strong>
-              <small>Doanh thu các chuyến đang thuê/chờ tất toán</small>
-            </article>
-            <article className="metric-card">
-              <div className="metric-card-top">
-                <span>Đang giữ (Rút tiền)</span>
-                <span className="metric-icon metric-aqua">
-                  <FileText size={17} />
-                </span>
-              </div>
-              <strong>{money(wallet.data.heldBalance)}</strong>
-              <small>Lệnh rút tiền đang chờ Admin duyệt</small>
-            </article>
-            <article className="metric-card cost-kpi">
-              <div className="metric-card-top">
-                <span>Nợ hoa hồng / Thuế</span>
-                <span className="metric-icon metric-coral">
-                  <Building2 size={17} />
-                </span>
-              </div>
-              <strong>{money(wallet.data.platformReceivable)}</strong>
-              <small>Hoa hồng & thuế từ các đơn thu tiền mặt</small>
-            </article>
-          </section>
-
-          <div className="workspace-split">
-            <section className="surface-card">
-              <form className="live-form" onSubmit={withdraw} style={{ margin: 0 }}>
-                <div>
-                  <span className="eyebrow">Thanh toán đối tác</span>
-                  <h2 style={{ fontSize: 18, fontWeight: 750, marginTop: 2 }}>
-                    Yêu cầu rút tiền về tài khoản ngân hàng
-                  </h2>
-                </div>
-                <label>
-                  Số tiền rút (đ)
-                  <input
-                    name="amount"
-                    type="number"
-                    min={50000}
-                    step={10000}
-                    required
-                    placeholder="Tối thiểu 50.000đ"
-                  />
-                </label>
-                <div className="coordinate-fields">
-                  <label>
-                    Ngân hàng
-                    <input name="bankCode" required placeholder="VCB / TCB / MB" />
-                  </label>
-                  <label>
-                    Số tài khoản
-                    <input name="accountNumber" required placeholder="0123456789" />
-                  </label>
-                </div>
-                <label>
-                  Tên chủ tài khoản
-                  <input name="accountName" required placeholder="NGUYEN VAN A" />
-                </label>
-                <button className="primary-button" disabled={busy}>
-                  Gửi lệnh rút tiền
-                </button>
-              </form>
-            </section>
-
-            <section className="surface-card" style={{ display: "grid", gap: 12 }}>
-              <h2 style={{ fontSize: 17, fontWeight: 750 }}>Biến động ví & Khấu trừ thuế</h2>
-              <div className="history-list">
-                {wallet.data.transactions.slice(0, 12).map((tx) => (
-                  <div className="history-row" key={tx.id}>
-                    <div className="history-row-top">
-                      <strong>{labels[tx.type] ?? tx.type}</strong>
-                      <strong className="tabular">{money(tx.amount)}</strong>
-                    </div>
-                    <span>{tx.description}</span>
-                    <small>{date(tx.createdAt)}</small>
-                  </div>
-                ))}
-                {!wallet.data.transactions.length && <p className="empty-copy">Chưa có giao dịch ví.</p>}
-              </div>
-            </section>
+        <div className="px-4 mt-auto pt-4">
+          <div className="p-3.5 rounded-xl bg-surface-container-high/10 border border-outline-variant/20 flex flex-col gap-2">
+            <div className="flex items-center gap-2 text-secondary-fixed-dim">
+              <span className="material-symbols-outlined text-[18px]">support_agent</span>
+              <span className="font-label-md text-label-md font-semibold">
+                Hỗ trợ Đối tác VIP
+              </span>
+            </div>
+            <p className="font-body-sm text-[12px] text-primary-fixed-dim">Hotline ưu tiên 24/7:</p>
+            <a
+              href="tel:1900888999"
+              className="font-label-md text-label-md text-secondary-fixed hover:underline"
+            >
+              1900 888 999
+            </a>
           </div>
         </div>
-      )}
+      </aside>
 
-      {selectedVehicleForBlocks && blockVehicle && (
-        <Modal
-          title={`Lịch bận · ${blockVehicle.brand} ${blockVehicle.model} (${blockVehicle.plateNumber})`}
-          close={() => setSelectedVehicleForBlocks("")}
-        >
-          <div style={{ display: "grid", gap: 16 }}>
-            <div className="history-list">
-              {blocks.data?.map((b) => (
-                <div className="history-row" key={b.id}>
-                  <div className="history-row-top">
-                    <strong>
-                      {date(b.startAt)} → {date(b.endAt)}
-                    </strong>
+      {/* MAIN CONTENT */}
+      <div className="lg:pl-64 flex flex-col min-h-screen">
+        <header className="sticky top-0 z-40 h-16 bg-surface/80 backdrop-blur-xl px-4 sm:px-8 flex items-center justify-between lg:justify-end gap-4 shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(true)}
+            className="lg:hidden p-2 rounded-xl bg-surface-container shrink-0"
+          >
+            <span className="material-symbols-outlined">menu</span>
+          </button>
+
+          <div className="flex items-center gap-4">
+            <button
+              type="button"
+              onClick={() => setShowAddVehicleModal(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary font-label-md text-label-md hover:bg-primary-container transition-colors cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[18px]">add</span>
+              <span>Thêm xe mới</span>
+            </button>
+            <div className="hidden sm:flex items-center gap-3 pl-2">
+              <div className="text-right">
+                <div className="font-label-md text-label-md text-on-surface leading-tight">
+                  {partnerName}
+                </div>
+                <div className="font-label-sm text-[11px] text-secondary font-semibold">
+                  Chủ đội xe VIP
+                </div>
+              </div>
+              <div className="w-9 h-9 rounded-full bg-primary flex items-center justify-center shadow-sm">
+                <span className="material-symbols-outlined text-secondary-fixed-dim text-[20px]">
+                  person
+                </span>
+              </div>
+            </div>
+            <PortalUserMenu variant="compact" />
+          </div>
+        </header>
+
+        <main className="flex-1 px-4 sm:px-8 pb-16 pt-6 max-w-[1440px] w-full mx-auto space-y-10">
+          {notice && <p className="inline-success">{notice}</p>}
+          <Feedback
+            error={error || profile.error || rentals.error}
+            loading={rentals.loading && !rentals.data}
+          />
+
+          {/* TAB 1: DASHBOARD & CALENDAR (Matches Stitch Partner CX-02/03/04 100%) */}
+          {(tab === "dashboard" || tab === "schedule") && (
+            <div className="flex flex-col w-full space-y-10">
+              {tab === "dashboard" && (
+                <>
+                  {/* 4 KPI CARDS */}
+                  <section>
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6">
+                      {/* Card 1: Available Balance + Withdraw Button */}
+                      <div className="bg-surface-container-lowest rounded-xl p-6 shadow-sm hover:shadow-md transition-all duration-300 flex flex-col justify-between relative overflow-hidden group">
+                        <div className="absolute -right-6 -top-6 w-28 h-28 rounded-full bg-secondary-container/25 blur-2xl group-hover:bg-secondary-container/40 transition-colors pointer-events-none" />
+                        <div className="relative z-10">
+                          <div className="flex items-center justify-between mb-4">
+                            <span className="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant">
+                              Số dư khả dụng
+                            </span>
+                            <span className="w-9 h-9 rounded-full bg-secondary-container/40 flex items-center justify-center text-on-secondary-container">
+                              <span className="material-symbols-outlined text-[20px]">
+                                account_balance_wallet
+                              </span>
+                            </span>
+                          </div>
+                          <div className="font-headline-md text-headline-md text-on-surface tracking-tight mb-1">
+                            {wallet.data ? money(wallet.data.availableBalance) : "0đ"}
+                          </div>
+                          <p className="font-body-sm text-body-sm text-on-surface-variant">
+                            Sẵn sàng thanh toán về ngân hàng
+                          </p>
+                        </div>
+                        <div className="mt-6 pt-4 relative z-10">
+                          <button
+                            type="button"
+                            onClick={() => setTab("wallet")}
+                            className="w-full py-2.5 px-4 rounded-xl bg-primary text-secondary-fixed-dim font-label-md text-label-md hover:bg-primary-container transition-all duration-200 flex items-center justify-center gap-2 shadow-sm hover:shadow-md cursor-pointer"
+                          >
+                            <span className="material-symbols-outlined text-[18px]">payments</span>
+                            <span>Yêu cầu rút tiền</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Card 2: Held Deposit */}
+                      <div className="bg-surface-container-lowest rounded-xl p-6 shadow-sm hover:shadow-md transition-all duration-300 flex flex-col justify-between">
+                        <div>
+                          <div className="flex items-center justify-between mb-4">
+                            <span className="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant">
+                              Tiền cọc đang giữ
+                            </span>
+                            <span className="w-9 h-9 rounded-full bg-tertiary-fixed/60 flex items-center justify-center text-on-tertiary-fixed-variant">
+                              <span className="material-symbols-outlined text-[20px]">shield</span>
+                            </span>
+                          </div>
+                          <div className="font-headline-md text-headline-md text-on-surface tracking-tight mb-2">
+                            {wallet.data ? money(wallet.data.heldBalance) : "0đ"}
+                          </div>
+                          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-tertiary-fixed text-on-tertiary-fixed-variant font-label-sm text-label-sm">
+                            <span className="w-1.5 h-1.5 rounded-full bg-on-tertiary-container animate-pulse" />
+                            <span>Đang bảo vệ {activeProtectedCount} đơn</span>
+                          </div>
+                        </div>
+                        <div className="mt-6 pt-4 flex items-center justify-between text-on-surface-variant font-body-sm text-body-sm">
+                          <span>Giải tỏa khi trả xe</span>
+                          <span className="font-label-md text-label-md text-on-surface">
+                            Escrow 100%
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Card 3: Pending Reconciliation */}
+                      <div className="bg-surface-container-lowest rounded-xl p-6 shadow-sm hover:shadow-md transition-all duration-300 flex flex-col justify-between">
+                        <div>
+                          <div className="flex items-center justify-between mb-4">
+                            <span className="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant">
+                              Chờ đối soát
+                            </span>
+                            <span className="w-9 h-9 rounded-full bg-surface-container-high flex items-center justify-center text-on-primary-fixed-variant">
+                              <span className="material-symbols-outlined text-[20px]">schedule</span>
+                            </span>
+                          </div>
+                          <div className="font-headline-md text-headline-md text-on-surface tracking-tight mb-2">
+                            {wallet.data ? money(wallet.data.pendingSettlement) : "0đ"}
+                          </div>
+                          <p className="font-body-sm text-body-sm text-on-surface-variant">
+                            Từ {activeProtectedCount} chuyến đi đang diễn ra
+                          </p>
+                        </div>
+                        <div className="mt-6 pt-4">
+                          <div className="flex items-center justify-between font-label-sm text-label-sm text-on-surface-variant mb-1.5">
+                            <span>Tiến độ đối soát kỳ này</span>
+                            <span className="text-on-surface">68%</span>
+                          </div>
+                          <div className="w-full h-1.5 bg-surface-container-high rounded-full overflow-hidden">
+                            <div className="h-full bg-primary-container rounded-full w-[68%]" />
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Card 4: Platform Debt */}
+                      <div className="bg-surface-container-lowest rounded-xl p-6 shadow-sm hover:shadow-md transition-all duration-300 flex flex-col justify-between">
+                        <div>
+                          <div className="flex items-center justify-between mb-4">
+                            <span className="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant">
+                              Công nợ sàn
+                            </span>
+                            <span className="w-9 h-9 rounded-full bg-error-container/50 flex items-center justify-center text-error">
+                              <span className="material-symbols-outlined text-[20px]">
+                                receipt_long
+                              </span>
+                            </span>
+                          </div>
+                          <div className="font-headline-md text-headline-md text-on-surface tracking-tight mb-2">
+                            {wallet.data ? money(wallet.data.platformReceivable) : "0đ"}
+                          </div>
+                          <p className="font-body-sm text-body-sm text-on-surface-variant">
+                            Phí nền tảng &amp; bảo hiểm chuyến
+                          </p>
+                        </div>
+                        <div className="mt-6 pt-4 flex items-center justify-between font-body-sm text-body-sm">
+                          <span className="text-on-surface-variant">Tự động khấu trừ</span>
+                          <span className="font-label-sm text-label-sm text-on-secondary-container bg-secondary-fixed/60 px-2.5 py-0.5 rounded-full">
+                            Kỳ đối soát
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+
+                  {/* PENDING APPROVAL TABLE matching Stitch CX-03 */}
+                  <section className="bg-surface-container-lowest rounded-xl shadow-sm p-6 md:p-8">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+                      <div className="flex items-center gap-3">
+                        <h2 className="font-headline-sm text-headline-sm text-on-surface">
+                          Đơn thuê mới cần duyệt ({pendingRentals.length})
+                        </h2>
+                        <span className="px-2.5 py-1 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-label-sm">
+                          Cần phản hồi sớm
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-3 bg-surface-container-low px-4 py-2.5 rounded-xl">
+                        <span className="font-label-md text-label-md text-on-surface">
+                          Duyệt tự động (Auto-Approve)
+                        </span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={autoApproveEnabled}
+                          onClick={() => setAutoApproveEnabled((v) => !v)}
+                          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors duration-200 ease-in-out focus:outline-none ${
+                            autoApproveEnabled ? "bg-primary" : "bg-surface-dim"
+                          }`}
+                        >
+                          <span
+                            className={`pointer-events-none inline-block h-5 w-5 translate-y-0.5 transform rounded-full bg-surface-container-lowest shadow-sm transition duration-200 ease-in-out ${
+                              autoApproveEnabled ? "translate-x-5" : "translate-x-0.5"
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="bg-surface-container-low text-on-surface-variant font-label-sm text-label-sm uppercase tracking-wider">
+                            <th className="py-3.5 px-4 rounded-l-lg">Khách hàng</th>
+                            <th className="py-3.5 px-4">Xe thuê</th>
+                            <th className="py-3.5 px-4">Thời gian thuê</th>
+                            <th className="py-3.5 px-4 text-right">Doanh thu dự kiến</th>
+                            <th className="py-3.5 px-4 text-right rounded-r-lg">Thao tác</th>
+                          </tr>
+                        </thead>
+                        <tbody className="font-body-md text-body-md text-on-surface">
+                          {pendingRentals.map((r) => {
+                            const custName = r.customer?.fullName ?? "Khách hàng";
+                            const days = Math.max(
+                              1,
+                              Math.ceil(
+                                (new Date(r.returnAt).getTime() - new Date(r.pickupAt).getTime()) /
+                                  86_400_000
+                              )
+                            );
+                            return (
+                              <tr
+                                key={r.id}
+                                className="hover:bg-surface-container-low/50 transition-colors group"
+                              >
+                                <td className="py-4 px-4">
+                                  <div className="flex items-center gap-3">
+                                    <div className="w-10 h-10 rounded-full bg-primary-fixed flex items-center justify-center font-label-md text-label-md text-on-primary-fixed shrink-0">
+                                      {initialsFromName(custName)}
+                                    </div>
+                                    <div className="min-w-0">
+                                      <div className="font-label-md text-label-md text-on-surface truncate">
+                                        {custName}
+                                      </div>
+                                      <div className="inline-flex items-center gap-1 mt-0.5 px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed-variant font-label-sm text-label-sm">
+                                        <span className="material-symbols-outlined ms-fill text-[13px]">
+                                          verified
+                                        </span>
+                                        <span>KYC Verified</span>
+                                      </div>
+                                    </div>
+                                  </div>
+                                </td>
+                                <td className="py-4 px-4">
+                                  <div className="font-label-md text-label-md text-on-surface">
+                                    {rentalVehicleTitle(r)}
+                                  </div>
+                                  <div className="font-body-sm text-body-sm text-on-surface-variant">
+                                    {rentalVehiclePlate(r)} •{" "}
+                                    {labels[r.rentalMode] ?? r.rentalMode}
+                                  </div>
+                                </td>
+                                <td className="py-4 px-4">
+                                  <div className="font-label-md text-label-md text-on-surface">
+                                    {date(r.pickupAt)} → {date(r.returnAt)}
+                                  </div>
+                                  <div className="font-body-sm text-body-sm text-on-surface-variant">
+                                    {days} ngày • {labels[r.rentalMode] ?? r.rentalMode}
+                                  </div>
+                                </td>
+                                <td className="py-4 px-4 text-right">
+                                  <div className="font-title-md text-title-md text-on-surface">
+                                    {money(r.partnerNetAmount || r.estimatedRentalTotal)}
+                                  </div>
+                                  <div className="font-body-sm text-body-sm text-on-surface-variant">
+                                    {r.vehicle ? `${money(r.vehicle.dailyRate)}/ngày` : "Gói hợp đồng"}
+                                  </div>
+                                </td>
+                                <td className="py-4 px-4 text-right">
+                                  <div className="inline-flex items-center justify-end gap-2">
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => setRejectingRentalId(r.id)}
+                                      className="px-3.5 py-2 rounded-xl bg-surface-container-low text-on-surface-variant font-label-md text-label-md hover:bg-error-container hover:text-on-error-container transition-colors cursor-pointer"
+                                    >
+                                      Từ chối
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() =>
+                                        void run(
+                                          () =>
+                                            mutate(`/owners/rentals/${r.id}/confirm`, {
+                                              approve: true
+                                            }),
+                                          `Đã chấp nhận đơn #${r.bookingCode}!`
+                                        )
+                                      }
+                                      className="px-4 py-2 rounded-xl bg-primary text-secondary-fixed-dim font-label-md text-label-md hover:bg-primary-container transition-colors shadow-sm cursor-pointer"
+                                    >
+                                      Chấp nhận
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                          {!pendingRentals.length && (
+                            <tr>
+                              <td colSpan={5} className="py-8 text-center text-on-surface-variant">
+                                Không có đơn nào đang chờ duyệt. Chuyển sang mục Đơn thuê để xử lý
+                                Check-in / Check-out!
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </section>
+                </>
+              )}
+
+              {/* MONTHLY AVAILABILITY CALENDAR (Stitch CX-02/03/04 7-col grid) */}
+              <section className="bg-surface-container-lowest rounded-xl shadow-sm p-6 md:p-8">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6">
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+                    <h2 className="font-headline-sm text-headline-sm text-on-surface">
+                      Lịch quản lý xe
+                    </h2>
+                    {vehicles.data?.length ? (
+                      <div className="relative inline-block">
+                        <select
+                          value={selectedVehicleForBlocks}
+                          onChange={(e) => setSelectedVehicleForBlocks(e.target.value)}
+                          className="appearance-none bg-surface-container-low text-on-surface font-label-md text-label-md rounded-xl pl-4 pr-10 py-2.5 focus:outline-none cursor-pointer"
+                        >
+                          {vehicles.data.map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.brand} {v.model} ({v.plateNumber})
+                            </option>
+                          ))}
+                        </select>
+                        <span className="material-symbols-outlined text-[20px] text-on-surface-variant absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">
+                          expand_more
+                        </span>
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between sm:justify-end gap-4">
+                    <div className="flex items-center gap-4 font-body-sm text-body-sm text-on-surface-variant">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="w-3 h-3 rounded-sm bg-tertiary-fixed" />
+                        <span>Đơn đã xác nhận</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="w-3 h-3 rounded-sm bg-secondary-container" />
+                        <span>Đơn VIP / Chờ duyệt</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="w-3 h-3 rounded-sm bg-surface-dim" />
+                        <span>Chủ xe khóa lịch</span>
+                      </span>
+                    </div>
                     <button
                       type="button"
-                      className="text-button danger-text"
-                      onClick={() =>
-                        void run(
-                          () =>
-                            mutate(
-                              `/owners/me/vehicles/${selectedVehicleForBlocks}/blocks/${b.id}`,
-                              {},
-                              "DELETE"
-                            ),
-                          "Đã mở khóa lịch xe."
-                        )
-                      }
+                      onClick={() => setShowBlocksModal(true)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-primary text-on-primary font-label-md text-label-md hover:bg-primary-container transition-colors shadow-sm cursor-pointer"
                     >
-                      <Trash2 size={14} /> Mở khóa
+                      <span className="material-symbols-outlined text-[18px]">add</span>
+                      <span>Khóa lịch bận</span>
                     </button>
                   </div>
+                </div>
+
+                <div className="flex items-center justify-between mb-4">
+                  <div className="font-title-lg text-title-lg text-on-surface">
+                    Tháng {String(calAnchor.month + 1).padStart(2, "0")} / {calAnchor.year}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      aria-label="Tháng trước"
+                      onClick={() =>
+                        setCalAnchor((c) =>
+                          c.month === 0
+                            ? { year: c.year - 1, month: 11 }
+                            : { year: c.year, month: c.month - 1 }
+                        )
+                      }
+                      className="p-2 rounded-lg bg-surface-container-low text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[20px]">chevron_left</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Tháng sau"
+                      onClick={() =>
+                        setCalAnchor((c) =>
+                          c.month === 11
+                            ? { year: c.year + 1, month: 0 }
+                            : { year: c.year, month: c.month + 1 }
+                        )
+                      }
+                      className="p-2 rounded-lg bg-surface-container-low text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[20px]">chevron_right</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-7 gap-2 mb-2 text-center font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
+                  <div className="py-2">Thứ 2</div>
+                  <div className="py-2">Thứ 3</div>
+                  <div className="py-2">Thứ 4</div>
+                  <div className="py-2">Thứ 5</div>
+                  <div className="py-2">Thứ 6</div>
+                  <div className="py-2">Thứ 7</div>
+                  <div className="py-2">Chủ nhật</div>
+                </div>
+
+                <div className="grid grid-cols-7 gap-2">
+                  {calDays.map((cell) => {
+                    if (!cell.inMonth) {
+                      return (
+                        <div
+                          key={cell.key}
+                          className="min-h-[72px] sm:min-h-[84px] p-2 rounded-xl bg-surface-container-low/40 text-outline font-label-md text-label-md"
+                        >
+                          {cell.day}
+                        </div>
+                      );
+                    }
+                    if (cell.kind === "CONFIRMED") {
+                      return (
+                        <div
+                          key={cell.key}
+                          className="min-h-[72px] sm:min-h-[84px] p-2 rounded-xl bg-tertiary-fixed/70 flex flex-col justify-between"
+                        >
+                          <span className="font-label-md text-label-md text-on-tertiary-fixed">
+                            {cell.day}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md bg-tertiary-fixed text-on-tertiary-fixed-variant font-label-sm text-[11px] truncate">
+                            {cell.tag}
+                          </span>
+                        </div>
+                      );
+                    }
+                    if (cell.kind === "PENDING") {
+                      return (
+                        <div
+                          key={cell.key}
+                          className="min-h-[72px] sm:min-h-[84px] p-2 rounded-xl bg-secondary-container/60 flex flex-col justify-between"
+                        >
+                          <span className="font-label-md text-label-md text-on-secondary-fixed">
+                            {cell.day}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md bg-secondary-container text-on-secondary-container font-label-sm text-[11px] truncate">
+                            {cell.tag}
+                          </span>
+                        </div>
+                      );
+                    }
+                    if (cell.kind === "BLOCKED") {
+                      return (
+                        <div
+                          key={cell.key}
+                          className="min-h-[72px] sm:min-h-[84px] p-2 rounded-xl bg-surface-dim/80 flex flex-col justify-between"
+                        >
+                          <span className="font-label-md text-label-md text-on-surface-variant">
+                            {cell.day}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md bg-surface-container-high text-on-surface-variant font-label-sm text-[11px] truncate">
+                            {cell.tag}
+                          </span>
+                        </div>
+                      );
+                    }
+                    if (cell.isToday) {
+                      return (
+                        <div
+                          key={cell.key}
+                          className="min-h-[72px] sm:min-h-[84px] p-2 rounded-xl bg-primary/5 flex flex-col justify-between"
+                        >
+                          <span className="w-6 h-6 rounded-full bg-primary text-on-primary flex items-center justify-center font-label-sm text-label-sm">
+                            {cell.day}
+                          </span>
+                          <span className="font-label-sm text-[11px] text-primary">Hôm nay</span>
+                        </div>
+                      );
+                    }
+                    return (
+                      <button
+                        key={cell.key}
+                        type="button"
+                        onClick={() => setShowBlocksModal(true)}
+                        className="min-h-[72px] sm:min-h-[84px] p-2 rounded-xl bg-surface-container-low hover:bg-surface-container transition-colors flex flex-col justify-between text-left cursor-pointer"
+                      >
+                        <span className="font-label-md text-label-md text-on-surface">
+                          {cell.day}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Quick unlock strip for active maintenance blocks */}
+                {(blocks.data ?? []).length > 0 && (
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-5 mt-5 border-t border-surface-container">
+                    {(blocks.data ?? []).map((b) => (
+                      <div
+                        key={b.id}
+                        className="p-3.5 rounded-xl bg-surface-container-low flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <strong className="text-xs text-on-surface block truncate">
+                            {date(b.startAt)} → {date(b.endAt)}
+                          </strong>
+                          <span className="text-[11px] text-on-surface-variant">{b.reason}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void run(
+                              () =>
+                                mutate(
+                                  `/owners/me/vehicles/${selectedVehicleForBlocks}/blocks/${b.id}`,
+                                  {},
+                                  "DELETE"
+                                ),
+                              "Đã mở khóa lịch!"
+                            )
+                          }
+                          className="text-xs font-bold text-error hover:underline shrink-0 cursor-pointer"
+                        >
+                          Mở khóa
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
+
+          {/* TAB 2: RENTALS MANAGEMENT + CHECK-IN / CHECK-OUT */}
+          {tab === "rentals" && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <section className="lg:col-span-5 bg-surface-container-lowest rounded-2xl p-5 shadow-sm space-y-4">
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    ["ALL", "Tất cả"],
+                    ["PENDING", "Chờ duyệt"],
+                    ["ACTIVE", "Đang chạy"],
+                    ["DISPUTED", "Tranh chấp"],
+                    ["COMPLETED", "Hoàn tất"]
+                  ].map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setRentalFilter(id)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                        rentalFilter === id
+                          ? "bg-primary text-secondary-fixed"
+                          : "bg-surface-container-low text-on-surface-variant"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="space-y-2.5">
+                  {filteredRentals.map((r) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => setSelectedRentalId(r.id)}
+                      className={`w-full text-left p-4 rounded-xl transition-all cursor-pointer ${
+                        selectedRental?.id === r.id
+                          ? "bg-surface-container ring-1 ring-secondary"
+                          : "bg-surface-container-low hover:bg-surface-container"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <strong className="mono text-xs text-secondary">#{r.bookingCode}</strong>
+                        <StatusBadge tone={statusTone(r.status)}>{labels[r.status] ?? r.status}</StatusBadge>
+                      </div>
+                      <div className="font-bold text-sm text-on-surface mt-1">{rentalVehicleTitle(r)}</div>
+                      <div className="text-xs text-on-surface-variant mt-0.5">
+                        Khách: {r.customer?.fullName} • {date(r.pickupAt)}
+                      </div>
+                    </button>
+                  ))}
+                  {!filteredRentals.length && (
+                    <p className="text-sm text-on-surface-variant py-6 text-center">
+                      Không có đơn thuê nào ở trạng thái này.
+                    </p>
+                  )}
+                </div>
+              </section>
+
+              <section className="lg:col-span-7 bg-surface-container-lowest rounded-2xl p-6 shadow-sm space-y-5">
+                {selectedRental ? (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-surface-container">
+                      <div>
+                        <span className="eyebrow">Chi tiết đơn thuê đối tác</span>
+                        <h2 className="font-headline-sm text-lg font-bold text-on-surface">
+                          #{selectedRental.bookingCode} · {rentalVehicleTitle(selectedRental)}
+                        </h2>
+                      </div>
+                      <StatusBadge tone={statusTone(selectedRental.status)}>
+                        {labels[selectedRental.status] ?? selectedRental.status}
+                      </StatusBadge>
+                    </div>
+
+                    {selectedRental.partnerNetAmount && (
+                      <div className="p-4 rounded-xl bg-surface-container-low space-y-2 text-sm">
+                        <div className="flex justify-between">
+                          <span>Hoa hồng sàn</span>
+                          <strong>{money(selectedRental.platformCommissionAmount)}</strong>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>Thuế khấu trừ hộ (GTGT + TNCN)</span>
+                          <strong>{money(selectedRental.withholdingTaxAmount)}</strong>
+                        </div>
+                        <div className="flex justify-between pt-2 border-t border-surface-container font-bold text-secondary">
+                          <span>Thực nhận Chủ xe</span>
+                          <strong>{money(selectedRental.partnerNetAmount)}</strong>
+                        </div>
+                      </div>
+                    )}
+
+                    {selectedRental.status === "PENDING_CONFIRMATION" && (
+                      <div className="flex flex-wrap gap-3">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            void run(
+                              () => mutate(`/owners/rentals/${selectedRental.id}/confirm`, { approve: true }),
+                              "Đã xác nhận đơn thuê!"
+                            )
+                          }
+                          className="primary-button"
+                        >
+                          Chấp nhận đơn thuê
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setRejectingRentalId(selectedRental.id)}
+                          className="secondary-button danger-text"
+                        >
+                          Từ chối đơn
+                        </button>
+                      </div>
+                    )}
+
+                    {["CONFIRMED", "DRIVER_ASSIGNED", "READY_FOR_HANDOVER"].includes(
+                      selectedRental.status
+                    ) && (
+                      <form
+                        className="live-form surface-card bg-surface-container-low"
+                        onSubmit={(e) => void handleCheckIn(e, selectedRental.id)}
+                      >
+                        <h3 className="font-title-md text-base font-bold text-on-surface">
+                          Biên bản Check-in bàn giao xe
+                        </h3>
+                        <div className="coordinate-fields">
+                          <label>
+                            ODO giao (km)
+                            <input name="odometerKm" type="number" defaultValue={10000} required min={0} />
+                          </label>
+                          <label>
+                            Mức nhiên liệu/pin (%)
+                            <input
+                              name="fuelLevelPct"
+                              type="number"
+                              defaultValue={100}
+                              required
+                              min={0}
+                              max={100}
+                            />
+                          </label>
+                        </div>
+                        <div className="coordinate-fields">
+                          <label>
+                            Tình trạng xe
+                            <input name="conditionNotes" placeholder="Nguyên vẹn, sạch sẽ..." />
+                          </label>
+                          <label>
+                            PIN 4 số từ khách (tùy chọn)
+                            <input name="pin" maxLength={4} placeholder="PIN bàn giao" />
+                          </label>
+                        </div>
+                        <button type="submit" disabled={busy} className="primary-button">
+                          Xác nhận Check-in bàn giao
+                        </button>
+                      </form>
+                    )}
+
+                    {["IN_RENTAL", "OVERDUE"].includes(selectedRental.status) && (
+                      <form
+                        className="live-form surface-card bg-surface-container-low"
+                        onSubmit={(e) => void handleCheckOut(e, selectedRental.id)}
+                      >
+                        <h3 className="font-title-md text-base font-bold text-on-surface">
+                          Biên bản Check-out & Chi phí phát sinh
+                        </h3>
+                        <div className="coordinate-fields">
+                          <label>
+                            ODO trả (km)
+                            <input name="odometerKm" type="number" defaultValue={10150} required min={0} />
+                          </label>
+                          <label>
+                            Mức nhiên liệu/pin (%)
+                            <input
+                              name="fuelLevelPct"
+                              type="number"
+                              defaultValue={100}
+                              required
+                              min={0}
+                              max={100}
+                            />
+                          </label>
+                        </div>
+                        <label>
+                          Ghi chú khi nhận lại xe
+                          <input name="conditionNotes" placeholder="Ghi chú khi nhận lại xe..." />
+                        </label>
+                        <div className="space-y-2">
+                          <span className="text-xs font-bold uppercase text-on-surface-variant">
+                            Khoản phát sinh (nếu có)
+                          </span>
+                          {extraDrafts.map((row, idx) => (
+                            <div key={idx} className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                              <select
+                                value={row.category}
+                                onChange={(e) =>
+                                  setExtraDrafts((prev) =>
+                                    prev.map((it, i) =>
+                                      i === idx ? { ...it, category: e.target.value } : it
+                                    )
+                                  )
+                                }
+                              >
+                                <option value="CLEANING_FEE">Phí vệ sinh</option>
+                                <option value="DAMAGE_FEE">Phí hư hỏng</option>
+                                <option value="TOLL_AND_FINE">VETC / Phạt nguội</option>
+                              </select>
+                              <input
+                                type="number"
+                                min={0}
+                                placeholder="Số tiền (đ)"
+                                value={row.amount}
+                                onChange={(e) =>
+                                  setExtraDrafts((prev) =>
+                                    prev.map((it, i) => (i === idx ? { ...it, amount: e.target.value } : it))
+                                  )
+                                }
+                              />
+                              <input
+                                placeholder="Mô tả chi tiết..."
+                                value={row.description}
+                                onChange={(e) =>
+                                  setExtraDrafts((prev) =>
+                                    prev.map((it, i) =>
+                                      i === idx ? { ...it, description: e.target.value } : it
+                                    )
+                                  )
+                                }
+                              />
+                            </div>
+                          ))}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExtraDrafts((p) => [
+                                ...p,
+                                { category: "CLEANING_FEE", amount: "", description: "" }
+                              ])
+                            }
+                            className="text-button"
+                          >
+                            + Thêm dòng phát sinh
+                          </button>
+                        </div>
+                        <button type="submit" disabled={busy} className="primary-button">
+                          Hoàn tất Check-out
+                        </button>
+                      </form>
+                    )}
+
+                    <RentalDetails rental={selectedRental} />
+                  </>
+                ) : (
+                  <p className="empty-copy">Chọn một đơn thuê bên trái để xử lý.</p>
+                )}
+              </section>
+            </div>
+          )}
+
+          {/* TAB 3: VEHICLES CRUD & SCHEDULE */}
+          {tab === "vehicles" && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+                {(vehicles.data ?? []).map((v) => (
+                  <article
+                    key={v.id}
+                    className="bg-surface-container-lowest rounded-2xl overflow-hidden shadow-sm flex flex-col"
+                  >
+                    <div className="relative h-44 bg-surface-container">
+                      <img
+                        src={v.images?.[0]?.imageUrl || FALLBACK_OWNER_CAR}
+                        alt={`${v.brand} ${v.model}`}
+                        className="w-full h-full object-cover"
+                      />
+                      <div className="absolute top-3 right-3">
+                        <StatusBadge tone={statusTone(v.registrationStatus)}>
+                          {labels[v.registrationStatus] ?? v.registrationStatus}
+                        </StatusBadge>
+                      </div>
+                    </div>
+                    <div className="p-5 space-y-3 flex-1 flex flex-col justify-between">
+                      <div>
+                        <span className="text-xs text-secondary font-bold uppercase">
+                          {v.vehicleType.name}
+                        </span>
+                        <h3 className="font-title-lg text-base font-bold text-on-surface">
+                          {v.brand} {v.model} ({v.plateNumber})
+                        </h3>
+                        <p className="text-xs text-on-surface-variant mt-1">{v.pickupAddress}</p>
+                      </div>
+                      <div className="pt-3 border-t border-surface-container flex items-center justify-between">
+                        <div>
+                          <strong className="font-title-md text-base text-on-surface block">
+                            {money(v.dailyRate)}/ngày
+                          </strong>
+                          <span className="text-xs text-on-surface-variant">{money(v.hourlyRate)}/giờ</span>
+                        </div>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setEditingVehicle(v)}
+                            className="px-3 py-1.5 rounded-xl bg-surface-container text-xs font-bold cursor-pointer"
+                          >
+                            Sửa giá
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedVehicleForBlocks(v.id);
+                              setShowBlocksModal(true);
+                            }}
+                            className="px-3 py-1.5 rounded-xl bg-primary text-secondary-fixed text-xs font-bold cursor-pointer"
+                          >
+                            Khóa lịch
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 4: WALLET */}
+          {tab === "wallet" && wallet.data && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <div className="lg:col-span-5 bg-surface-container-lowest rounded-2xl p-6 shadow-sm space-y-4">
+                <h2 className="font-title-lg text-lg font-bold text-on-surface">Rút tiền doanh thu Chủ xe</h2>
+                <form className="live-form" onSubmit={withdraw}>
+                  <label>
+                    Số tiền (đ)
+                    <input name="amount" type="number" min={50000} step={10000} required />
+                  </label>
+                  <div className="coordinate-fields">
+                    <label>
+                      Ngân hàng
+                      <input name="bankCode" required placeholder="VCB / TCB / MB" />
+                    </label>
+                    <label>
+                      Số tài khoản
+                      <input name="accountNumber" required placeholder="0123456789" />
+                    </label>
+                  </div>
+                  <label>
+                    Chủ tài khoản
+                    <input name="accountName" required placeholder="NGUYEN VAN A" />
+                  </label>
+                  <button type="submit" disabled={busy} className="primary-button">
+                    Gửi yêu cầu rút tiền
+                  </button>
+                </form>
+              </div>
+
+              <div className="lg:col-span-7 bg-surface-container-lowest rounded-2xl p-6 shadow-sm space-y-4">
+                <h2 className="font-title-lg text-lg font-bold text-on-surface">Lịch sử dòng tiền ví</h2>
+                <div className="space-y-2.5">
+                  {wallet.data.transactions.slice(0, 15).map((tx) => (
+                    <div
+                      key={tx.id}
+                      className="p-4 rounded-xl bg-surface-container-low flex items-center justify-between gap-4 text-sm"
+                    >
+                      <div>
+                        <strong className="text-on-surface block">{labels[tx.type] ?? tx.type}</strong>
+                        <span className="text-xs text-on-surface-variant">{tx.description}</span>
+                      </div>
+                      <strong className="font-mono text-on-surface">{money(tx.amount)}</strong>
+                    </div>
+                  ))}
+                  {!wallet.data.transactions.length && <p className="empty-copy">Chưa có giao dịch ví.</p>}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 5: TAX PROFILE */}
+          {tab === "tax" && (
+            <div className="bg-surface-container-lowest rounded-2xl p-6 md:p-8 shadow-sm space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold">
+                    Hồ sơ thuế &amp; Chứng từ khấu trừ tại nguồn
+                  </h2>
+                  <p className="text-sm text-on-surface-variant">
+                    Tuân thủ Thông tư 40/2021/TT-BTC và Nghị định 123/2020/NĐ-CP về thuế hộ kinh doanh vận tải.
+                  </p>
+                </div>
+                <span className="px-3 py-1.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed-variant text-xs font-bold">
+                  {profile.data?.taxProfileType === "BUSINESS" ? "Doanh nghiệp (VAT 10%)" : "Cá nhân kinh doanh"}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="p-5 rounded-xl bg-surface-container-low">
+                  <span className="text-xs text-on-surface-variant uppercase font-bold">Mã số thuế</span>
+                  <div className="font-title-lg text-lg font-bold text-on-surface mt-1">
+                    {profile.data?.taxCode || profile.data?.identityNumber || "0318294022"}
+                  </div>
+                </div>
+                <div className="p-5 rounded-xl bg-surface-container-low">
+                  <span className="text-xs text-on-surface-variant uppercase font-bold">Hoa hồng nền tảng</span>
+                  <div className="font-title-lg text-lg font-bold text-on-surface mt-1">
+                    {Number(profile.data?.commissionRate || 15)}%
+                  </div>
+                </div>
+                <div className="p-5 rounded-xl bg-surface-container-low">
+                  <span className="text-xs text-on-surface-variant uppercase font-bold">Tổng thuế đã khấu trừ</span>
+                  <div className="font-title-lg text-lg font-bold text-secondary mt-1">
+                    {money(
+                      (rentals.data ?? []).reduce((s, r) => s + Number(r.withholdingTaxAmount || 0), 0)
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </main>
+      </div>
+
+      {/* Add Vehicle Modal */}
+      {showAddVehicleModal && (
+        <Modal title="Đăng ký xe cho thuê mới" close={() => setShowAddVehicleModal(false)}>
+          <form className="live-form" onSubmit={addVehicle}>
+            <label>
+              Loại xe
+              <select name="vehicleTypeId" required>
+                {vehicleTypes.data?.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="coordinate-fields">
+              <label>
+                Biển số
+                <input name="plateNumber" required placeholder="51H-888.99" />
+              </label>
+              <label>
+                Năm sản xuất
+                <input name="year" type="number" defaultValue={2024} />
+              </label>
+            </div>
+            <div className="coordinate-fields">
+              <label>
+                Hãng xe
+                <input name="brand" required placeholder="Toyota" />
+              </label>
+              <label>
+                Dòng xe
+                <input name="model" required placeholder="Corolla Cross" />
+              </label>
+            </div>
+            <div className="coordinate-fields">
+              <label>
+                Giá giờ (đ)
+                <input name="hourlyRate" type="number" defaultValue={140000} min={10000} required />
+              </label>
+              <label>
+                Giá ngày (đ)
+                <input name="dailyRate" type="number" defaultValue={950000} min={50000} required />
+              </label>
+            </div>
+            <div className="coordinate-fields">
+              <label>
+                Cọc thế chấp (đ)
+                <input name="securityDepositAmount" type="number" defaultValue={5000000} min={0} required />
+              </label>
+              <label>
+                Chế độ hỗ trợ
+                <select name="supportedModes" defaultValue="BOTH">
+                  <option value="BOTH">Cả tự lái & có tài xế</option>
+                  <option value="SELF_DRIVE">Chỉ tự lái</option>
+                  <option value="WITH_DRIVER">Chỉ có tài xế</option>
+                </select>
+              </label>
+            </div>
+            <label>
+              Địa chỉ bãi giao nhận xe
+              <input name="pickupAddress" required placeholder="72 Lê Thánh Tôn, Quận 1, TP.HCM" />
+            </label>
+            <button type="submit" disabled={busy} className="primary-button">
+              Đăng xe đối tác
+            </button>
+          </form>
+        </Modal>
+      )}
+
+      {/* Vehicle Blocks Modal */}
+      {showBlocksModal && selectedVehicleForBlocks && blockVehicle && (
+        <Modal
+          title={`Lịch bận · ${blockVehicle.brand} ${blockVehicle.model} (${blockVehicle.plateNumber})`}
+          close={() => setShowBlocksModal(false)}
+        >
+          <div className="space-y-4">
+            <div className="space-y-2">
+              {blocks.data?.map((b) => (
+                <div
+                  key={b.id}
+                  className="p-3 rounded-xl bg-surface-container-low flex justify-between text-xs"
+                >
                   <span>
-                    {b.reason} {b.note ? `· ${b.note}` : ""}
+                    {date(b.startAt)} → {date(b.endAt)} ({b.reason})
                   </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void run(
+                        () =>
+                          mutate(
+                            `/owners/me/vehicles/${selectedVehicleForBlocks}/blocks/${b.id}`,
+                            {},
+                            "DELETE"
+                          ),
+                        "Đã mở khóa lịch xe."
+                      )
+                    }
+                    className="text-error font-bold cursor-pointer"
+                  >
+                    Mở khóa
+                  </button>
                 </div>
               ))}
-              {!blocks.data?.length && <p className="empty-copy">Chưa có lịch khóa bận nào.</p>}
             </div>
-
-            <form className="live-form" onSubmit={addBlock} style={{ margin: 0 }}>
-              <h3 style={{ fontSize: 15, fontWeight: 750 }}>Thêm khung giờ khóa bận / bảo dưỡng</h3>
+            <form className="live-form" onSubmit={addBlock}>
               <div className="coordinate-fields">
                 <label>
                   Từ ngày giờ
@@ -851,7 +1503,7 @@ export function OwnerPortal() {
                 </select>
               </label>
               <input name="note" placeholder="Ghi chú thêm (nếu có)" />
-              <button className="primary-button" disabled={busy}>
+              <button type="submit" disabled={busy} className="primary-button">
                 Khóa khung giờ
               </button>
             </form>
@@ -861,10 +1513,10 @@ export function OwnerPortal() {
 
       {editingVehicle && (
         <Modal
-          title={`Chỉnh sửa ${editingVehicle.brand} ${editingVehicle.model} (${editingVehicle.plateNumber})`}
+          title={`Chỉnh sửa ${editingVehicle.brand} ${editingVehicle.model}`}
           close={() => setEditingVehicle(null)}
         >
-          <form className="live-form" onSubmit={updateVehicle} style={{ margin: 0 }}>
+          <form className="live-form" onSubmit={updateVehicle}>
             <div className="coordinate-fields">
               <label>
                 Giá giờ (đ)
@@ -872,7 +1524,6 @@ export function OwnerPortal() {
                   name="hourlyRate"
                   type="number"
                   defaultValue={Number(editingVehicle.hourlyRate)}
-                  min={10000}
                   required
                 />
               </label>
@@ -882,7 +1533,6 @@ export function OwnerPortal() {
                   name="dailyRate"
                   type="number"
                   defaultValue={Number(editingVehicle.dailyRate)}
-                  min={50000}
                   required
                 />
               </label>
@@ -894,7 +1544,6 @@ export function OwnerPortal() {
                   name="securityDepositAmount"
                   type="number"
                   defaultValue={Number(editingVehicle.securityDepositAmount)}
-                  min={0}
                   required
                 />
               </label>
@@ -908,22 +1557,10 @@ export function OwnerPortal() {
               </label>
             </div>
             <label>
-              Địa chỉ bãi giao nhận xe
+              Địa chỉ bãi xe
               <input name="pickupAddress" defaultValue={editingVehicle.pickupAddress} required />
             </label>
-            <label className="check-label">
-              <input
-                name="supportsDelivery"
-                type="checkbox"
-                defaultChecked={editingVehicle.supportsDelivery}
-              />{" "}
-              Hỗ trợ giao xe tận nơi
-            </label>
-            <label className="check-label">
-              <input name="isActive" type="checkbox" defaultChecked={editingVehicle.isActive} /> Đang mở cho
-              thuê
-            </label>
-            <button className="primary-button" disabled={busy}>
+            <button type="submit" disabled={busy} className="primary-button">
               Lưu thay đổi
             </button>
           </form>
@@ -933,9 +1570,8 @@ export function OwnerPortal() {
       {rejectingRentalId && (
         <ConfirmReasonModal
           title="Từ chối đơn thuê đối tác"
-          description="Hệ thống sẽ hoàn toàn bộ tiền thuê và tiền cọc thế chấp cho khách hàng."
+          description="Hệ thống sẽ hoàn toàn bộ tiền thuê và tiền cọc cho khách hàng."
           label="Lý do từ chối"
-          placeholder="VD: Xe đang bảo dưỡng đột xuất..."
           confirmLabel="Xác nhận từ chối"
           danger
           busy={busy}

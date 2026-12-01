@@ -137,12 +137,17 @@ export async function activateRentalAfterPaymentTx(tx: Prisma.TransactionClient,
     include: { vehicle: true }
   });
   if (!rental || rental.status !== "PENDING_PAYMENT") return;
-  const nextStatus = rental.vehicle.ownershipType === "PARTNER" ? "PENDING_CONFIRMATION" : "CONFIRMED";
+  const nextStatus =
+    rental.vehicle?.ownershipType === "PARTNER"
+      ? "PENDING_CONFIRMATION"
+      : rental.driverId
+        ? "DRIVER_ASSIGNED"
+        : "CONFIRMED";
   await tx.rentalBooking.update({
     where: { id: rental.id },
     data: {
       status: nextStatus,
-      confirmedAt: nextStatus === "CONFIRMED" ? new Date() : undefined,
+      confirmedAt: nextStatus === "CONFIRMED" || nextStatus === "DRIVER_ASSIGNED" ? new Date() : undefined,
       depositHeldAmount: Number(rental.securityDepositAmount)
     }
   });

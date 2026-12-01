@@ -1,22 +1,25 @@
 import { useState, type FormEvent } from "react";
-import { Building2, CarFront, Eye, EyeOff, KeyRound, LogIn, ShieldCheck, UserPlus } from "lucide-react";
-import { Brand } from "../components/Brand";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { mutate, saveSession } from "../services/api";
+import { canAccessOperationsPortal } from "../services/rbac";
+import { roleNames, type AuthResult } from "../types";
 import { Feedback } from "../components/LiveUI";
 import { SiteFooter } from "../components/SiteFooter";
-import { mutate, saveSession } from "../services/api";
-import type { AuthResult } from "../types";
 
-type Mode = "login" | "register" | "forgot" | "reset";
+type AuthMode = "login" | "register" | "forgot" | "reset";
 
-export function Login() {
-  const [mode, setMode] = useState<Mode>("login");
+export function LoginPage() {
+  const [search] = useSearchParams();
+  const resetToken = search.get("resetToken") ?? "";
+  const initialMode = search.get("mode") === "register" ? "register" : resetToken ? "reset" : "login";
+  const [mode, setMode] = useState<AuthMode>(initialMode);
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-  const [resetToken, setResetToken] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
+  const navigate = useNavigate();
 
-  function switchMode(next: Mode) {
+  function switchMode(next: AuthMode) {
     setMode(next);
     setError("");
     setNotice("");
@@ -24,33 +27,58 @@ export function Login() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setBusy(true);
+    const form = new FormData(event.currentTarget);
     setError("");
     setNotice("");
-    const values = Object.fromEntries(new FormData(event.currentTarget));
+    setBusy(true);
     try {
       if (mode === "forgot") {
-        const result = await mutate<{ accepted: boolean; resetToken?: string }>(
-          "/auth/forgot-password",
-          values
+        const result = await mutate<{ message: string; resetToken?: string }>("/auth/forgot-password", {
+          identifier: String(form.get("phoneOrEmail")).trim()
+        });
+        setNotice(
+          result.resetToken ? `${result.message}. Mã đặt lại (dev): ${result.resetToken}` : result.message
         );
         if (result.resetToken) {
-          setResetToken(result.resetToken);
+          navigate(`/login?resetToken=${encodeURIComponent(result.resetToken)}`, { replace: true });
           setMode("reset");
-          setNotice("Môi trường phát triển: mã đặt lại đã được điền tự động.");
-        } else {
-          setNotice("Nếu tài khoản tồn tại, hướng dẫn đặt lại mật khẩu đã được gửi.");
         }
         return;
       }
+
       if (mode === "reset") {
-        await mutate("/auth/reset-password", { ...values, token: resetToken || values.token });
-        setResetToken("");
+        await mutate("/auth/reset-password", {
+          token: resetToken || String(form.get("token") ?? "").trim(),
+          password: String(form.get("password"))
+        });
+        setNotice("Đặt lại mật khẩu thành công. Bạn có thể đăng nhập bằng mật khẩu mới.");
         setMode("login");
-        setNotice("Đặt lại mật khẩu thành công. Bạn có thể đăng nhập ngay.");
         return;
       }
-      saveSession(await mutate<AuthResult>(mode === "register" ? "/auth/register" : "/auth/login", values));
+
+      if (mode === "register") {
+        const session = await mutate<AuthResult>("/auth/register", {
+          phone: String(form.get("phone")).trim(),
+          email: String(form.get("email") || "").trim() || undefined,
+          fullName: String(form.get("fullName")).trim(),
+          password: String(form.get("password"))
+        });
+        saveSession(session);
+        if (session.user.roles.includes("OWNER")) navigate("/owner");
+        else if (session.user.roles.includes("DRIVER")) navigate("/driver");
+        else navigate("/customer");
+        return;
+      }
+
+      const session = await mutate<AuthResult>("/auth/login", {
+        phone: String(form.get("phoneOrEmail")).trim(),
+        password: String(form.get("password"))
+      });
+      saveSession(session);
+      if (canAccessOperationsPortal(session.user.roles, session.user.permissions)) navigate("/admin");
+      else if (session.user.roles.includes("OWNER")) navigate("/owner");
+      else if (session.user.roles.includes("DRIVER")) navigate("/driver");
+      else navigate("/customer");
     } catch (caught) {
       setError((caught as Error).message);
     } finally {
@@ -58,189 +86,240 @@ export function Login() {
     }
   }
 
-  const copy = {
-    login: {
-      title: "Đăng nhập GoRent",
-      subtitle: "Truy cập cổng Thuê xe, Chủ xe đối tác, Tài xế hoặc Điều hành."
-    },
-    register: {
-      title: "Tạo tài khoản GoRent",
-      subtitle: "Đăng ký miễn phí để tìm xe trống lịch và quản lý ví đặt cọc."
-    },
-    forgot: {
-      title: "Quên mật khẩu",
-      subtitle: "Nhập số điện thoại hoặc email đã đăng ký để nhận mã khôi phục."
-    },
-    reset: {
-      title: "Đặt lại mật khẩu",
-      subtitle: "Tạo mật khẩu mới an toàn cho tài khoản GoRent của bạn."
-    }
-  }[mode];
-
   return (
-    <main className="auth-page">
-      <div className="auth-shell">
-        <section className="auth-hero" aria-label="Giới thiệu nền tảng GoRent">
-          <Brand showTag />
-          <div className="auth-hero-copy">
-            <h2>Nền tảng Thuê xe Trực tuyến Hợp nhất 3-trong-1</h2>
-            <p>
-              Kết nối liền mạch đội xe tự doanh GoRent (B2C), mạng lưới chủ xe đối tác (P2P) và đội ngũ tài xế
-              chuyên nghiệp trên cùng một ví điện tử minh bạch.
-            </p>
-          </div>
-          <div className="auth-pillars">
-            <div className="auth-pillar">
-              <ShieldCheck size={20} style={{ flexShrink: 0, marginTop: 2 }} />
-              <div>
-                <strong>Minh bạch cọc thế chấp & VAT</strong>
-                <small>Tách bạch hoàn toàn tiền thuê, cọc hoàn lại và phụ phí phát sinh khi trả xe.</small>
-              </div>
+    <div className="min-h-screen flex flex-col bg-surface">
+      {/* Stitch Prestige Minimal Topbar */}
+      <header className="h-20 bg-surface/90 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
+        <div className="h-full max-w-7xl mx-auto px-6 lg:px-12 flex items-center justify-between">
+          <Link to="/customer" className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center shadow-sm">
+              <span className="material-symbols-outlined text-secondary-fixed text-[22px]">
+                directions_car
+              </span>
             </div>
-            <div className="auth-pillar">
-              <Building2 size={20} style={{ flexShrink: 0, marginTop: 2 }} />
-              <div>
-                <strong>Đội xe B2C & Chủ xe Đối tác P2P</strong>
-                <small>Kiểm tra lịch trống theo khung giờ thực tế, duyệt ngay hoặc xác nhận nhanh.</small>
-              </div>
+            <div className="flex flex-col">
+              <span className="font-title-lg text-title-lg tracking-tight text-on-surface leading-tight">
+                GoRent<span className="text-secondary font-bold ml-1">Prestige</span>
+              </span>
+              <span className="font-label-sm text-[9px] text-on-surface-variant uppercase tracking-widest leading-none">
+                Accessible Luxury Fleet
+              </span>
             </div>
-            <div className="auth-pillar">
-              <CarFront size={20} style={{ flexShrink: 0, marginTop: 2 }} />
-              <div>
-                <strong>Linh hoạt Tự lái & Có tài xế</strong>
-                <small>
-                  Hỗ trợ giao nhận tận nơi, định vị GPS trực tiếp và biên bản Check-in/Check-out số.
-                </small>
-              </div>
-            </div>
-          </div>
-        </section>
+          </Link>
+          <Link
+            to="/customer"
+            className="px-4 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface font-label-md text-label-md transition-colors flex items-center gap-1.5"
+          >
+            <span className="material-symbols-outlined text-[18px]">arrow_back</span>
+            <span>Khám phá đội xe</span>
+          </Link>
+        </div>
+      </header>
 
-        <section className="auth-form-panel">
-          <form className="auth-form" onSubmit={submit}>
-            <div className="auth-form-header">
-              <h1>{copy.title}</h1>
-              <p>{copy.subtitle}</p>
-            </div>
+      <main className="flex-1 flex items-center justify-center px-6 py-12">
+        <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 rounded-3xl overflow-hidden shadow-2xl bg-surface-container-lowest">
+          {/* Left Luxury Obsidian Brand Panel */}
+          <div className="lg:col-span-5 bg-primary-container text-white p-8 lg:p-10 flex flex-col justify-between relative overflow-hidden">
+            <div className="absolute -right-20 -top-20 w-72 h-72 rounded-full bg-secondary/20 blur-3xl pointer-events-none" />
+            <div className="absolute -left-20 -bottom-20 w-72 h-72 rounded-full bg-secondary-fixed/10 blur-3xl pointer-events-none" />
 
-            {mode === "register" && (
-              <label>
-                Họ và tên
-                <input
-                  name="fullName"
-                  required
-                  minLength={2}
-                  autoComplete="name"
-                  placeholder="Nguyễn Văn A"
-                />
-              </label>
-            )}
-            {(mode === "login" || mode === "register") && (
-              <label>
-                Số điện thoại
-                <input
-                  name="phone"
-                  type="tel"
-                  required
-                  minLength={9}
-                  maxLength={15}
-                  autoComplete="username"
-                  placeholder="09xxxxxxxx"
-                />
-              </label>
-            )}
-            {mode === "forgot" && (
-              <label>
-                Số điện thoại hoặc email
-                <input
-                  name="identifier"
-                  required
-                  minLength={5}
-                  maxLength={191}
-                  autoComplete="username"
-                  placeholder="09xxxxxxxx hoặc email@gorent.vn"
-                />
-              </label>
-            )}
-            {mode === "reset" && !resetToken && (
-              <label>
-                Mã đặt lại mật khẩu
-                <input
-                  name="token"
-                  required
-                  minLength={40}
-                  maxLength={200}
-                  autoComplete="one-time-code"
-                  placeholder="Dán mã khôi phục..."
-                />
-              </label>
-            )}
-            {(mode === "login" || mode === "register" || mode === "reset") && (
-              <div className="form-field">
-                <label htmlFor="auth-password">{mode === "reset" ? "Mật khẩu mới" : "Mật khẩu"}</label>
-                <div className="password-input-wrap">
-                  <input
-                    id="auth-password"
-                    name="password"
-                    type={showPassword ? "text" : "password"}
-                    required
-                    minLength={6}
-                    autoComplete={mode === "login" ? "current-password" : "new-password"}
-                    placeholder="••••••"
-                  />
-                  <button
-                    type="button"
-                    className="password-toggle"
-                    aria-pressed={showPassword}
-                    aria-label={showPassword ? "Ẩn ký tự đã nhập" : "Xem ký tự đã nhập"}
-                    onClick={() => setShowPassword((prev) => !prev)}
-                  >
-                    {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
-                  </button>
+            <div className="relative z-10 space-y-6">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 text-secondary-fixed font-label-sm text-label-sm uppercase tracking-wider">
+                <span className="material-symbols-outlined text-[15px]">verified</span>
+                Hệ sinh thái GoRent Prestige
+              </div>
+              <h1 className="font-headline-md text-headline-md text-white font-bold leading-snug">
+                Thuê xe sang tự lái, có tài xế & tài xế lái xe riêng
+              </h1>
+              <p className="font-body-sm text-body-sm text-on-primary-container leading-relaxed">
+                Một tài khoản duy nhất kết nối hành trình 5 sao cùng Chủ xe đối tác và Chuyên viên Concierge
+                trên toàn quốc.
+              </p>
+
+              <div className="space-y-3 pt-4">
+                <div className="p-3.5 rounded-xl bg-white/5 backdrop-blur-sm flex items-start gap-3">
+                  <span className="material-symbols-outlined text-secondary-fixed text-[20px]">shield</span>
+                  <div>
+                    <div className="font-title-md text-sm font-bold text-white">Ký quỹ Escrow an toàn</div>
+                    <div className="text-xs text-on-primary-container">
+                      Minh bạch từng khoản cọc và hoàn trả VietQR 24/7.
+                    </div>
+                  </div>
+                </div>
+                <div className="p-3.5 rounded-xl bg-white/5 backdrop-blur-sm flex items-start gap-3">
+                  <span className="material-symbols-outlined text-secondary-fixed text-[20px]">
+                    person_pin
+                  </span>
+                  <div>
+                    <div className="font-title-md text-sm font-bold text-white">
+                      Tài xế riêng lái xe của bạn
+                    </div>
+                    <div className="text-xs text-on-primary-container">
+                      Có mặt trước 15 phút, trang phục chuẩn nghi lễ VIP.
+                    </div>
+                  </div>
                 </div>
               </div>
-            )}
-
-            {notice && <p className="inline-success">{notice}</p>}
-            <Feedback error={error} />
-
-            <button className="primary-button booking-submit" disabled={busy}>
-              {mode === "register" ? (
-                <UserPlus size={18} />
-              ) : mode === "login" ? (
-                <LogIn size={18} />
-              ) : (
-                <KeyRound size={18} />
-              )}
-              {mode === "register"
-                ? "Đăng ký"
-                : mode === "forgot"
-                  ? "Tạo mã đặt lại"
-                  : mode === "reset"
-                    ? "Cập nhật mật khẩu"
-                    : "Đăng nhập"}
-            </button>
-
-            <div className="dual-actions">
-              <button
-                className="text-button"
-                type="button"
-                onClick={() => switchMode(mode === "register" ? "login" : "register")}
-              >
-                {mode === "register" ? "Đã có tài khoản" : "Đăng ký tài khoản"}
-              </button>
-              <button
-                className="text-button"
-                type="button"
-                onClick={() => switchMode(mode === "forgot" ? "login" : "forgot")}
-              >
-                {mode === "forgot" || mode === "reset" ? "Quay lại đăng nhập" : "Quên mật khẩu"}
-              </button>
             </div>
-          </form>
-        </section>
-      </div>
+
+            <div className="relative z-10 pt-8 mt-8 border-t border-white/10 text-xs text-on-primary-container">
+              Cần hỗ trợ nhanh? Hotline Concierge 24/7:{" "}
+              <strong className="text-secondary-fixed">1900 8899</strong>
+            </div>
+          </div>
+
+          {/* Right Form Card */}
+          <div className="lg:col-span-7 p-8 lg:p-10 flex flex-col justify-center">
+            <div className="mb-6">
+              <span className="font-label-sm text-label-sm text-secondary uppercase tracking-widest font-bold">
+                {mode === "register"
+                  ? "Thành viên mới"
+                  : mode === "forgot"
+                    ? "Khôi phục quyền truy cập"
+                    : mode === "reset"
+                      ? "Bảo mật tài khoản"
+                      : "Cổng xác thực"}
+              </span>
+              <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold mt-1">
+                {mode === "register"
+                  ? "Tạo tài khoản GoRent"
+                  : mode === "forgot"
+                    ? "Quên mật khẩu"
+                    : mode === "reset"
+                      ? "Đặt lại mật khẩu mới"
+                      : "Đăng nhập hệ thống"}
+              </h2>
+            </div>
+
+            <form className="live-form" onSubmit={submit}>
+              {mode === "register" && (
+                <>
+                  <label>
+                    Họ và tên
+                    <input name="fullName" required minLength={2} placeholder="Nguyễn Văn A" />
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label>
+                      Số điện thoại
+                      <input name="phone" required minLength={9} placeholder="0901234567" />
+                    </label>
+                    <label>
+                      Email
+                      <input name="email" type="email" placeholder="ten@email.com" />
+                    </label>
+                  </div>
+                  <label>
+                    Vai trò đăng ký
+                    <select name="role" defaultValue="CUSTOMER">
+                      <option value="CUSTOMER">{roleNames.CUSTOMER}</option>
+                      <option value="OWNER">{roleNames.OWNER}</option>
+                      <option value="DRIVER">{roleNames.DRIVER}</option>
+                    </select>
+                  </label>
+                </>
+              )}
+
+              {(mode === "login" || mode === "forgot") && (
+                <label>
+                  {mode === "forgot" ? "Số điện thoại hoặc email" : "Số điện thoại"}
+                  <input
+                    name="phoneOrEmail"
+                    required
+                    minLength={mode === "forgot" ? 5 : 9}
+                    autoComplete="username"
+                    placeholder={mode === "forgot" ? "09xxxxxxxx hoặc email@gorent.vn" : "09xxxxxxxx"}
+                  />
+                </label>
+              )}
+
+              {mode === "reset" && !resetToken && (
+                <label>
+                  Mã đặt lại mật khẩu
+                  <input
+                    name="token"
+                    required
+                    minLength={40}
+                    maxLength={200}
+                    autoComplete="one-time-code"
+                    placeholder="Dán mã khôi phục..."
+                  />
+                </label>
+              )}
+
+              {(mode === "login" || mode === "register" || mode === "reset") && (
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="auth-password" className="text-[13px] font-semibold text-on-surface">
+                    {mode === "reset" ? "Mật khẩu mới" : "Mật khẩu"}
+                  </label>
+                  <div className="relative flex items-center">
+                    <input
+                      id="auth-password"
+                      name="password"
+                      type={showPassword ? "text" : "password"}
+                      required
+                      minLength={6}
+                      autoComplete={mode === "login" ? "current-password" : "new-password"}
+                      placeholder="••••••"
+                      className="w-full pr-11"
+                    />
+                    <button
+                      type="button"
+                      className="absolute right-2.5 p-1.5 rounded-lg text-on-surface-variant hover:text-on-surface"
+                      aria-pressed={showPassword}
+                      aria-label={showPassword ? "Ẩn ký tự đã nhập" : "Xem ký tự đã nhập"}
+                      onClick={() => setShowPassword((prev) => !prev)}
+                    >
+                      <span className="material-symbols-outlined text-[19px]">
+                        {showPassword ? "visibility_off" : "visibility"}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {notice && <p className="inline-success">{notice}</p>}
+              <Feedback error={error} />
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full py-3.5 px-6 rounded-xl bg-primary-container hover:bg-primary text-secondary-fixed font-title-md text-title-md font-bold transition-all shadow-lg flex items-center justify-center gap-2 mt-2"
+              >
+                <span className="material-symbols-outlined text-[20px]">
+                  {mode === "register" ? "person_add" : mode === "login" ? "login" : "key"}
+                </span>
+                <span>
+                  {mode === "register"
+                    ? "Đăng ký tài khoản"
+                    : mode === "forgot"
+                      ? "Tạo mã đặt lại"
+                      : mode === "reset"
+                        ? "Cập nhật mật khẩu"
+                        : "Đăng nhập"}
+                </span>
+              </button>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-surface-container">
+                <button
+                  className="text-button"
+                  type="button"
+                  onClick={() => switchMode(mode === "register" ? "login" : "register")}
+                >
+                  {mode === "register" ? "Đã có tài khoản? Đăng nhập" : "Chưa có tài khoản? Đăng ký ngay"}
+                </button>
+                <button
+                  className="text-button"
+                  type="button"
+                  onClick={() => switchMode(mode === "forgot" ? "login" : "forgot")}
+                >
+                  {mode === "forgot" || mode === "reset" ? "Quay lại đăng nhập" : "Quên mật khẩu?"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </main>
       <SiteFooter compact />
-    </main>
+    </div>
   );
 }

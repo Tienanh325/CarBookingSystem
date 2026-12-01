@@ -2,7 +2,56 @@ import { prisma } from "../../config/prisma";
 import { emitAdmin, emitToRental, notifyRental } from "../../realtime/socket";
 import { ApiError } from "../../utils/api-error";
 import { rentalInclude } from "../rentals/rental.service";
+import { activeRentalLockWhere } from "../vehicles/vehicle.service";
 import { getDriverWallet } from "../wallets/wallet.service";
+
+export async function listAvailableDrivers(query: {
+  pickupAt?: Date;
+  returnAt?: Date;
+  transmission?: "AUTO" | "MANUAL";
+  englishSpeaking?: boolean;
+}) {
+  const scheduleOverlap =
+    query.pickupAt && query.returnAt && query.returnAt > query.pickupAt
+      ? {
+          rentals: {
+            none: {
+              ...activeRentalLockWhere(),
+              pickupAt: { lt: query.returnAt },
+              returnAt: { gt: query.pickupAt }
+            }
+          }
+        }
+      : {};
+
+  return prisma.driverProfile.findMany({
+    where: {
+      verificationStatus: "APPROVED",
+      supportsPrivateDriver: true,
+      ...(query.transmission ? { transmissionSupported: { in: [query.transmission, "BOTH"] } } : {}),
+      ...(query.englishSpeaking ? { languages: { contains: "Anh" } } : {}),
+      ...scheduleOverlap
+    },
+    select: {
+      id: true,
+      licenseClass: true,
+      employmentType: true,
+      onlineStatus: true,
+      ratingAvg: true,
+      totalRentals: true,
+      experienceYears: true,
+      bio: true,
+      languages: true,
+      transmissionSupported: true,
+      privateHourlyRate: true,
+      privateDailyRate: true,
+      privateIntercityRate: true,
+      user: { select: { id: true, fullName: true, avatarUrl: true } }
+    },
+    orderBy: [{ ratingAvg: "desc" }, { totalRentals: "desc" }],
+    take: 24
+  });
+}
 
 export async function getMe(userId: string) {
   const driver = await prisma.driverProfile.findUnique({

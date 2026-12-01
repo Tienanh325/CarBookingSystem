@@ -1,40 +1,22 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import {
-  ArrowLeft,
-  BadgeCheck,
-  Building2,
-  CarFront,
-  KeyRound,
-  Lock,
-  LogOut,
-  Mail,
-  Phone,
-  Save,
-  ShieldCheck,
-  User as UserIcon
-} from "lucide-react";
 import { Link } from "react-router-dom";
 import { Feedback } from "../components/LiveUI";
+import { PortalUserMenu } from "../components/PortalUserMenu";
+import { SiteFooter } from "../components/SiteFooter";
 import { StatusBadge, statusTone } from "../components/StatusBadge";
 import { mutate, saveSession, session } from "../services/api";
 import { useLive, useResource } from "../services/live";
 import { canAccessOperationsPortal } from "../services/rbac";
-import { labels, type UserProfileDetails } from "../types";
+import { labels, roleNames, type UserProfileDetails } from "../types";
 
-const roleNames: Record<string, string> = {
-  ADMIN: "Quản trị viên",
-  OPERATOR: "Điều hành viên",
-  SUPPORT: "Hỗ trợ KH",
-  OWNER: "Chủ xe đối tác",
-  DRIVER: "Tài xế",
-  CUSTOMER: "Khách thuê"
-};
-
-function initials(fullName: string) {
-  const parts = fullName.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "GR";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+function initials(name?: string | null): string {
+  if (!name) return "U";
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() ?? "")
+    .join("");
 }
 
 export function ProfilePage() {
@@ -46,6 +28,10 @@ export function ProfilePage() {
   const [email, setEmail] = useState(auth?.user.email ?? "");
   const [avatarUrl, setAvatarUrl] = useState(auth?.user.avatarUrl ?? "");
 
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+
   const [ownerBusinessName, setOwnerBusinessName] = useState("");
   const [ownerIdentityNumber, setOwnerIdentityNumber] = useState("");
   const [ownerTaxCode, setOwnerTaxCode] = useState("");
@@ -54,10 +40,6 @@ export function ProfilePage() {
   const [driverLicenseNumber, setDriverLicenseNumber] = useState("");
   const [driverLicenseClass, setDriverLicenseClass] = useState("B2");
   const [driverIdentityNumber, setDriverIdentityNumber] = useState("");
-
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -230,7 +212,7 @@ export function ProfilePage() {
     try {
       await mutate("/auth/logout");
     } catch {
-      // Clear local session even if server token already expired
+      // ignore expired token
     } finally {
       saveSession(null);
       setBusy(false);
@@ -240,419 +222,439 @@ export function ProfilePage() {
   const displayName = user?.fullName ?? "Thành viên GoRent";
 
   return (
-    <div className="portal-container profile-page">
-      <section className="surface-card profile-hero-card">
-        <div className="profile-hero-main">
-          <div className="profile-avatar-large" aria-hidden="true">
-            {avatarUrl.trim() ? (
-              <img src={avatarUrl.trim()} alt={displayName} />
-            ) : (
-              <span>{initials(displayName)}</span>
-            )}
-          </div>
-          <div className="profile-hero-meta">
-            <span className="eyebrow">Hồ sơ tài khoản GoRent</span>
-            <h1>{displayName}</h1>
-            <div className="profile-meta-line">
-              <span>
-                <Phone size={14} /> {user?.phone}
+    <div className="min-h-screen flex flex-col bg-surface">
+      <header className="fixed top-0 left-0 right-0 z-50 h-20 bg-surface/85 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
+        <div className="h-full max-w-7xl mx-auto px-6 lg:px-12 flex items-center justify-between gap-6">
+          <Link to={homePath} className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center shadow-sm">
+              <span className="material-symbols-outlined text-secondary-fixed text-[22px]">
+                directions_car
               </span>
-              {user?.email && (
-                <span>
-                  <Mail size={14} /> {user.email}
-                </span>
-              )}
-              <StatusBadge tone={statusTone(user?.status ?? "ACTIVE")}>
-                {user?.status === "ACTIVE" || !user?.status ? "Đang hoạt động" : user.status}
-              </StatusBadge>
             </div>
-            <div className="profile-role-badges">
-              {roles.map((r) => (
-                <span key={r} className="spec-chip">
-                  {roleNames[r] ?? r}
-                </span>
-              ))}
+            <div className="flex flex-col">
+              <span className="font-title-lg text-title-lg tracking-tight text-on-surface leading-tight">
+                GoRent<span className="text-secondary font-bold ml-1">Prestige</span>
+              </span>
+              <span className="font-label-sm text-[9px] text-on-surface-variant uppercase tracking-widest leading-none">
+                Account & Security
+              </span>
             </div>
-          </div>
-        </div>
-
-        <div className="profile-hero-actions">
-          <Link to={homePath} className="secondary-button">
-            <ArrowLeft size={15} /> Quay lại cổng chính
           </Link>
-          <button type="button" className="danger-button" disabled={busy} onClick={() => void handleLogout()}>
-            <LogOut size={15} /> Đăng xuất
-          </button>
+          <div className="flex items-center gap-3">
+            <Link
+              to={homePath}
+              className="hidden sm:inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface font-label-md text-label-md transition-colors"
+            >
+              <span className="material-symbols-outlined text-[18px]">arrow_back</span>
+              <span>Quay lại cổng chính</span>
+            </Link>
+            <PortalUserMenu variant="compact" />
+          </div>
         </div>
-      </section>
+      </header>
 
-      {notice && <p className="inline-success">{notice}</p>}
-      <Feedback error={error || profile.error} loading={profile.loading && !profile.data} />
-
-      <div className="profile-grid">
-        {/* 1. Basic User Profile Form */}
-        <section className="surface-card profile-card">
-          <div className="profile-card-header">
-            <div className="profile-card-icon">
-              <UserIcon size={18} />
-            </div>
-            <div>
-              <h2>Thông tin cá nhân</h2>
-              <p className="muted-copy">Cập nhật họ tên, liên hệ và ảnh đại diện cho tài khoản của bạn.</p>
-            </div>
-          </div>
-
-          <form className="profile-form" onSubmit={handleSaveBasicInfo}>
-            <div className="field-group">
-              <label htmlFor="profile-fullName">Họ và tên</label>
-              <input
-                id="profile-fullName"
-                name="fullName"
-                required
-                minLength={2}
-                maxLength={120}
-                value={fullName}
-                onChange={(e) => {
-                  dirtyBasic.current = true;
-                  setFullName(e.target.value);
-                }}
-                placeholder="Nguyễn Văn A"
-              />
-            </div>
-
-            <div className="field-row">
-              <div className="field-group">
-                <label htmlFor="profile-phone">Số điện thoại</label>
-                <input
-                  id="profile-phone"
-                  name="phone"
-                  required
-                  minLength={9}
-                  maxLength={15}
-                  value={phone}
-                  onChange={(e) => {
-                    dirtyBasic.current = true;
-                    setPhone(e.target.value);
-                  }}
-                  placeholder="0901234567"
-                />
+      <main className="flex-1 pt-24 pb-16 max-w-7xl w-full mx-auto px-6 lg:px-12 space-y-8">
+        {/* Hero Profile Summary Card matching Stitch Profile KYC aesthetic */}
+        <section className="rounded-3xl bg-primary-container text-white p-8 shadow-xl relative overflow-hidden">
+          <div className="absolute -right-24 -top-24 w-72 h-72 rounded-full bg-secondary/20 blur-3xl pointer-events-none" />
+          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+            <div className="flex items-center gap-5">
+              <div className="w-20 h-20 rounded-2xl bg-secondary text-on-secondary flex items-center justify-center font-headline-md text-headline-md font-bold shadow-lg ring-2 ring-secondary-fixed/50 overflow-hidden shrink-0">
+                {avatarUrl.trim() ? (
+                  <img src={avatarUrl.trim()} alt={displayName} className="w-full h-full object-cover" />
+                ) : (
+                  <span>{initials(displayName)}</span>
+                )}
               </div>
-
-              <div className="field-group">
-                <label htmlFor="profile-email">Email</label>
-                <input
-                  id="profile-email"
-                  name="email"
-                  type="email"
-                  value={email}
-                  onChange={(e) => {
-                    dirtyBasic.current = true;
-                    setEmail(e.target.value);
-                  }}
-                  placeholder="ten@email.com"
-                />
-              </div>
-            </div>
-
-            <div className="field-group">
-              <label htmlFor="profile-avatar">Đường dẫn ảnh đại diện (URL)</label>
-              <input
-                id="profile-avatar"
-                name="avatarUrl"
-                type="url"
-                value={avatarUrl}
-                onChange={(e) => {
-                  dirtyBasic.current = true;
-                  setAvatarUrl(e.target.value);
-                }}
-                placeholder="https://example.com/avatar.jpg"
-              />
-            </div>
-
-            <div className="profile-form-footer">
-              <button type="submit" className="primary-button" disabled={busy}>
-                <Save size={15} /> Lưu thông tin cá nhân
-              </button>
-            </div>
-          </form>
-        </section>
-
-        {/* 2. Change Password Card */}
-        <section className="surface-card profile-card">
-          <div className="profile-card-header">
-            <div className="profile-card-icon">
-              <Lock size={18} />
-            </div>
-            <div>
-              <h2>Bảo mật & Mật khẩu</h2>
-              <p className="muted-copy">Thay đổi mật khẩu định kỳ để bảo vệ tài khoản và ví giao dịch.</p>
-            </div>
-          </div>
-
-          <form className="profile-form" onSubmit={handleChangePassword}>
-            <div className="field-group">
-              <label htmlFor="profile-current-pw">Mật khẩu hiện tại</label>
-              <input
-                id="profile-current-pw"
-                name="currentPassword"
-                type="password"
-                required
-                minLength={6}
-                value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
-                placeholder="Nhập mật khẩu hiện tại"
-              />
-            </div>
-
-            <div className="field-row">
-              <div className="field-group">
-                <label htmlFor="profile-new-pw">Mật khẩu mới</label>
-                <input
-                  id="profile-new-pw"
-                  name="newPassword"
-                  type="password"
-                  required
-                  minLength={6}
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="Tối thiểu 6 ký tự"
-                />
-              </div>
-
-              <div className="field-group">
-                <label htmlFor="profile-confirm-pw">Xác nhận mật khẩu mới</label>
-                <input
-                  id="profile-confirm-pw"
-                  name="confirmPassword"
-                  type="password"
-                  required
-                  minLength={6}
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Nhập lại mật khẩu mới"
-                />
-              </div>
-            </div>
-
-            <div className="profile-form-footer">
-              <button type="submit" className="secondary-button" disabled={busy}>
-                <KeyRound size={15} /> Đổi mật khẩu
-              </button>
-            </div>
-          </form>
-        </section>
-
-        {/* 3A. Owner Role Profile */}
-        {profile.data?.ownerProfile && (
-          <section className="surface-card profile-card">
-            <div className="profile-card-header">
-              <div className="profile-card-icon">
-                <Building2 size={18} />
-              </div>
-              <div style={{ flex: 1 }}>
-                <div
-                  style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}
-                >
-                  <h2>Hồ sơ Chủ xe Đối tác (P2P)</h2>
-                  <StatusBadge tone={statusTone(profile.data.ownerProfile.verificationStatus)}>
-                    {labels[profile.data.ownerProfile.verificationStatus] ??
-                      profile.data.ownerProfile.verificationStatus}
+              <div className="space-y-1.5">
+                <span className="font-label-sm text-label-sm uppercase tracking-widest text-secondary-fixed">
+                  Hồ sơ tài khoản GoRent
+                </span>
+                <h1 className="font-headline-md text-headline-md text-white font-bold">{displayName}</h1>
+                <div className="flex flex-wrap items-center gap-3 text-sm text-inverse-primary">
+                  <span className="flex items-center gap-1">
+                    <span className="material-symbols-outlined text-[16px] text-secondary-fixed">call</span>
+                    {user?.phone}
+                  </span>
+                  {user?.email && (
+                    <span className="flex items-center gap-1">
+                      <span className="material-symbols-outlined text-[16px] text-secondary-fixed">mail</span>
+                      {user.email}
+                    </span>
+                  )}
+                  <StatusBadge tone={statusTone(user?.status ?? "ACTIVE")}>
+                    {user?.status === "ACTIVE" || !user?.status ? "Đang hoạt động" : user.status}
                   </StatusBadge>
                 </div>
-                <p className="muted-copy">
-                  ★ {Number(profile.data.ownerProfile.ratingAvg).toFixed(1)} ·{" "}
-                  {profile.data.ownerProfile.totalRentals} chuyến đã hoàn tất
-                </p>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {roles.map((r) => (
+                    <span
+                      key={r}
+                      className="px-2.5 py-0.5 rounded-full bg-white/10 text-secondary-fixed font-label-sm text-label-sm"
+                    >
+                      {roleNames[r] ?? r}
+                    </span>
+                  ))}
+                </div>
               </div>
             </div>
 
-            <form className="profile-form" onSubmit={handleSaveOwnerInfo}>
-              <div className="field-group">
-                <label htmlFor="owner-business">Tên đơn vị / Chủ xe hiển thị</label>
-                <input
-                  id="owner-business"
-                  value={ownerBusinessName}
-                  onChange={(e) => setOwnerBusinessName(e.target.value)}
-                  placeholder="VD: Minh Anh Auto Partner"
-                />
-              </div>
-
-              <div className="field-row">
-                <div className="field-group">
-                  <label htmlFor="owner-id">Số CCCD / ĐKKD</label>
-                  <input
-                    id="owner-id"
-                    required
-                    minLength={6}
-                    value={ownerIdentityNumber}
-                    onChange={(e) => setOwnerIdentityNumber(e.target.value)}
-                  />
-                </div>
-                <div className="field-group">
-                  <label htmlFor="owner-tax">Mã số thuế</label>
-                  <input
-                    id="owner-tax"
-                    value={ownerTaxCode}
-                    onChange={(e) => setOwnerTaxCode(e.target.value)}
-                    placeholder="Tùy chọn"
-                  />
-                </div>
-              </div>
-
-              <div className="field-group">
-                <label htmlFor="owner-tax-type">Loại hình khai báo thuế</label>
-                <select
-                  id="owner-tax-type"
-                  value={ownerTaxType}
-                  onChange={(e) => setOwnerTaxType(e.target.value as "INDIVIDUAL" | "BUSINESS")}
-                >
-                  <option value="INDIVIDUAL">Cá nhân kinh doanh</option>
-                  <option value="BUSINESS">Doanh nghiệp / Hộ kinh doanh</option>
-                </select>
-              </div>
-
-              <div className="profile-form-footer">
-                <button type="submit" className="primary-button" disabled={busy}>
-                  <Save size={15} /> Cập nhật hồ sơ Chủ xe
-                </button>
-              </div>
-            </form>
-          </section>
-        )}
-
-        {/* 3B. Driver Role Profile */}
-        {profile.data?.driverProfile && (
-          <section className="surface-card profile-card">
-            <div className="profile-card-header">
-              <div className="profile-card-icon">
-                <CarFront size={18} />
-              </div>
-              <div style={{ flex: 1 }}>
-                <div
-                  style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}
-                >
-                  <h2>Hồ sơ Tài xế</h2>
-                  <StatusBadge tone={statusTone(profile.data.driverProfile.verificationStatus)}>
-                    {labels[profile.data.driverProfile.verificationStatus] ??
-                      profile.data.driverProfile.verificationStatus}
-                  </StatusBadge>
-                </div>
-                <p className="muted-copy">
-                  {labels[profile.data.driverProfile.employmentType] ??
-                    profile.data.driverProfile.employmentType}{" "}
-                  · ★ {Number(profile.data.driverProfile.ratingAvg).toFixed(1)} ·{" "}
-                  {profile.data.driverProfile.totalRentals} chuyến
-                </p>
-              </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <Link
+                to={homePath}
+                className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-label-md text-label-md transition-colors flex items-center gap-2"
+              >
+                <span className="material-symbols-outlined text-[18px]">dashboard</span>
+                <span>Cổng chính</span>
+              </Link>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleLogout()}
+                className="px-4 py-2.5 rounded-xl bg-error text-on-error hover:bg-error/90 font-label-md text-label-md font-bold transition-colors flex items-center gap-2"
+              >
+                <span className="material-symbols-outlined text-[18px]">logout</span>
+                <span>Đăng xuất</span>
+              </button>
             </div>
+          </div>
+        </section>
 
-            <form className="profile-form" onSubmit={handleSaveDriverInfo}>
-              <div className="field-row">
-                <div className="field-group">
-                  <label htmlFor="driver-license-no">Số GPLX</label>
-                  <input
-                    id="driver-license-no"
-                    required
-                    minLength={4}
-                    value={driverLicenseNumber}
-                    onChange={(e) => setDriverLicenseNumber(e.target.value)}
-                  />
-                </div>
-                <div className="field-group">
-                  <label htmlFor="driver-license-class">Hạng bằng lái</label>
-                  <select
-                    id="driver-license-class"
-                    value={driverLicenseClass}
-                    onChange={(e) => setDriverLicenseClass(e.target.value)}
-                  >
-                    <option value="B2">B2</option>
-                    <option value="B1">B1</option>
-                    <option value="B">B</option>
-                    <option value="C">C</option>
-                    <option value="D">D</option>
-                    <option value="E">E</option>
-                    <option value="A1">A1</option>
-                    <option value="A2">A2</option>
-                  </select>
-                </div>
-              </div>
+        {notice && <p className="inline-success">{notice}</p>}
+        <Feedback error={error || profile.error} loading={profile.loading && !profile.data} />
 
-              <div className="field-group">
-                <label htmlFor="driver-identity">Số CCCD</label>
-                <input
-                  id="driver-identity"
-                  required
-                  minLength={6}
-                  value={driverIdentityNumber}
-                  onChange={(e) => setDriverIdentityNumber(e.target.value)}
-                />
-              </div>
-
-              <p className="muted-copy" style={{ fontSize: 12 }}>
-                Lưu ý: Thay đổi số GPLX hoặc CCCD sẽ đưa hồ sơ tài xế về trạng thái chờ duyệt lại.
-              </p>
-
-              <div className="profile-form-footer">
-                <button type="submit" className="primary-button" disabled={busy}>
-                  <Save size={15} /> Cập nhật hồ sơ Tài xế
-                </button>
-              </div>
-            </form>
-          </section>
-        )}
-
-        {/* 3C. Customer Summary Card */}
-        {roles.includes("CUSTOMER") && (
-          <section className="surface-card profile-card">
-            <div className="profile-card-header">
-              <div className="profile-card-icon">
-                <BadgeCheck size={18} />
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Basic Info */}
+          <section className="rounded-3xl bg-surface-container-lowest p-7 shadow-sm space-y-5">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-surface-container flex items-center justify-center text-secondary">
+                <span className="material-symbols-outlined text-[22px]">person</span>
               </div>
               <div>
-                <h2>Hồ sơ Khách thuê xe</h2>
-                <p className="muted-copy">
-                  Điểm tín nhiệm: ★ {Number(profile.data?.customerProfile?.ratingAvg ?? 5).toFixed(1)}
+                <h2 className="font-title-lg text-title-lg text-on-surface font-bold">Thông tin cá nhân</h2>
+                <p className="font-body-sm text-body-sm text-on-surface-variant">
+                  Cập nhật họ tên, liên hệ và ảnh đại diện.
                 </p>
               </div>
             </div>
-            <p className="muted-copy">
-              Quản lý giấy tờ định danh eKYC (CCCD gắn chip, GPLX) và số dư ví đặt cọc tại cổng Thuê xe.
-            </p>
-            <div className="profile-form-footer" style={{ marginTop: 12 }}>
+            <form className="live-form" onSubmit={handleSaveBasicInfo}>
+              <label>
+                Họ và tên
+                <input
+                  id="profile-fullName"
+                  name="fullName"
+                  required
+                  minLength={2}
+                  maxLength={120}
+                  value={fullName}
+                  onChange={(e) => {
+                    dirtyBasic.current = true;
+                    setFullName(e.target.value);
+                  }}
+                />
+              </label>
+              <div className="coordinate-fields">
+                <label>
+                  Số điện thoại
+                  <input
+                    id="profile-phone"
+                    name="phone"
+                    required
+                    minLength={9}
+                    maxLength={15}
+                    value={phone}
+                    onChange={(e) => {
+                      dirtyBasic.current = true;
+                      setPhone(e.target.value);
+                    }}
+                  />
+                </label>
+                <label>
+                  Email
+                  <input
+                    id="profile-email"
+                    name="email"
+                    type="email"
+                    value={email}
+                    onChange={(e) => {
+                      dirtyBasic.current = true;
+                      setEmail(e.target.value);
+                    }}
+                  />
+                </label>
+              </div>
+              <label>
+                Đường dẫn ảnh đại diện (URL)
+                <input
+                  id="profile-avatar"
+                  name="avatarUrl"
+                  type="url"
+                  value={avatarUrl}
+                  onChange={(e) => {
+                    dirtyBasic.current = true;
+                    setAvatarUrl(e.target.value);
+                  }}
+                  placeholder="https://example.com/avatar.jpg"
+                />
+              </label>
+              <div className="pt-2">
+                <button type="submit" className="primary-button" disabled={busy}>
+                  Lưu thông tin cá nhân
+                </button>
+              </div>
+            </form>
+          </section>
+
+          {/* Change Password */}
+          <section className="rounded-3xl bg-surface-container-lowest p-7 shadow-sm space-y-5">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-surface-container flex items-center justify-center text-secondary">
+                <span className="material-symbols-outlined text-[22px]">lock</span>
+              </div>
+              <div>
+                <h2 className="font-title-lg text-title-lg text-on-surface font-bold">Bảo mật & Mật khẩu</h2>
+                <p className="font-body-sm text-body-sm text-on-surface-variant">
+                  Thay đổi mật khẩu định kỳ để bảo vệ ví giao dịch.
+                </p>
+              </div>
+            </div>
+            <form className="live-form" onSubmit={handleChangePassword}>
+              <label>
+                Mật khẩu hiện tại
+                <input
+                  id="profile-current-pw"
+                  type="password"
+                  required
+                  minLength={6}
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                />
+              </label>
+              <div className="coordinate-fields">
+                <label>
+                  Mật khẩu mới
+                  <input
+                    id="profile-new-pw"
+                    type="password"
+                    required
+                    minLength={6}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Xác nhận mật khẩu mới
+                  <input
+                    id="profile-confirm-pw"
+                    type="password"
+                    required
+                    minLength={6}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                  />
+                </label>
+              </div>
+              <div className="pt-2">
+                <button type="submit" className="secondary-button" disabled={busy}>
+                  Đổi mật khẩu
+                </button>
+              </div>
+            </form>
+          </section>
+
+          {/* Owner Profile */}
+          {profile.data?.ownerProfile && (
+            <section className="rounded-3xl bg-surface-container-lowest p-7 shadow-sm space-y-5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-surface-container flex items-center justify-center text-secondary">
+                    <span className="material-symbols-outlined text-[22px]">garage_home</span>
+                  </div>
+                  <div>
+                    <h2 className="font-title-lg text-title-lg text-on-surface font-bold">
+                      Hồ sơ Chủ xe Đối tác (P2P)
+                    </h2>
+                    <p className="font-body-sm text-body-sm text-on-surface-variant">
+                      ★ {Number(profile.data.ownerProfile.ratingAvg).toFixed(1)} ·{" "}
+                      {profile.data.ownerProfile.totalRentals} chuyến
+                    </p>
+                  </div>
+                </div>
+                <StatusBadge tone={statusTone(profile.data.ownerProfile.verificationStatus)}>
+                  {labels[profile.data.ownerProfile.verificationStatus] ??
+                    profile.data.ownerProfile.verificationStatus}
+                </StatusBadge>
+              </div>
+              <form className="live-form" onSubmit={handleSaveOwnerInfo}>
+                <label>
+                  Tên đơn vị / Chủ xe hiển thị
+                  <input
+                    value={ownerBusinessName}
+                    onChange={(e) => setOwnerBusinessName(e.target.value)}
+                    placeholder="VD: Minh Anh Auto Partner"
+                  />
+                </label>
+                <div className="coordinate-fields">
+                  <label>
+                    Số CCCD / ĐKKD
+                    <input
+                      required
+                      minLength={6}
+                      value={ownerIdentityNumber}
+                      onChange={(e) => setOwnerIdentityNumber(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Mã số thuế
+                    <input
+                      value={ownerTaxCode}
+                      onChange={(e) => setOwnerTaxCode(e.target.value)}
+                      placeholder="Tùy chọn"
+                    />
+                  </label>
+                </div>
+                <label>
+                  Loại hình khai báo thuế
+                  <select
+                    value={ownerTaxType}
+                    onChange={(e) => setOwnerTaxType(e.target.value as "INDIVIDUAL" | "BUSINESS")}
+                  >
+                    <option value="INDIVIDUAL">Cá nhân kinh doanh</option>
+                    <option value="BUSINESS">Doanh nghiệp / Hộ kinh doanh</option>
+                  </select>
+                </label>
+                <button type="submit" className="primary-button" disabled={busy}>
+                  Cập nhật hồ sơ Chủ xe
+                </button>
+              </form>
+            </section>
+          )}
+
+          {/* Driver Profile */}
+          {profile.data?.driverProfile && (
+            <section className="rounded-3xl bg-surface-container-lowest p-7 shadow-sm space-y-5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-surface-container flex items-center justify-center text-secondary">
+                    <span className="material-symbols-outlined text-[22px]">badge</span>
+                  </div>
+                  <div>
+                    <h2 className="font-title-lg text-title-lg text-on-surface font-bold">
+                      Hồ sơ Tài xế VIP
+                    </h2>
+                    <p className="font-body-sm text-body-sm text-on-surface-variant">
+                      {labels[profile.data.driverProfile.employmentType] ??
+                        profile.data.driverProfile.employmentType}{" "}
+                      · ★ {Number(profile.data.driverProfile.ratingAvg).toFixed(1)} ·{" "}
+                      {profile.data.driverProfile.totalRentals} chuyến
+                    </p>
+                  </div>
+                </div>
+                <StatusBadge tone={statusTone(profile.data.driverProfile.verificationStatus)}>
+                  {labels[profile.data.driverProfile.verificationStatus] ??
+                    profile.data.driverProfile.verificationStatus}
+                </StatusBadge>
+              </div>
+              <form className="live-form" onSubmit={handleSaveDriverInfo}>
+                <div className="coordinate-fields">
+                  <label>
+                    Số GPLX
+                    <input
+                      required
+                      minLength={4}
+                      value={driverLicenseNumber}
+                      onChange={(e) => setDriverLicenseNumber(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Hạng bằng lái
+                    <select
+                      value={driverLicenseClass}
+                      onChange={(e) => setDriverLicenseClass(e.target.value)}
+                    >
+                      {["B2", "B1", "B", "C", "D", "E", "A1", "A2"].map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <label>
+                  Số CCCD
+                  <input
+                    required
+                    minLength={6}
+                    value={driverIdentityNumber}
+                    onChange={(e) => setDriverIdentityNumber(e.target.value)}
+                  />
+                </label>
+                <button type="submit" className="primary-button" disabled={busy}>
+                  Cập nhật hồ sơ Tài xế
+                </button>
+              </form>
+            </section>
+          )}
+
+          {roles.includes("CUSTOMER") && (
+            <section className="rounded-3xl bg-surface-container-lowest p-7 shadow-sm space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-surface-container flex items-center justify-center text-secondary">
+                  <span className="material-symbols-outlined text-[22px]">verified_user</span>
+                </div>
+                <div>
+                  <h2 className="font-title-lg text-title-lg text-on-surface font-bold">
+                    Hồ sơ Khách thuê & KYC
+                  </h2>
+                  <p className="font-body-sm text-body-sm text-on-surface-variant">
+                    Điểm tín nhiệm: ★ {Number(profile.data?.customerProfile?.ratingAvg ?? 5).toFixed(1)}
+                  </p>
+                </div>
+              </div>
+              <p className="font-body-sm text-body-sm text-on-surface-variant">
+                Quản lý giấy tờ định danh eKYC (CCCD gắn chip, GPLX) và số dư ví ký quỹ tại cổng Thuê xe.
+              </p>
               <Link to="/customer" className="secondary-button">
                 Mở cổng Thuê xe & KYC
               </Link>
-            </div>
-          </section>
-        )}
+            </section>
+          )}
 
-        {/* 3D. Operations / Admin Permissions Card */}
-        {canOperate && (
-          <section className="surface-card profile-card">
-            <div className="profile-card-header">
-              <div className="profile-card-icon">
-                <ShieldCheck size={18} />
+          {canOperate && (
+            <section className="rounded-3xl bg-surface-container-lowest p-7 shadow-sm space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-primary-container text-secondary-fixed flex items-center justify-center">
+                  <span className="material-symbols-outlined text-[22px]">admin_panel_settings</span>
+                </div>
+                <div>
+                  <h2 className="font-title-lg text-title-lg text-on-surface font-bold">
+                    Quyền hạn Vận hành & Quản trị
+                  </h2>
+                  <p className="font-body-sm text-body-sm text-on-surface-variant">
+                    {(user?.permissions ?? []).length} quyền API được cấp theo phân quyền RBAC.
+                  </p>
+                </div>
               </div>
-              <div>
-                <h2>Quyền hạn Vận hành & Quản trị</h2>
-                <p className="muted-copy">
-                  {(user?.permissions ?? []).length} quyền API được cấp theo phân quyền RBAC.
-                </p>
+              <div className="flex flex-wrap gap-1.5">
+                {(user?.permissions ?? []).slice(0, 14).map((perm) => (
+                  <span
+                    key={perm}
+                    className="px-2.5 py-1 rounded-lg bg-surface-container-low text-on-surface text-xs font-mono"
+                  >
+                    {perm}
+                  </span>
+                ))}
+                {(user?.permissions ?? []).length > 14 && (
+                  <span className="px-2.5 py-1 rounded-lg bg-surface-container text-secondary text-xs font-bold">
+                    +{(user?.permissions ?? []).length - 14} quyền khác
+                  </span>
+                )}
               </div>
-            </div>
-            <div className="profile-role-badges" style={{ marginTop: 4 }}>
-              {(user?.permissions ?? []).slice(0, 14).map((perm) => (
-                <span key={perm} className="spec-chip">
-                  {perm}
-                </span>
-              ))}
-              {(user?.permissions ?? []).length > 14 && (
-                <span className="spec-chip">+{(user?.permissions ?? []).length - 14} quyền khác</span>
-              )}
-            </div>
-          </section>
-        )}
-      </div>
+            </section>
+          )}
+        </div>
+      </main>
+      <SiteFooter compact />
     </div>
   );
 }

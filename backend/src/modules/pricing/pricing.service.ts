@@ -1,6 +1,5 @@
 import { Prisma } from "@prisma/client";
 import { env } from "../../config/env";
-import { getRoadRoute } from "../../integrations/routing.service";
 import { prisma } from "../../config/prisma";
 import { ApiError } from "../../utils/api-error";
 import { validatePromotionForFare } from "../promotions/promotion.service";
@@ -37,17 +36,152 @@ export async function loadActiveTaxConfig(
   };
 }
 
+export type EstimateQuoteInput = {
+  vehicleId?: string;
+  pickupAt: Date;
+  returnAt: Date;
+  rentalMode: "SELF_DRIVE" | "WITH_DRIVER" | "DRIVER_ONLY";
+  pickupMethod: "SELF_PICKUP" | "DELIVERY";
+  deliveryPoint?: { address: string; lat: number; lng: number };
+  preferredDriverId?: string;
+  privateDriverPackage?: "HOURLY" | "DAILY" | "INTERCITY";
+  promotionCode?: string;
+  includeTripInsurance?: boolean;
+};
+
+async function estimatePrivateDriverQuote(
+  input: EstimateQuoteInput,
+  userId?: string,
+  db: Prisma.TransactionClient = prisma as unknown as Prisma.TransactionClient
+) {
+  const pkg = input.privateDriverPackage ?? "HOURLY";
+  const driver = input.preferredDriverId
+    ? await db.driverProfile.findUnique({
+        where: { id: input.preferredDriverId },
+        include: { user: { select: { id: true, fullName: true, phone: true, avatarUrl: true } } }
+      })
+    : null;
+  if (input.preferredDriverId && (!driver || driver.verificationStatus !== "APPROVED")) {
+    throw new ApiError(404, "DRIVER_NOT_FOUND", "Tai xe khong ton tai hoac chua duoc duyet");
+  }
+
+  const hourlyRate = driver ? Number(driver.privateHourlyRate) : 150_000;
+  const dailyRate = driver ? Number(driver.privateDailyRate) : 1_200_000;
+  const intercityRate = driver ? Number(driver.privateIntercityRate) : 1_500_000;
+
+  const durationMin = (input.returnAt.getTime() - input.pickupAt.getTime()) / 60_000;
+  if (pkg === "HOURLY" && durationMin < 180) {
+    throw new ApiError(422, "DRIVER_MIN_DURATION", "Goi thue tai xe rieng theo gio toi thieu la 3 gio");
+  }
+
+  const driverBreakdown =
+    pkg === "INTERCITY"
+      ? calculateDurationCharge(
+          Math.round(intercityRate / 8),
+          intercityRate,
+          input.pickupAt,
+          input.returnAt,
+          8
+        )
+      : pkg === "DAILY"
+        ? calculateDurationCharge(hourlyRate, dailyRate, input.pickupAt, input.returnAt, 8)
+        : calculateDurationCharge(hourlyRate, dailyRate, input.pickupAt, input.returnAt, 3);
+
+  const [surchargeRules, pricingContext, taxConfig] = await Promise.all([
+    db.surchargeRule.findMany({
+      where: {
+        isActive: true,
+        vehicleTypeId: null,
+        activeFrom: { lte: input.returnAt },
+        AND: [{ OR: [{ activeTo: null }, { activeTo: { gte: input.pickupAt } }] }]
+      }
+    }),
+    db.pricingContext.findUnique({ where: { id: "GLOBAL" } }),
+    loadActiveTaxConfig(input.pickupAt, db)
+  ]);
+
+  const surcharge = calculateSurcharges(
+    driverBreakdown.amount,
+    surchargeRules.map((item) => ({
+      ...item,
+      multiplier: Number(item.multiplier),
+      fixedAmount: Number(item.fixedAmount)
+    })),
+    {
+      at: input.pickupAt,
+      endAt: input.returnAt,
+      weatherCondition: pricingContext?.weatherCondition ?? "NORMAL"
+    }
+  );
+
+  const grossBeforeDiscount = driverBreakdown.amount + surcharge.amount;
+  let discountAmount = 0;
+  let promotionId: string | undefined;
+  let platformShareRate = 1;
+  if (input.promotionCode) {
+    const promo = await validatePromotionForFare(input.promotionCode, grossBeforeDiscount, userId, db);
+    discountAmount = promo.discount;
+    promotionId = promo.promotion.id;
+    platformShareRate = promo.platformShareRate;
+  }
+
+  const totals = calculateRentalQuoteTotals({
+    baseRentalFee: 0,
+    surchargeAmount: surcharge.amount,
+    driverFee: driverBreakdown.amount,
+    deliveryFee: 0,
+    platformServiceFee: 0,
+    tripInsuranceFee: 0,
+    discountAmount,
+    platformShareRate,
+    vatRate: taxConfig.vatRate,
+    taxInclusive: taxConfig.taxInclusive,
+    bookingDepositRate: 0.3,
+    securityDepositAmount: 0,
+    rentalMode: "DRIVER_ONLY"
+  });
+
+  return {
+    vehicle: null,
+    driver,
+    duration: {
+      totalHours: driverBreakdown.totalHours,
+      fullDays: driverBreakdown.fullDays,
+      remainingHours: driverBreakdown.remainingHours,
+      billableDays: driverBreakdown.billableDays
+    },
+    allowedKm: null,
+    deliveryDistanceKm: 0,
+    baseRentalFee: 0,
+    surchargeAmount: surcharge.amount,
+    surchargeBreakdown: surcharge.applied,
+    driverFee: driverBreakdown.amount,
+    deliveryFee: 0,
+    platformServiceFee: 0,
+    tripInsuranceFee: 0,
+    promotionId,
+    ...totals,
+    weatherCondition: pricingContext?.weatherCondition ?? "NORMAL",
+    pricingSnapshot: {
+      hourlyRate: 0,
+      dailyRate: 0,
+      driverHourlyRate: pkg === "INTERCITY" ? Math.round(intercityRate / 8) : hourlyRate,
+      driverDailyRate: pkg === "INTERCITY" ? intercityRate : dailyRate,
+      privateDriverPackage: pkg,
+      dailyKmLimit: null,
+      overageFeePerKm: 0,
+      lateFeePerHour: hourlyRate,
+      deliveryFeePerKm: 0,
+      bookingDepositRate: 0.3,
+      securityDepositAmount: 0,
+      lateGraceMinutes: env.lateReturnGraceMinutes
+    },
+    taxSnapshot: taxConfig
+  };
+}
+
 export async function estimateRentalQuote(
-  input: {
-    vehicleId: string;
-    pickupAt: Date;
-    returnAt: Date;
-    rentalMode: "SELF_DRIVE" | "WITH_DRIVER";
-    pickupMethod: "SELF_PICKUP" | "DELIVERY";
-    deliveryPoint?: { address: string; lat: number; lng: number };
-    promotionCode?: string;
-    includeTripInsurance?: boolean;
-  },
+  input: EstimateQuoteInput,
   userId?: string,
   db: Prisma.TransactionClient = prisma as unknown as Prisma.TransactionClient
 ) {
@@ -57,6 +191,13 @@ export async function estimateRentalQuote(
   const durationMin = (input.returnAt.getTime() - input.pickupAt.getTime()) / 60_000;
   if (durationMin < 60) {
     throw new ApiError(422, "RENTAL_MIN_DURATION", "Thoi gian thue toi thieu la 1 gio");
+  }
+
+  if (input.rentalMode === "DRIVER_ONLY") {
+    return estimatePrivateDriverQuote(input, userId, db);
+  }
+  if (!input.vehicleId) {
+    throw new ApiError(422, "VEHICLE_REQUIRED", "Vui long chon xe de thue");
   }
 
   const vehicle = await db.vehicle.findUnique({

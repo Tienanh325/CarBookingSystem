@@ -4,7 +4,7 @@ export const listQuerySchema = z.object({
   search: z.string().optional(),
   status: z.string().optional(),
   ownershipType: z.enum(["PLATFORM", "PARTNER"]).optional(),
-  rentalMode: z.enum(["SELF_DRIVE", "WITH_DRIVER"]).optional(),
+  rentalMode: z.enum(["SELF_DRIVE", "WITH_DRIVER", "DRIVER_ONLY"]).optional(),
   page: z.coerce.number().int().positive().default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20)
 });

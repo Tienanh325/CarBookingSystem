@@ -4,6 +4,10 @@ import { created, ok } from "../../utils/response";
 import * as rentalService from "../rentals/rental.service";
 import * as service from "./driver.service";
 
+export const listAvailable = asyncHandler(async (req: Request, res: Response) => {
+  res.json(ok(await service.listAvailableDrivers(req.query as never)));
+});
+
 export const getMe = asyncHandler(async (req: Request, res: Response) => {
   res.json(ok(await service.getMe(req.auth!.userId)));
 });

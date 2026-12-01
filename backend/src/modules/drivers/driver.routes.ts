@@ -11,6 +11,7 @@ import { assetIdSchema, documentUploadUrlSchema } from "./driver-assets.schemas"
 import * as assets from "./driver-assets.service";
 import * as controller from "./driver.controller";
 import {
+  availableDriversQuerySchema,
   registerDriverSchema,
   rentalParamSchema,
   updateDriverSchema,
@@ -18,6 +19,8 @@ import {
 } from "./driver.schemas";
 
 export const driverRouter = Router();
+
+driverRouter.get("/available", validate({ query: availableDriversQuerySchema }), controller.listAvailable);
 
 driverRouter.use(requireAuth);
 driverRouter.post("/register", validate({ body: registerDriverSchema }), controller.register);
