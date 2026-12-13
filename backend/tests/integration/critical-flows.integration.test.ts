@@ -284,8 +284,6 @@ integrationDescribe("GoRent critical API, unified 3-in-1 rental, and financial f
     actors.CUSTOMER = await createUser("CUSTOMER", 1, passwordHash, true);
     secondCustomer = await createUser("CUSTOMER", 2, passwordHash, true);
     actors.ADMIN = await createUser("ADMIN", 3, passwordHash);
-    actors.OPERATOR = await createUser("OPERATOR", 4, passwordHash);
-    actors.SUPPORT = await createUser("SUPPORT", 5, passwordHash);
 
     await prisma.customerDocument.createMany({
       data: [
@@ -529,8 +527,6 @@ integrationDescribe("GoRent critical API, unified 3-in-1 rental, and financial f
       login(actors.CUSTOMER),
       login(secondCustomer),
       login(actors.ADMIN),
-      login(actors.OPERATOR),
-      login(actors.SUPPORT),
       login(actors.OWNER),
       login(actors.DRIVER)
     ]);
@@ -546,27 +542,18 @@ integrationDescribe("GoRent critical API, unified 3-in-1 rental, and financial f
     }
   });
 
-  it("enforces ADMIN, OPERATOR, SUPPORT, OWNER, DRIVER and CUSTOMER boundaries", async () => {
+  it("enforces ADMIN, OWNER, DRIVER and CUSTOMER boundaries", async () => {
     expect((await request(app).get("/api/admin/users").set(auth(actors.ADMIN))).status).toBe(200);
     expect((await request(app).get("/api/admin/dashboard").set(auth(actors.ADMIN))).status).toBe(200);
     expect((await request(app).get("/api/admin/rentals").set(auth(actors.ADMIN))).status).toBe(200);
     expect((await request(app).get("/api/admin/payments").set(auth(actors.ADMIN))).status).toBe(200);
     expect((await request(app).get("/api/admin/refunds").set(auth(actors.ADMIN))).status).toBe(200);
     expect((await request(app).get("/api/admin/expenses").set(auth(actors.ADMIN))).status).toBe(200);
+    expect((await request(app).get("/api/admin/support/tickets").set(auth(actors.ADMIN))).status).toBe(200);
+    expect((await request(app).get("/api/safety/sos").set(auth(actors.ADMIN))).status).toBe(200);
     expect(
       (await request(app).get(`/api/payments/rentals/${refundRentalId}`).set(auth(actors.ADMIN))).status
     ).toBe(200);
-
-    expect((await request(app).get("/api/admin/dashboard").set(auth(actors.OPERATOR))).status).toBe(200);
-    expect((await request(app).get("/api/admin/rentals").set(auth(actors.OPERATOR))).status).toBe(200);
-    expect((await request(app).get("/api/admin/users").set(auth(actors.OPERATOR))).status).toBe(403);
-    expect((await request(app).get("/api/admin/refunds").set(auth(actors.OPERATOR))).status).toBe(403);
-    expect((await request(app).get("/api/admin/expenses").set(auth(actors.OPERATOR))).status).toBe(403);
-
-    expect((await request(app).get("/api/admin/users").set(auth(actors.SUPPORT))).status).toBe(200);
-    expect((await request(app).get("/api/admin/rentals").set(auth(actors.SUPPORT))).status).toBe(200);
-    expect((await request(app).get("/api/admin/dashboard").set(auth(actors.SUPPORT))).status).toBe(403);
-    expect((await request(app).get("/api/admin/payments").set(auth(actors.SUPPORT))).status).toBe(403);
 
     expect((await request(app).get("/api/owners/me/wallet").set(auth(actors.OWNER))).status).toBe(200);
     expect((await request(app).get("/api/customers/me/wallet").set(auth(actors.OWNER))).status).toBe(403);
@@ -800,7 +787,7 @@ integrationDescribe("GoRent critical API, unified 3-in-1 rental, and financial f
 
     const assigned = await request(app)
       .post(`/api/admin/rentals/${rentalId}/assign-driver`)
-      .set(auth(actors.OPERATOR))
+      .set(auth(actors.ADMIN))
       .send({ driverId: driverProfileId });
     expect(assigned.status, JSON.stringify(assigned.body)).toBe(200);
     expect(assigned.body.data.status).toBe("DRIVER_ASSIGNED");
@@ -947,7 +934,7 @@ integrationDescribe("GoRent critical API, unified 3-in-1 rental, and financial f
       (
         await request(app)
           .patch(`/api/safety/sos/${sos.body.data.id}`)
-          .set(auth(actors.SUPPORT))
+          .set(auth(actors.ADMIN))
           .send({ status: "RESOLVED" })
       ).status
     ).toBe(200);

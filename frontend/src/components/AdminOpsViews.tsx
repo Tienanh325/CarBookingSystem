@@ -1,8 +1,24 @@
-import { useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { Check, Eye, PauseCircle, Pencil, Plus, RefreshCw, X } from "lucide-react";
 import { apiRequest, mutate } from "../services/api";
 import { useResource } from "../services/live";
-import { date, labels, type CustomerDocument, type Page } from "../types";
-import { ConfirmReasonModal, Feedback } from "./LiveUI";
+import { resolveVehicleImage } from "../services/vehicleMedia";
+import {
+  date,
+  labels,
+  type CustomerDocument,
+  type OwnerProfile,
+  type Page,
+  type VehicleType
+} from "../types";
+import {
+  AUDIT_ACTION_MAP,
+  AUDIT_ENTITY_LABELS,
+  formatAuditAction,
+  formatAuditEntity,
+  formatAuditMetadata
+} from "../services/auditFormat";
+import { ConfirmReasonModal, Feedback, Modal, Pager, SearchControl } from "./LiveUI";
 import { StatusBadge, statusTone } from "./StatusBadge";
 
 type DocumentItem = {
@@ -11,7 +27,7 @@ type DocumentItem = {
   originalName?: string;
   status: string;
   expiresAt?: string;
-  driver: { user: { fullName: string } };
+  driver: { user: { fullName: string; phone?: string } };
 };
 
 type VehicleReviewItem = {
@@ -20,16 +36,424 @@ type VehicleReviewItem = {
   plateNumber: string;
   brand: string;
   model: string;
+  year?: number;
+  color?: string | null;
+  transmission?: string;
+  fuelType?: string;
+  seats?: number;
+  supportedModes?: string;
+  hourlyRate?: string | number;
+  dailyRate?: string | number;
+  securityDepositAmount?: string | number;
+  pickupAddress?: string;
   registrationStatus: string;
-  owner?: { businessName?: string | null; user?: { fullName: string } } | null;
-  vehicleType: { name: string };
+  owner?: { id?: string; businessName?: string | null; user?: { fullName: string; phone?: string } } | null;
+  vehicleType: { id?: string; name: string };
+  images?: { id: string; angle: string; imageUrl: string }[];
 };
 
+function AdminVehicleModal({
+  vehicle,
+  canReview,
+  busy,
+  error,
+  notice,
+  close,
+  onSaved,
+  onReview,
+  onRequestReject
+}: {
+  vehicle: VehicleReviewItem | null;
+  canReview: boolean;
+  busy: boolean;
+  error: string;
+  notice: string;
+  close: () => void;
+  onSaved: (message: string, updated?: VehicleReviewItem) => Promise<void>;
+  onReview: (id: string, status: "APPROVED" | "SUSPENDED") => Promise<void>;
+  onRequestReject: (id: string) => void;
+}) {
+  const types = useResource<VehicleType[]>("/admin/vehicle-types");
+  const owners = useResource<Page<OwnerProfile>>("/admin/owners?limit=100");
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState("");
+  const isCreate = !vehicle;
+  const disabled = saving || busy || (!isCreate && !canReview);
+
+  async function submitVehicle(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setSaving(true);
+    setFormError("");
+    const f = new FormData(e.currentTarget);
+    const ownerId = String(f.get("ownerId") || "").trim();
+    const payload = {
+      vehicleTypeId: String(f.get("vehicleTypeId")),
+      plateNumber: String(f.get("plateNumber")).trim().toUpperCase(),
+      brand: String(f.get("brand")).trim(),
+      model: String(f.get("model")).trim(),
+      year: Number(f.get("year") || 2024),
+      color: String(f.get("color") || "").trim() || undefined,
+      transmission: String(f.get("transmission") || "AUTO"),
+      fuelType: String(f.get("fuelType") || "GASOLINE"),
+      seats: Number(f.get("seats") || 5),
+      supportedModes: String(f.get("supportedModes") || "BOTH"),
+      hourlyRate: Number(f.get("hourlyRate") || 150000),
+      dailyRate: Number(f.get("dailyRate") || 950000),
+      securityDepositAmount: Number(f.get("securityDepositAmount") || 3000000),
+      pickupAddress: String(f.get("pickupAddress") || "").trim()
+    };
+
+    try {
+      if (isCreate) {
+        const created = await mutate<VehicleReviewItem>("/admin/vehicles", {
+          ...payload,
+          ownershipType: ownerId ? "PARTNER" : "PLATFORM",
+          ownerId: ownerId || null,
+          registrationStatus: String(f.get("registrationStatus") || "APPROVED")
+        });
+        await onSaved(`Đã thêm xe ${created.plateNumber}.`);
+      } else {
+        const updated = await mutate<VehicleReviewItem>(`/admin/vehicles/${vehicle.id}`, payload, "PATCH");
+        await onSaved(`Đã cập nhật thông tin xe ${updated.plateNumber}.`, updated);
+      }
+    } catch (caught) {
+      setFormError((caught as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      title={isCreate ? "Thêm xe đối tác / đội xe" : `Sửa & duyệt xe ${vehicle.plateNumber}`}
+      close={close}
+    >
+      <div style={{ display: "grid", gap: 12 }}>
+        {vehicle && (
+          <div className="history-list">
+            <div className="history-row">
+              <div className="history-row-top">
+                <strong>
+                  {vehicle.brand} {vehicle.model}
+                  {vehicle.year ? ` (${vehicle.year})` : ""}
+                </strong>
+                <StatusBadge tone={statusTone(vehicle.registrationStatus)}>
+                  {labels[vehicle.registrationStatus] ?? vehicle.registrationStatus}
+                </StatusBadge>
+              </div>
+              <span>
+                Chủ sở hữu:{" "}
+                {vehicle.ownershipType === "PLATFORM"
+                  ? "Đội xe GoRent (B2C)"
+                  : (vehicle.owner?.businessName ?? vehicle.owner?.user?.fullName ?? "Chủ xe đối tác")}
+                {vehicle.owner?.user?.phone ? ` · ${vehicle.owner.user.phone}` : ""}
+              </span>
+            </div>
+          </div>
+        )}
+        {vehicle?.images && vehicle.images.length > 0 && (
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
+              gap: 8
+            }}
+          >
+            {vehicle.images.slice(0, 4).map((img) => (
+              <img
+                key={img.id}
+                src={resolveVehicleImage({ ...vehicle, images: [img] })}
+                alt={`${vehicle.plateNumber} - ${img.angle}`}
+                style={{
+                  width: "100%",
+                  height: 96,
+                  objectFit: "cover",
+                  borderRadius: "0.75rem",
+                  border: "1px solid #e5eeff"
+                }}
+              />
+            ))}
+          </div>
+        )}
+        <form
+          key={vehicle?.id ?? "create-vehicle"}
+          autoComplete="off"
+          className="live-form"
+          style={{ gap: 10 }}
+          onSubmit={submitVehicle}
+        >
+          {isCreate && (
+            <div className="coordinate-fields">
+              <label>
+                Chủ sở hữu xe
+                <select
+                  key={owners.data?.items.length ?? 0}
+                  name="ownerId"
+                  defaultValue={owners.data?.items[0]?.id ?? ""}
+                  disabled={disabled}
+                >
+                  <option value="">Đội xe GoRent (B2C)</option>
+                  {owners.data?.items.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.businessName ?? o.user?.fullName ?? "Chủ xe"}
+                      {o.user?.phone ? ` (${o.user.phone})` : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Trạng thái duyệt
+                <select name="registrationStatus" defaultValue="APPROVED" disabled={disabled}>
+                  <option value="APPROVED">Đã duyệt</option>
+                  <option value="PENDING">Chờ duyệt</option>
+                </select>
+              </label>
+            </div>
+          )}
+          <div className="coordinate-fields">
+            <label>
+              Loại xe
+              <select
+                key={`${vehicle?.id ?? "create"}-${types.data?.length ?? 0}`}
+                name="vehicleTypeId"
+                required
+                defaultValue={vehicle?.vehicleType.id ?? types.data?.[0]?.id ?? ""}
+                disabled={disabled}
+              >
+                {types.data?.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Biển số xe
+              <input
+                name="plateNumber"
+                required
+                minLength={5}
+                maxLength={20}
+                defaultValue={vehicle?.plateNumber ?? ""}
+                placeholder="51K-999.88"
+                disabled={disabled}
+              />
+            </label>
+          </div>
+          <div className="coordinate-fields">
+            <label>
+              Hãng xe
+              <input
+                name="brand"
+                required
+                minLength={2}
+                defaultValue={vehicle?.brand ?? ""}
+                placeholder="Toyota"
+                disabled={disabled}
+              />
+            </label>
+            <label>
+              Mẫu xe
+              <input
+                name="model"
+                required
+                defaultValue={vehicle?.model ?? ""}
+                placeholder="Vios 1.5G"
+                disabled={disabled}
+              />
+            </label>
+          </div>
+          <div className="coordinate-fields">
+            <label>
+              Năm SX
+              <input
+                name="year"
+                type="number"
+                min={2000}
+                max={2030}
+                defaultValue={vehicle?.year ?? 2024}
+                disabled={disabled}
+              />
+            </label>
+            <label>
+              Số chỗ
+              <input
+                name="seats"
+                type="number"
+                min={1}
+                max={45}
+                defaultValue={vehicle?.seats ?? 5}
+                disabled={disabled}
+              />
+            </label>
+            <label>
+              Màu sắc
+              <input
+                name="color"
+                maxLength={40}
+                defaultValue={vehicle?.color ?? ""}
+                placeholder="Trắng"
+                disabled={disabled}
+              />
+            </label>
+          </div>
+          <div className="coordinate-fields">
+            <label>
+              Hộp số
+              <select name="transmission" defaultValue={vehicle?.transmission ?? "AUTO"} disabled={disabled}>
+                <option value="AUTO">Số tự động</option>
+                <option value="MANUAL">Số sàn</option>
+              </select>
+            </label>
+            <label>
+              Nhiên liệu
+              <select name="fuelType" defaultValue={vehicle?.fuelType ?? "GASOLINE"} disabled={disabled}>
+                <option value="GASOLINE">Xăng</option>
+                <option value="ELECTRIC">Xe điện</option>
+                <option value="DIESEL">Dầu</option>
+                <option value="HYBRID">Hybrid</option>
+              </select>
+            </label>
+            <label>
+              Chế độ thuê
+              <select
+                name="supportedModes"
+                defaultValue={vehicle?.supportedModes ?? "BOTH"}
+                disabled={disabled}
+              >
+                <option value="BOTH">Tự lái & Có tài xế</option>
+                <option value="SELF_DRIVE">Chỉ tự lái</option>
+                <option value="WITH_DRIVER">Chỉ có tài xế</option>
+              </select>
+            </label>
+          </div>
+          <div className="coordinate-fields">
+            <label>
+              Giá giờ (đ)
+              <input
+                name="hourlyRate"
+                type="number"
+                min={10000}
+                required
+                defaultValue={Number(vehicle?.hourlyRate ?? 150000)}
+                disabled={disabled}
+              />
+            </label>
+            <label>
+              Giá ngày (đ)
+              <input
+                name="dailyRate"
+                type="number"
+                min={50000}
+                required
+                defaultValue={Number(vehicle?.dailyRate ?? 950000)}
+                disabled={disabled}
+              />
+            </label>
+            <label>
+              Cọc thế chấp (đ)
+              <input
+                name="securityDepositAmount"
+                type="number"
+                min={0}
+                required
+                defaultValue={Number(vehicle?.securityDepositAmount ?? 3000000)}
+                disabled={disabled}
+              />
+            </label>
+          </div>
+          <label>
+            Địa điểm nhận xe
+            <input
+              name="pickupAddress"
+              required
+              minLength={5}
+              maxLength={191}
+              defaultValue={vehicle?.pickupAddress ?? "Quận 1, TP. Hồ Chí Minh"}
+              disabled={disabled}
+            />
+          </label>
+          {notice && <p className="inline-success">{notice}</p>}
+          <Feedback error={formError || error} />
+          <div className="dual-actions">
+            {isCreate ? (
+              <>
+                <button type="submit" className="primary-button" disabled={disabled}>
+                  Tạo phương tiện
+                </button>
+                <button type="button" className="secondary-button" disabled={disabled} onClick={close}>
+                  Hủy bỏ
+                </button>
+              </>
+            ) : (
+              canReview && (
+                <>
+                  <button type="submit" className="primary-button" disabled={disabled}>
+                    Lưu thông tin xe
+                  </button>
+                  {vehicle.registrationStatus !== "APPROVED" && (
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      disabled={disabled}
+                      onClick={() => void onReview(vehicle.id, "APPROVED")}
+                    >
+                      {vehicle.registrationStatus === "PENDING" ? "Duyệt xe lên sàn" : "Duyệt lại xe"}
+                    </button>
+                  )}
+                  {vehicle.registrationStatus === "APPROVED" && (
+                    <button
+                      type="button"
+                      className="danger-button"
+                      disabled={disabled}
+                      onClick={() => void onReview(vehicle.id, "SUSPENDED")}
+                    >
+                      Tạm ngưng hoạt động
+                    </button>
+                  )}
+                  {vehicle.registrationStatus === "PENDING" && (
+                    <button
+                      type="button"
+                      className="danger-button"
+                      disabled={disabled}
+                      onClick={() => onRequestReject(vehicle.id)}
+                    >
+                      Từ chối xe
+                    </button>
+                  )}
+                </>
+              )
+            )}
+          </div>
+        </form>
+      </div>
+    </Modal>
+  );
+}
+
+const REVIEW_PAGE_SIZE = 10;
+
 export function KycReviewView({ canReview }: { canReview: boolean }) {
-  const resource = useResource<Page<CustomerDocument>>("/admin/kyc?limit=100");
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const params = new URLSearchParams({ page: String(page), limit: String(REVIEW_PAGE_SIZE) });
+  if (search.trim()) params.set("search", search.trim());
+  if (statusFilter) params.set("status", statusFilter);
+
+  const resource = useResource<Page<CustomerDocument>>(`/admin/kyc?${params}`);
   const [error, setError] = useState("");
   const [rejectId, setRejectId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const total = resource.data?.total ?? 0;
+  const pages = Math.max(1, Math.ceil(total / REVIEW_PAGE_SIZE));
+
+  useEffect(() => {
+    if (resource.data && page > pages) {
+      setPage(pages);
+    }
+  }, [resource.data, page, pages]);
 
   async function review(id: string, status: "APPROVED" | "REJECTED", reason?: string) {
     setError("");
@@ -44,6 +468,16 @@ export function KycReviewView({ canReview }: { canReview: boolean }) {
     }
   }
 
+  async function viewKycFile(id: string) {
+    setError("");
+    try {
+      const result = await apiRequest<{ url: string }>(`/admin/kyc/${id}/download-url`);
+      window.open(result.url, "_blank", "noopener,noreferrer");
+    } catch (caught) {
+      setError((caught as Error).message);
+    }
+  }
+
   return (
     <section className="data-panel">
       <div className="data-panel-heading">
@@ -53,6 +487,40 @@ export function KycReviewView({ canReview }: { canReview: boolean }) {
             Kiểm tra đối chiếu thông tin cá nhân & hạng bằng lái trước khi mở quyền tự lái.
           </p>
         </div>
+      </div>
+      <div className="filter-bar">
+        <SearchControl
+          value={search}
+          onChange={(next) => {
+            setSearch(next);
+            setPage(1);
+          }}
+          placeholder="Tìm khách hàng, SĐT hoặc số giấy tờ..."
+        />
+        <select
+          className="select-control"
+          aria-label="Lọc trạng thái KYC"
+          value={statusFilter}
+          onChange={(e) => {
+            setStatusFilter(e.target.value);
+            setPage(1);
+          }}
+        >
+          <option value="">Tất cả trạng thái</option>
+          <option value="PENDING">Chờ duyệt</option>
+          <option value="APPROVED">Đã duyệt</option>
+          <option value="REJECTED">Từ chối</option>
+          <option value="EXPIRED">Hết hạn</option>
+        </select>
+        <button
+          type="button"
+          className="icon-button"
+          title="Làm mới"
+          aria-label="Làm mới danh sách KYC"
+          onClick={() => void resource.reload()}
+        >
+          <RefreshCw size={16} />
+        </button>
       </div>
       <Feedback error={error || resource.error} loading={resource.loading} />
       <div className="table-scroll">
@@ -84,30 +552,47 @@ export function KycReviewView({ canReview }: { canReview: boolean }) {
                   <StatusBadge tone={statusTone(doc.status)}>{labels[doc.status] ?? doc.status}</StatusBadge>
                 </td>
                 <td>
-                  {canReview && doc.status === "PENDING" && (
-                    <div className="dual-actions">
+                  <div className="dual-actions">
+                    <button
+                      type="button"
+                      className="secondary-button compact"
+                      onClick={() => void viewKycFile(doc.id)}
+                    >
+                      Xem ảnh
+                    </button>
+                    {canReview && doc.status !== "APPROVED" && (
                       <button
+                        type="button"
                         className="primary-button compact"
                         disabled={busy}
                         onClick={() => void review(doc.id, "APPROVED")}
                       >
-                        Duyệt
+                        {doc.status === "PENDING" ? "Duyệt" : "Duyệt lại"}
                       </button>
+                    )}
+                    {canReview && doc.status !== "REJECTED" && (
                       <button
+                        type="button"
                         className="secondary-button compact danger-text"
                         disabled={busy}
                         onClick={() => setRejectId(doc.id)}
                       >
-                        Từ chối
+                        {doc.status === "APPROVED" ? "Thu hồi" : "Từ chối"}
                       </button>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </td>
               </tr>
             ))}
+            {resource.data && resource.data.items.length === 0 && (
+              <tr className="empty-table-row">
+                <td colSpan={6}>Không có hồ sơ KYC phù hợp.</td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
+      <Pager page={page} total={total} pageSize={REVIEW_PAGE_SIZE} itemLabel="hồ sơ KYC" change={setPage} />
       {rejectId && (
         <ConfirmReasonModal
           title="Từ chối hồ sơ KYC"
@@ -128,13 +613,42 @@ export function KycReviewView({ canReview }: { canReview: boolean }) {
 }
 
 export function AssetReviewView({ kind, canReview }: { kind: "documents" | "vehicles"; canReview: boolean }) {
-  const path = kind === "documents" ? "/admin/driver-documents?limit=100" : "/admin/vehicles?limit=100";
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const params = new URLSearchParams({ page: String(page), limit: String(REVIEW_PAGE_SIZE) });
+  if (search.trim()) params.set("search", search.trim());
+  if (statusFilter) params.set("status", statusFilter);
+
+  const path = kind === "documents" ? `/admin/driver-documents?${params}` : `/admin/vehicles?${params}`;
   const resource = useResource<Page<DocumentItem | VehicleReviewItem>>(path);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [rejectId, setRejectId] = useState<string | null>(null);
+  const [detailVehicle, setDetailVehicle] = useState<VehicleReviewItem | null>(null);
+  const [addingVehicle, setAddingVehicle] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  async function review(id: string, status: "APPROVED" | "REJECTED", reason?: string) {
+  const total = resource.data?.total ?? 0;
+  const pages = Math.max(1, Math.ceil(total / REVIEW_PAGE_SIZE));
+
+  useEffect(() => {
+    setPage(1);
+    setSearch("");
+    setStatusFilter("");
+    setDetailVehicle(null);
+    setAddingVehicle(false);
+    setNotice("");
+    setError("");
+  }, [kind]);
+
+  useEffect(() => {
+    if (resource.data && page > pages) {
+      setPage(pages);
+    }
+  }, [resource.data, page, pages]);
+
+  async function review(id: string, status: "APPROVED" | "REJECTED" | "SUSPENDED", reason?: string) {
     setError("");
     setBusy(true);
     try {
@@ -142,10 +656,13 @@ export function AssetReviewView({ kind, canReview }: { kind: "documents" | "vehi
         kind === "documents" ? `/admin/driver-documents/${id}/review` : `/admin/vehicles/${id}/review`,
         {
           status,
-          ...(status === "REJECTED" ? { reason: reason || "Tài liệu/xe không đạt yêu cầu" } : {})
+          ...(kind === "documents" && status === "REJECTED"
+            ? { reason: reason || "Tài liệu không đạt yêu cầu" }
+            : {})
         },
         "PATCH"
       );
+      setDetailVehicle(null);
       await resource.reload();
     } catch (caught) {
       setError((caught as Error).message);
@@ -155,8 +672,13 @@ export function AssetReviewView({ kind, canReview }: { kind: "documents" | "vehi
   }
 
   async function viewDocument(id: string) {
-    const result = await apiRequest<{ url: string }>(`/admin/driver-documents/${id}/download-url`);
-    window.open(result.url, "_blank", "noopener,noreferrer");
+    setError("");
+    try {
+      const result = await apiRequest<{ url: string }>(`/admin/driver-documents/${id}/download-url`);
+      window.open(result.url, "_blank", "noopener,noreferrer");
+    } catch (caught) {
+      setError((caught as Error).message);
+    }
   }
 
   return (
@@ -170,7 +692,64 @@ export function AssetReviewView({ kind, canReview }: { kind: "documents" | "vehi
               : "Kiểm tra thông số và phê duyệt xe đối tác P2P lên sàn GoRent."}
           </p>
         </div>
+        {kind === "vehicles" && canReview && (
+          <button
+            type="button"
+            className="primary-button compact"
+            onClick={() => {
+              setError("");
+              setNotice("");
+              setAddingVehicle(true);
+            }}
+          >
+            <Plus size={15} /> Thêm xe đối tác
+          </button>
+        )}
       </div>
+      <div className="filter-bar">
+        <SearchControl
+          value={search}
+          onChange={(next) => {
+            setSearch(next);
+            setPage(1);
+          }}
+          placeholder={
+            kind === "documents"
+              ? "Tìm tên tài xế, SĐT hoặc tên giấy tờ..."
+              : "Tìm biển số, hãng xe hoặc chủ sở hữu..."
+          }
+        />
+        <select
+          className="select-control"
+          aria-label="Lọc trạng thái kiểm duyệt"
+          value={statusFilter}
+          onChange={(e) => {
+            setStatusFilter(e.target.value);
+            setPage(1);
+          }}
+        >
+          <option value="">Tất cả trạng thái</option>
+          <option value="PENDING">Chờ duyệt</option>
+          <option value="APPROVED">Đã duyệt</option>
+          <option value="REJECTED">Từ chối</option>
+          {kind === "vehicles" ? (
+            <option value="SUSPENDED">Tạm ngưng</option>
+          ) : (
+            <option value="EXPIRED">Hết hạn</option>
+          )}
+        </select>
+        <button
+          type="button"
+          className="icon-button"
+          title="Làm mới"
+          aria-label="Làm mới danh sách"
+          data-tooltip="Làm mới"
+          onClick={() => void resource.reload()}
+        >
+          <RefreshCw size={16} />
+        </button>
+      </div>
+      {notice && !detailVehicle && !addingVehicle && <p className="inline-success">{notice}</p>}
       <Feedback error={error || resource.error} loading={resource.loading} />
       <div className="table-scroll">
         <table className="data-table">
@@ -191,11 +770,18 @@ export function AssetReviewView({ kind, canReview }: { kind: "documents" | "vehi
               return (
                 <tr key={raw.id}>
                   <td>
-                    {kind === "documents"
-                      ? doc.driver.user.fullName
-                      : vehicle.ownershipType === "PLATFORM"
-                        ? "Đội xe GoRent (B2C)"
-                        : (vehicle.owner?.businessName ?? vehicle.owner?.user?.fullName ?? "Đối tác")}
+                    {kind === "documents" ? (
+                      <>
+                        <strong>{doc.driver.user.fullName}</strong>
+                        {doc.driver.user.phone && (
+                          <small className="record-id">{doc.driver.user.phone}</small>
+                        )}
+                      </>
+                    ) : vehicle.ownershipType === "PLATFORM" ? (
+                      "Đội xe GoRent (B2C)"
+                    ) : (
+                      (vehicle.owner?.businessName ?? vehicle.owner?.user?.fullName ?? "Đối tác")
+                    )}
                   </td>
                   <td>
                     {kind === "documents"
@@ -214,40 +800,165 @@ export function AssetReviewView({ kind, canReview }: { kind: "documents" | "vehi
                   </td>
                   <td>
                     <div className="dual-actions">
-                      {kind === "documents" && (
+                      {kind === "documents" ? (
                         <button
-                          className="secondary-button compact"
+                          type="button"
+                          className="icon-button"
+                          title="Xem tệp giấy tờ"
+                          aria-label="Xem tệp giấy tờ"
+                          data-tooltip="Xem tệp giấy tờ"
                           onClick={() => void viewDocument(raw.id)}
                         >
-                          Xem file
+                          <Eye size={16} />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="icon-button"
+                          title="Sửa & chi tiết xe"
+                          aria-label="Sửa & chi tiết xe"
+                          data-tooltip="Sửa & chi tiết xe"
+                          onClick={() => {
+                            setError("");
+                            setNotice("");
+                            setDetailVehicle(vehicle);
+                          }}
+                        >
+                          <Pencil size={16} />
                         </button>
                       )}
-                      {canReview && status === "PENDING" && (
-                        <>
+                      {canReview && status !== "APPROVED" && (
+                        <button
+                          type="button"
+                          className="icon-button icon-primary"
+                          title={
+                            kind === "documents"
+                              ? status === "PENDING"
+                                ? "Duyệt giấy tờ"
+                                : "Duyệt lại giấy tờ"
+                              : status === "PENDING"
+                                ? "Duyệt xe lên sàn"
+                                : "Duyệt lại xe"
+                          }
+                          aria-label={
+                            kind === "documents"
+                              ? status === "PENDING"
+                                ? "Duyệt giấy tờ"
+                                : "Duyệt lại giấy tờ"
+                              : status === "PENDING"
+                                ? "Duyệt xe lên sàn"
+                                : "Duyệt lại xe"
+                          }
+                          data-tooltip={
+                            kind === "documents"
+                              ? status === "PENDING"
+                                ? "Duyệt giấy tờ"
+                                : "Duyệt lại giấy tờ"
+                              : status === "PENDING"
+                                ? "Duyệt xe lên sàn"
+                                : "Duyệt lại xe"
+                          }
+                          disabled={busy}
+                          onClick={() => void review(raw.id, "APPROVED")}
+                        >
+                          <Check size={16} />
+                        </button>
+                      )}
+                      {canReview && kind === "vehicles" && status === "APPROVED" && (
+                        <button
+                          type="button"
+                          className="icon-button icon-danger"
+                          title="Tạm ngưng xe"
+                          aria-label="Tạm ngưng xe"
+                          data-tooltip="Tạm ngưng xe"
+                          disabled={busy}
+                          onClick={() => void review(raw.id, "SUSPENDED")}
+                        >
+                          <PauseCircle size={16} />
+                        </button>
+                      )}
+                      {canReview &&
+                        ((kind === "documents" && status !== "REJECTED") ||
+                          (kind === "vehicles" && status === "PENDING")) && (
                           <button
-                            className="primary-button compact"
-                            disabled={busy}
-                            onClick={() => void review(raw.id, "APPROVED")}
-                          >
-                            Duyệt
-                          </button>
-                          <button
-                            className="secondary-button compact danger-text"
+                            type="button"
+                            className="icon-button icon-danger"
+                            title={
+                              kind === "documents"
+                                ? status === "APPROVED"
+                                  ? "Thu hồi duyệt"
+                                  : "Từ chối giấy tờ"
+                                : "Từ chối xe"
+                            }
+                            aria-label={
+                              kind === "documents"
+                                ? status === "APPROVED"
+                                  ? "Thu hồi duyệt"
+                                  : "Từ chối giấy tờ"
+                                : "Từ chối xe"
+                            }
+                            data-tooltip={
+                              kind === "documents"
+                                ? status === "APPROVED"
+                                  ? "Thu hồi duyệt"
+                                  : "Từ chối giấy tờ"
+                                : "Từ chối xe"
+                            }
                             disabled={busy}
                             onClick={() => setRejectId(raw.id)}
                           >
-                            Từ chối
+                            <X size={16} />
                           </button>
-                        </>
-                      )}
+                        )}
                     </div>
                   </td>
                 </tr>
               );
             })}
+            {resource.data && resource.data.items.length === 0 && (
+              <tr className="empty-table-row">
+                <td colSpan={5}>
+                  {kind === "documents"
+                    ? "Không có giấy tờ tài xế phù hợp."
+                    : "Không có phương tiện phù hợp."}
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
+      <Pager
+        page={page}
+        total={total}
+        pageSize={REVIEW_PAGE_SIZE}
+        itemLabel={kind === "documents" ? "giấy tờ" : "phương tiện"}
+        change={setPage}
+      />
+      {(detailVehicle || addingVehicle) && kind === "vehicles" && (
+        <AdminVehicleModal
+          vehicle={addingVehicle ? null : detailVehicle}
+          canReview={canReview}
+          busy={busy}
+          error={error}
+          notice={notice}
+          close={() => {
+            setDetailVehicle(null);
+            setAddingVehicle(false);
+          }}
+          onSaved={async (message, updated) => {
+            if (updated) {
+              setDetailVehicle(updated);
+            } else {
+              setAddingVehicle(false);
+              setPage(1);
+            }
+            setNotice(message);
+            await resource.reload();
+          }}
+          onReview={review}
+          onRequestReject={(id) => setRejectId(id)}
+        />
+      )}
       {rejectId && (
         <ConfirmReasonModal
           title={kind === "documents" ? "Từ chối giấy tờ tài xế" : "Từ chối xe đối tác"}
@@ -278,10 +989,28 @@ type AccessUser = {
   roles: { role: { id: string; name: string } }[];
 };
 
+const ACCESS_USERS_PAGE_SIZE = 6;
+
 export function AccessView() {
+  const [userSearch, setUserSearch] = useState("");
+  const [userPage, setUserPage] = useState(1);
   const resource = useResource<AccessData>("/admin/access");
-  const users = useResource<Page<AccessUser>>("/admin/users?limit=100");
+  const users = useResource<Page<AccessUser>>(
+    `/admin/users?${new URLSearchParams({
+      search: userSearch.trim(),
+      page: String(userPage),
+      limit: String(ACCESS_USERS_PAGE_SIZE)
+    })}`
+  );
   const [error, setError] = useState("");
+  const userTotal = users.data?.total ?? 0;
+  const userPages = Math.max(1, Math.ceil(userTotal / ACCESS_USERS_PAGE_SIZE));
+
+  useEffect(() => {
+    if (users.data && userPage > userPages) {
+      setUserPage(userPages);
+    }
+  }, [users.data, userPage, userPages]);
 
   async function toggle(roleId: string, permissionId: string, checked: boolean) {
     const role = resource.data?.roles.find((item) => item.id === roleId);
@@ -322,9 +1051,7 @@ export function AccessView() {
         <div className="data-panel-heading">
           <div>
             <h2>Ma trận Quyền theo Vai trò (RBAC)</h2>
-            <p className="muted-copy">
-              Bật/tắt quyền chi tiết cho từng vai trò quản trị, vận hành và hỗ trợ.
-            </p>
+            <p className="muted-copy">Bật/tắt quyền chi tiết cho từng vai trò trên hệ thống.</p>
           </div>
         </div>
         <div className="table-scroll">
@@ -369,6 +1096,26 @@ export function AccessView() {
             </p>
           </div>
         </div>
+        <div className="filter-bar">
+          <SearchControl
+            value={userSearch}
+            onChange={(next) => {
+              setUserSearch(next);
+              setUserPage(1);
+            }}
+            placeholder="Tìm tên, email hoặc SĐT..."
+            ariaLabel="Tìm kiếm người dùng để gán vai trò"
+          />
+          <button
+            type="button"
+            className="icon-button"
+            title="Làm mới danh sách người dùng"
+            aria-label="Làm mới danh sách người dùng"
+            onClick={() => void users.reload()}
+          >
+            <RefreshCw size={16} />
+          </button>
+        </div>
         <div className="table-scroll">
           <table className="data-table">
             <thead>
@@ -401,9 +1148,21 @@ export function AccessView() {
                   })}
                 </tr>
               ))}
+              {users.data && users.data.items.length === 0 && (
+                <tr className="empty-table-row">
+                  <td colSpan={1 + (resource.data?.roles.length ?? 0)}>Không tìm thấy người dùng phù hợp.</td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
+        <Pager
+          page={userPage}
+          total={userTotal}
+          pageSize={ACCESS_USERS_PAGE_SIZE}
+          itemLabel="người dùng"
+          change={setUserPage}
+        />
       </section>
     </div>
   );
@@ -419,17 +1178,91 @@ type AuditItem = {
   actor?: { fullName: string; phone: string } | null;
 };
 
+const AUDIT_PAGE_SIZE = 10;
+
 export function AuditView() {
-  const resource = useResource<Page<AuditItem>>("/admin/audit-logs?limit=100");
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState("");
+  const [entityType, setEntityType] = useState("");
+  const [action, setAction] = useState("");
+  const params = new URLSearchParams({
+    page: String(page),
+    limit: String(AUDIT_PAGE_SIZE)
+  });
+  if (search.trim()) params.set("search", search.trim());
+  if (entityType) params.set("entityType", entityType);
+  if (action) params.set("action", action);
+
+  const resource = useResource<Page<AuditItem>>(`/admin/audit-logs?${params}`);
+  const total = resource.data?.total ?? 0;
+  const pages = Math.max(1, Math.ceil(total / AUDIT_PAGE_SIZE));
+
+  useEffect(() => {
+    if (resource.data && page > pages) {
+      setPage(pages);
+    }
+  }, [resource.data, page, pages]);
+
   return (
     <section className="data-panel">
       <div className="data-panel-heading">
         <div>
           <h2>Nhật ký Kiểm toán Hệ thống (Audit Log)</h2>
           <p className="muted-copy">
-            Lưu vết bất biến mọi thao tác duyệt, phán quyết, tài chính và phân quyền.
+            Lưu vết bất biến mọi thao tác duyệt, phán quyết, đối soát tài chính và phân quyền.
           </p>
         </div>
+      </div>
+      <div className="filter-bar">
+        <SearchControl
+          value={search}
+          onChange={(next) => {
+            setSearch(next);
+            setPage(1);
+          }}
+          placeholder="Tìm người thực hiện, hành động hoặc mã ID..."
+        />
+        <select
+          className="select-control"
+          aria-label="Lọc theo hành động"
+          value={action}
+          onChange={(e) => {
+            setAction(e.target.value);
+            setPage(1);
+          }}
+        >
+          <option value="">Tất cả hành động</option>
+          {Object.entries(AUDIT_ACTION_MAP).map(([key, meta]) => (
+            <option key={key} value={key}>
+              {meta.label}
+            </option>
+          ))}
+        </select>
+        <select
+          className="select-control"
+          aria-label="Lọc theo đối tượng"
+          value={entityType}
+          onChange={(e) => {
+            setEntityType(e.target.value);
+            setPage(1);
+          }}
+        >
+          <option value="">Tất cả đối tượng</option>
+          {Object.entries(AUDIT_ENTITY_LABELS).map(([key, label]) => (
+            <option key={key} value={key}>
+              {label}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className="icon-button"
+          title="Làm mới nhật ký"
+          aria-label="Làm mới nhật ký"
+          onClick={() => void resource.reload()}
+        >
+          <RefreshCw size={16} />
+        </button>
       </div>
       <Feedback error={resource.error} loading={resource.loading} />
       <div className="table-scroll">
@@ -440,31 +1273,52 @@ export function AuditView() {
               <th>Người thực hiện</th>
               <th>Hành động</th>
               <th>Đối tượng</th>
-              <th>Metadata</th>
+              <th>Chi tiết nội dung</th>
             </tr>
           </thead>
           <tbody>
-            {resource.data?.items.map((item) => (
-              <tr key={item.id}>
-                <td>{date(item.createdAt)}</td>
-                <td>
-                  <strong>{item.actor?.fullName ?? "Hệ thống"}</strong>
-                  <small className="record-id">{item.actor?.phone}</small>
-                </td>
-                <td>
-                  <code className="mono">{item.action}</code>
-                </td>
-                <td>
-                  {item.entityType} · <span className="mono">{item.entityId ?? "—"}</span>
-                </td>
-                <td>
-                  <code style={{ fontSize: 11.5 }}>{JSON.stringify(item.metadata ?? {})}</code>
-                </td>
+            {resource.data?.items.map((item) => {
+              const actionMeta = formatAuditAction(item.action);
+              const entityMeta = formatAuditEntity(item.entityType, item.entityId);
+              const detailLines = formatAuditMetadata(item.action, item.metadata);
+              return (
+                <tr key={item.id}>
+                  <td style={{ whiteSpace: "nowrap" }}>{date(item.createdAt)}</td>
+                  <td>
+                    <strong>{item.actor?.fullName ?? "Hệ thống tự động"}</strong>
+                    <small className="record-id">{item.actor?.phone ?? "Tác vụ nền / Cổng thanh toán"}</small>
+                  </td>
+                  <td>
+                    <div className="audit-action-cell">
+                      <StatusBadge tone={actionMeta.tone}>{actionMeta.category}</StatusBadge>
+                      <strong>{actionMeta.label}</strong>
+                    </div>
+                  </td>
+                  <td>
+                    <strong>{entityMeta.typeLabel}</strong>
+                    <small className="record-id" title={entityMeta.fullId || undefined}>
+                      {entityMeta.idLabel}
+                    </small>
+                  </td>
+                  <td>
+                    <ul className="audit-detail-list">
+                      {detailLines.map((line, index) => (
+                        <li key={index}>{line}</li>
+                      ))}
+                    </ul>
+                  </td>
+                </tr>
+              );
+            })}
+            {resource.data && resource.data.items.length === 0 && (
+              <tr className="empty-table-row">
+                <td colSpan={5}>Không có nhật ký kiểm toán phù hợp với bộ lọc.</td>
               </tr>
-            ))}
+            )}
           </tbody>
         </table>
       </div>
+      <Pager page={page} total={total} pageSize={AUDIT_PAGE_SIZE} itemLabel="nhật ký" change={setPage} />
     </section>
   );
 }

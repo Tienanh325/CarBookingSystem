@@ -11,6 +11,7 @@ export type AdminSection =
   | "tax-rules"
   | "surcharges"
   | "expenses"
+  | "fuel-supplies"
   | "promotions"
   | "payments"
   | "withdrawals"
@@ -25,40 +26,7 @@ export type AdminSection =
 
 export type AdminAction = "manageRentals" | "manageDrivers" | "manageUsers" | "manageSurchargeRules";
 
-export const OPERATIONS_ROLES = ["ADMIN", "OPERATOR", "SUPPORT"] as const;
-
-const sectionRoles: Record<AdminSection, readonly string[]> = {
-  overview: ["ADMIN", "OPERATOR"],
-  rentals: ["ADMIN", "OPERATOR", "SUPPORT"],
-  fleet: ["ADMIN", "OPERATOR"],
-  "vehicle-types": ["ADMIN"],
-  owners: ["ADMIN", "OPERATOR"],
-  drivers: ["ADMIN", "OPERATOR"],
-  kyc: ["ADMIN", "OPERATOR", "SUPPORT"],
-  documents: ["ADMIN", "OPERATOR"],
-  vehicles: ["ADMIN", "OPERATOR"],
-  "tax-rules": ["ADMIN"],
-  surcharges: ["ADMIN", "OPERATOR"],
-  expenses: ["ADMIN"],
-  promotions: ["ADMIN"],
-  payments: ["ADMIN"],
-  withdrawals: ["ADMIN"],
-  refunds: ["ADMIN"],
-  reconciliation: ["ADMIN"],
-  reports: ["ADMIN"],
-  safety: ["ADMIN", "OPERATOR", "SUPPORT"],
-  support: ["ADMIN", "SUPPORT"],
-  users: ["ADMIN", "SUPPORT"],
-  access: ["ADMIN"],
-  audit: ["ADMIN", "SUPPORT"]
-};
-
-const actionRoles: Record<AdminAction, readonly string[]> = {
-  manageRentals: ["ADMIN", "OPERATOR"],
-  manageDrivers: ["ADMIN"],
-  manageUsers: ["ADMIN"],
-  manageSurchargeRules: ["ADMIN"]
-};
+export const OPERATIONS_ROLES = ["ADMIN"] as const;
 
 const sectionPermissions: Record<AdminSection, string> = {
   overview: "dashboard.view",
@@ -73,6 +41,7 @@ const sectionPermissions: Record<AdminSection, string> = {
   "tax-rules": "taxes.manage",
   surcharges: "pricing.manage",
   expenses: "expenses.manage",
+  "fuel-supplies": "expenses.manage",
   promotions: "pricing.manage",
   payments: "finance.view",
   withdrawals: "finance.view",
@@ -114,7 +83,7 @@ export function canAccessAdminSection(
   permissions?: readonly string[]
 ) {
   if (permissions !== undefined) return permissions.includes(sectionPermissions[section]);
-  return hasAnyRole(roles, sectionRoles[section]);
+  return hasAnyRole(roles, OPERATIONS_ROLES);
 }
 
 export function canPerformAdminAction(
@@ -123,7 +92,7 @@ export function canPerformAdminAction(
   permissions?: readonly string[]
 ) {
   if (permissions !== undefined) return permissions.includes(actionPermissions[action]);
-  return hasAnyRole(roles, actionRoles[action]);
+  return hasAnyRole(roles, OPERATIONS_ROLES);
 }
 
 export function canAccessPath(

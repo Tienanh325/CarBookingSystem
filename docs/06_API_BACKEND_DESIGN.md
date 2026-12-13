@@ -78,7 +78,7 @@ Giữ nguyên toàn bộ lõi hạ tầng Express 5 + TypeScript + Prisma + Sock
 | POST | `/api/drivers/rentals/{id}/check-out` | Hoàn tất phục vụ / thu hồi xe Check-out | Driver |
 | GET / POST | `/api/drivers/me/wallet`, `/withdrawals` | Ví 4 bucket & rút tiền Tài xế | Driver |
 
-### 2.6. Admin / Operator / Support API
+### 2.6. Admin API
 
 | Method | Endpoint | Mô tả |
 | --- | --- | --- |
@@ -100,7 +100,7 @@ Giữ nguyên toàn bộ lõi hạ tầng Express 5 + TypeScript + Prisma + Sock
 | `rental.created` | Backend → Owner / Admin | Có đơn thuê mới hoặc cần duyệt |
 | `rental.status.changed` | Backend → Customer / Owner / Driver / Admin | Trạng thái đơn thuê thay đổi |
 | `rental.inspection.submitted` | Backend → Customer / Owner | Có biên bản Check-in / Check-out mới cần xác nhận |
-| `rental.dispute.opened` | Backend → Operator / Admin | Khách khiếu nại phát sinh Check-out |
+| `rental.dispute.opened` | Backend → Admin | Khách khiếu nại phát sinh Check-out |
 | `driver.location.updated` | Driver → Customer / Admin | Cập nhật vị trí GPS khi đang chạy `WITH_DRIVER` / `DELIVERY` |
 | `payment.updated` / `wallet.updated` | Backend → Customer / Owner / Driver | IPN VietQR hoặc quyết toán ví thành công |
 | `data.changed` | Backend → Admin | Làm mới dữ liệu màn hình điều hành |

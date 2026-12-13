@@ -33,6 +33,7 @@ export const rejectWithdrawalSchema = z.object({
 });
 
 export const withdrawalListSchema = z.object({
+  search: z.string().trim().optional(),
   status: z.enum(["PENDING", "APPROVED", "REJECTED"]).optional(),
   page: z.coerce.number().int().positive().default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20)
@@ -43,6 +44,7 @@ export const refundParamSchema = z.object({
 });
 
 export const refundListSchema = z.object({
+  search: z.string().trim().optional(),
   status: z.enum(["PENDING", "APPROVED", "REJECTED"]).optional(),
   page: z.coerce.number().int().positive().default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20)

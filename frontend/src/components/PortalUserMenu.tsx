@@ -50,16 +50,16 @@ export function PortalUserMenu({ variant = "light" }: { variant?: "light" | "com
 
   if (!user) {
     return (
-      <div className="flex items-center gap-2.5">
+      <div className="flex items-center gap-2.5 shrink-0 whitespace-nowrap">
         <Link
           to="/login"
-          className="px-4 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface font-label-md text-label-md transition-colors"
+          className="px-4 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface font-label-md text-label-md transition-colors whitespace-nowrap shrink-0"
         >
           Đăng nhập
         </Link>
         <Link
           to="/login?mode=register"
-          className="hidden sm:inline-flex px-4 py-2 rounded-xl bg-primary text-secondary-fixed hover:bg-primary-container font-label-md text-label-md transition-colors shadow-sm"
+          className="hidden sm:inline-flex items-center px-4 py-2 rounded-xl bg-primary text-secondary-fixed hover:bg-primary-container font-label-md text-label-md transition-colors shadow-sm whitespace-nowrap shrink-0"
         >
           Đăng ký VIP
         </Link>

@@ -28,7 +28,7 @@ export async function registerSocketServer(server: http.Server) {
     const auth = socket.data.auth as Awaited<ReturnType<typeof authenticate>>;
     socket.join("user:" + auth.userId);
     socket.join("session:" + auth.sessionId);
-    if (auth.roles.some((role) => ["ADMIN", "OPERATOR", "SUPPORT"].includes(role))) {
+    if (auth.roles.includes("ADMIN")) {
       socket.join("admins");
     }
     const timer = setInterval(async () => {
@@ -54,7 +54,7 @@ export async function registerSocketServer(server: http.Server) {
         if (
           !rental ||
           !(
-            current.roles.some((r) => ["ADMIN", "OPERATOR", "SUPPORT"].includes(r)) ||
+            current.roles.includes("ADMIN") ||
             rental.customerId === current.userId ||
             rental.owner?.userId === current.userId ||
             rental.driver?.userId === current.userId

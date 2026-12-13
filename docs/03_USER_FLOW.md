@@ -17,7 +17,7 @@ Khách mở web
   -> Xác nhận đơn:
        -> Nếu xe PLATFORM (tự động) -> CONFIRMED
        -> Nếu xe PARTNER -> chờ Owner xác nhận -> CONFIRMED
-       -> Nếu WITH_DRIVER -> Operator/Hệ thống gán Driver rảnh lịch -> DRIVER_ASSIGNED
+       -> Nếu WITH_DRIVER -> Admin/Hệ thống gán Driver rảnh lịch -> DRIVER_ASSIGNED
   -> Giao xe / Đón khách (Check-in):
        -> Chủ xe hoặc Tài xế/Nhân viên giao xe chụp ảnh hiện trạng, nhập ODO đầu, xăng/pin đầu
        -> Khách nhập/cung cấp PIN xác nhận biên bản Check-in -> IN_RENTAL
@@ -83,7 +83,7 @@ Driver đăng nhập -> Chờ Admin duyệt hồ sơ & GPLX
   -> Xem danh sách nhiệm vụ được điều phối:
        + Trường hợp 1 (WITH_DRIVER): Lịch lái xe phục vụ khách trong [pickupAt, returnAt]
        + Trường hợp 2 (DELIVERY): Lệnh giao xe từ bãi công ty tới địa chỉ khách & thu hồi xe khi trả
-  -> Xác nhận nhận lịch (hoặc báo bận để Operator gán tài xế khác)
+  -> Xác nhận nhận lịch (hoặc báo bận để Admin gán tài xế khác)
   -> Trước giờ hẹn: bấm "Đang di chuyển tới điểm giao/đón" -> bật chia sẻ GPS
   -> Tại điểm hẹn:
        + Thực hiện Check-in (nhập ODO, nhiên liệu, chụp ảnh) và xác minh PIN với khách
@@ -110,7 +110,7 @@ Check-out (Trả xe):
     - Bên nhận đề xuất thêm (nếu có): cleaningFee, damageFee, tollAndFineFee (kèm ảnh/biên lai)
   -> Hiển thị tổng quyết toán gửi Khách hàng:
        -> Khách ĐỒNG Ý: chuyển COMPLETED -> trừ phát sinh từ cọc / ví -> hoàn phần cọc dư -> hạch toán thuế & ví
-       -> Khách KHIẾU NẠI (DISPUTED): đóng băng phần cọc liên quan tại heldBalance -> tạo SupportTicket / chuyển Operator & Admin phân xử
+       -> Khách KHIẾU NẠI (DISPUTED): đóng băng phần cọc liên quan tại heldBalance -> tạo SupportTicket / chuyển Admin phân xử
        -> Admin chốt phán quyết (chốt số tiền phát sinh cuối cùng) -> hoàn tất quyết toán & đóng đơn
 ```
 
@@ -158,7 +158,7 @@ Khách hủy đơn trước khi nhận xe (trạng thái PENDING_PAYMENT, PENDIN
 | `IN_RENTAL` | Đã hoàn tất Check-in bàn giao, khách đang sử dụng xe |
 | `OVERDUE` | Quá giờ `returnAt` mà chưa hoàn tất Check-out (do Worker cảnh báo tự động) |
 | `RETURN_INSPECTION` | Đang kiểm tra xe lúc trả và chờ khách xác nhận biên bản Check-out |
-| `DISPUTED` | Khách khiếu nại chi phí phát sinh Check-out, chờ Admin/Operator phân xử |
+| `DISPUTED` | Khách khiếu nại chi phí phát sinh Check-out, chờ Admin phân xử |
 | `COMPLETED` | Đã quyết toán đầy đủ tiền thuê, phát sinh, hoàn cọc, thuế và xuất hóa đơn |
 | `CANCELLED_BY_CUSTOMER` | Khách hàng chủ động hủy đơn |
 | `CANCELLED_BY_OWNER` | Chủ xe từ chối hoặc hủy đơn (hoàn 100% cho khách) |

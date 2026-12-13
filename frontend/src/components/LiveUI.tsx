@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { AlertCircle, Check, FileText, KeyRound, MapPin, ShieldCheck, User, X } from "lucide-react";
+import { AlertCircle, Check, FileText, KeyRound, MapPin, Search, ShieldCheck, User, X } from "lucide-react";
 import {
   date,
   labels,
@@ -408,6 +408,106 @@ export function RentalDetails({ rental }: { rental: RentalBooking }) {
           </div>
         </details>
       )}
+    </div>
+  );
+}
+
+/** Shared search input with inline icon and quick-clear button for admin toolbars. */
+export function SearchControl({
+  value,
+  onChange,
+  placeholder = "Tìm kiếm...",
+  ariaLabel
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  ariaLabel?: string;
+}) {
+  return (
+    <div className="search-control">
+      <Search size={16} aria-hidden="true" />
+      <input
+        type="text"
+        placeholder={placeholder}
+        aria-label={ariaLabel ?? placeholder}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      {value && (
+        <button
+          type="button"
+          className="search-clear-btn"
+          aria-label="Xóa từ khóa tìm kiếm"
+          title="Xóa"
+          onClick={() => onChange("")}
+        >
+          <X size={14} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+function buildPageItems(current: number, totalPages: number): (number | "...")[] {
+  if (totalPages <= 7) return Array.from({ length: totalPages }, (_, i) => i + 1);
+  const items: (number | "...")[] = [1];
+  const start = Math.max(2, current - 1);
+  const end = Math.min(totalPages - 1, current + 1);
+  if (start > 2) items.push("...");
+  for (let p = start; p <= end; p += 1) items.push(p);
+  if (end < totalPages - 1) items.push("...");
+  items.push(totalPages);
+  return items;
+}
+
+/** Shared numbered pagination footer for data tables. */
+export function Pager({
+  page,
+  total,
+  pageSize = 10,
+  itemLabel = "bản ghi",
+  change
+}: {
+  page: number;
+  total: number;
+  pageSize?: number;
+  itemLabel?: string;
+  change: (page: number) => void;
+}) {
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const safePage = Math.min(Math.max(1, page), pages);
+  const pageItems = buildPageItems(safePage, pages);
+  return (
+    <div className="pager" role="navigation" aria-label="Phân trang">
+      <span className="pager-summary">
+        Trang <strong>{safePage}</strong>/{pages} · <strong>{total}</strong> {itemLabel}
+      </span>
+      <div className="pager-controls">
+        <button type="button" disabled={safePage <= 1} onClick={() => change(safePage - 1)}>
+          Trước
+        </button>
+        {pageItems.map((item, idx) =>
+          item === "..." ? (
+            <span key={`gap-${idx}`} className="pager-ellipsis" aria-hidden="true">
+              …
+            </span>
+          ) : (
+            <button
+              key={item}
+              type="button"
+              aria-current={item === safePage ? "page" : undefined}
+              className={item === safePage ? "active" : undefined}
+              onClick={() => change(item)}
+            >
+              {item}
+            </button>
+          )
+        )}
+        <button type="button" disabled={safePage >= pages} onClick={() => change(safePage + 1)}>
+          Sau
+        </button>
+      </div>
     </div>
   );
 }

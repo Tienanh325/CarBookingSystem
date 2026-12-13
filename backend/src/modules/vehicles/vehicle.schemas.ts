@@ -15,8 +15,9 @@ export const availableVehiclesQuerySchema = z.object({
     .optional()
     .transform((val) => (val === undefined ? undefined : val === "true")),
   search: z.string().trim().optional(),
+  location: z.string().trim().optional(),
   page: z.coerce.number().int().positive().default(1),
-  limit: z.coerce.number().int().min(1).max(50).default(20)
+  limit: z.coerce.number().int().min(1).max(200).default(20)
 });
 
 export const vehicleIdParamSchema = z.object({

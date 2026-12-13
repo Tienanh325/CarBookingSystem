@@ -1,5 +1,6 @@
 import bcrypt from "bcryptjs";
 import { PrismaClient } from "@prisma/client";
+import { buildExtraSeedVehicles } from "./extra-vehicles";
 
 const prisma = new PrismaClient();
 
@@ -31,29 +32,7 @@ const permissionCatalog = [
 ] as const;
 
 const defaultRolePermissions: Record<string, readonly string[]> = {
-  ADMIN: permissionCatalog.map(([key]) => key),
-  OPERATOR: [
-    "dashboard.view",
-    "rentals.view",
-    "rentals.manage",
-    "owners.view",
-    "drivers.view",
-    "kyc.view",
-    "kyc.review",
-    "documents.view",
-    "vehicles.view",
-    "vehicles.review",
-    "safety.manage"
-  ],
-  SUPPORT: [
-    "rentals.view",
-    "kyc.view",
-    "kyc.review",
-    "support.manage",
-    "safety.manage",
-    "users.view",
-    "audit.view"
-  ]
+  ADMIN: permissionCatalog.map(([key]) => key)
 };
 
 async function ensureRole(userId: string, roleName: string) {
@@ -70,9 +49,7 @@ async function main() {
     ["CUSTOMER", "Khách hàng"],
     ["OWNER", "Chủ xe đối tác"],
     ["DRIVER", "Tài xế / Giao nhận"],
-    ["ADMIN", "Quản trị viên"],
-    ["OPERATOR", "Điều phối viên"],
-    ["SUPPORT", "Chăm sóc khách hàng"]
+    ["ADMIN", "Quản trị viên"]
   ] as const;
 
   for (const [name, label] of roles) {
@@ -83,15 +60,17 @@ async function main() {
     });
   }
 
-  const accountantRole = await prisma.role.findUnique({
-    where: { name: "ACCOUNTANT" },
-    include: { users: { select: { userId: true } } }
-  });
-  if (accountantRole) {
-    for (const { userId } of accountantRole.users) {
-      await ensureRole(userId, "ADMIN");
+  for (const deprecatedRoleName of ["ACCOUNTANT", "OPERATOR", "SUPPORT"]) {
+    const deprecatedRole = await prisma.role.findUnique({
+      where: { name: deprecatedRoleName },
+      include: { users: { select: { userId: true } } }
+    });
+    if (deprecatedRole) {
+      for (const { userId } of deprecatedRole.users) {
+        await ensureRole(userId, "ADMIN");
+      }
+      await prisma.role.delete({ where: { id: deprecatedRole.id } });
     }
-    await prisma.role.delete({ where: { id: accountantRole.id } });
   }
 
   for (const [key, label] of permissionCatalog) {
@@ -317,16 +296,23 @@ async function main() {
   const adminHash = await bcrypt.hash(adminPassword, 12);
   const admin = await prisma.user.upsert({
     where: { phone: adminPhone },
-    update: { passwordHash: adminHash, fullName: "Quản trị viên GoRent" },
-    create: { phone: adminPhone, passwordHash: adminHash, fullName: "Quản trị viên GoRent" }
+    update: { username: "admin", passwordHash: adminHash, fullName: "Quản trị viên GoRent" },
+    create: {
+      username: "admin",
+      phone: adminPhone,
+      email: "admin@gorent.local",
+      passwordHash: adminHash,
+      fullName: "Quản trị viên GoRent"
+    }
   });
   await ensureRole(admin.id, "ADMIN");
 
   const customerHash = await bcrypt.hash("Customer@123", 12);
   const demoCustomer = await prisma.user.upsert({
     where: { phone: "0911111111" },
-    update: { passwordHash: customerHash, fullName: "Nguyễn Minh Khách" },
+    update: { username: "khachhang", passwordHash: customerHash, fullName: "Nguyễn Minh Khách" },
     create: {
+      username: "khachhang",
       phone: "0911111111",
       email: "khachhang@gorent.local",
       passwordHash: customerHash,
@@ -379,8 +365,9 @@ async function main() {
   const ownerHash = await bcrypt.hash("Owner@123", 12);
   const demoOwnerUser = await prisma.user.upsert({
     where: { phone: "0922222222" },
-    update: { passwordHash: ownerHash, fullName: "Trần Anh Chủ Xe" },
+    update: { username: "chuxe", passwordHash: ownerHash, fullName: "Trần Anh Chủ Xe" },
     create: {
+      username: "chuxe",
       phone: "0922222222",
       email: "chuxe@gorent.local",
       passwordHash: ownerHash,
@@ -491,8 +478,9 @@ async function main() {
   const driverHash = await bcrypt.hash("Driver@123", 12);
   const staffDriverUser = await prisma.user.upsert({
     where: { phone: "0933333333" },
-    update: { passwordHash: driverHash, fullName: "Lê Văn Tài Xế" },
+    update: { username: "taixe", passwordHash: driverHash, fullName: "Lê Văn Tài Xế" },
     create: {
+      username: "taixe",
       phone: "0933333333",
       email: "taixe@gorent.local",
       passwordHash: driverHash,
@@ -650,7 +638,7 @@ async function main() {
       isActive: true,
       ratingAvg: 4.96,
       totalRentals: 58,
-      imageUrl: "https://placehold.co/800x480/087a55/ffffff?text=VinFast+VF+8+GoRent"
+      imageUrl: "/vehicles/vinfast-vf8.jpg"
     },
     {
       plateNumber: "51K-345.12",
@@ -686,7 +674,7 @@ async function main() {
       isActive: true,
       ratingAvg: 4.89,
       totalRentals: 42,
-      imageUrl: "https://placehold.co/800x480/0284c7/ffffff?text=VinFast+VF+5+Plus"
+      imageUrl: "/vehicles/vinfast-vf5.jpg"
     },
     {
       plateNumber: "51K-777.02",
@@ -722,7 +710,7 @@ async function main() {
       isActive: true,
       ratingAvg: 4.95,
       totalRentals: 63,
-      imageUrl: "https://placehold.co/800x480/087f8c/ffffff?text=Toyota+Innova+Cross"
+      imageUrl: "/vehicles/toyota-innova-cross.jpg"
     },
     {
       plateNumber: "51K-678.90",
@@ -764,7 +752,7 @@ async function main() {
       isActive: true,
       ratingAvg: 4.94,
       totalRentals: 31,
-      imageUrl: "https://placehold.co/800x480/334155/ffffff?text=Hyundai+Santa+Fe+Calligraphy"
+      imageUrl: "/vehicles/hyundai-santafe.jpg"
     },
     {
       plateNumber: "51K-567.89",
@@ -806,7 +794,7 @@ async function main() {
       isActive: true,
       ratingAvg: 4.93,
       totalRentals: 47,
-      imageUrl: "https://placehold.co/800x480/b91c1c/ffffff?text=Mazda+CX-5+Premium"
+      imageUrl: "/vehicles/mazda-cx5.jpg"
     },
     {
       plateNumber: "59T1-555.03",
@@ -842,7 +830,7 @@ async function main() {
       isActive: true,
       ratingAvg: 4.98,
       totalRentals: 72,
-      imageUrl: "https://placehold.co/800x480/17211d/ffffff?text=Honda+SH+160i"
+      imageUrl: "/vehicles/honda-sh160i.jpg"
     },
     {
       plateNumber: "59M2-123.45",
@@ -884,7 +872,7 @@ async function main() {
       isActive: true,
       ratingAvg: 4.88,
       totalRentals: 39,
-      imageUrl: "https://placehold.co/800x480/ca8a04/ffffff?text=VinFast+Evo+200+Lite"
+      imageUrl: "/vehicles/vinfast-evo200.jpg"
     },
     {
       plateNumber: "51H-666.04",
@@ -919,7 +907,7 @@ async function main() {
       isActive: true,
       ratingAvg: 4.9,
       totalRentals: 46,
-      imageUrl: "https://placehold.co/800x480/c4493d/ffffff?text=Honda+City+RS+Partner"
+      imageUrl: "/vehicles/honda-city.jpg"
     },
     {
       plateNumber: "51C-999.05",
@@ -954,7 +942,7 @@ async function main() {
       isActive: true,
       ratingAvg: 4.95,
       totalRentals: 36,
-      imageUrl: "https://placehold.co/800x480/bd7b00/ffffff?text=Ford+Ranger+Wildtrak"
+      imageUrl: "/vehicles/ford-ranger.jpg"
     },
     {
       plateNumber: "51K-912.34",
@@ -996,7 +984,7 @@ async function main() {
       isActive: true,
       ratingAvg: 4.97,
       totalRentals: 29,
-      imageUrl: "https://placehold.co/800x480/475569/ffffff?text=Kia+Carnival+Signature"
+      imageUrl: "/vehicles/kia-carnival.jpg"
     },
     {
       plateNumber: "51K-456.78",
@@ -1032,7 +1020,7 @@ async function main() {
       isActive: true,
       ratingAvg: 4.88,
       totalRentals: 51,
-      imageUrl: "https://placehold.co/800x480/78350f/ffffff?text=Mitsubishi+Xpander"
+      imageUrl: "/vehicles/mitsubishi-xpander.jpg"
     },
     {
       plateNumber: "51K-789.01",
@@ -1074,7 +1062,7 @@ async function main() {
       isActive: true,
       ratingAvg: 5.0,
       totalRentals: 24,
-      imageUrl: "https://placehold.co/800x480/1e293b/ffffff?text=Mercedes+C200+Avantgarde"
+      imageUrl: "/vehicles/mercedes-c200.jpg"
     },
     {
       plateNumber: "51K-999.88",
@@ -1116,7 +1104,7 @@ async function main() {
       isActive: true,
       ratingAvg: 5.0,
       totalRentals: 21,
-      imageUrl: "https://placehold.co/800x480/064e3b/ffffff?text=VinFast+VF+9+VIP"
+      imageUrl: "/vehicles/vinfast-vf9.jpg"
     },
     {
       plateNumber: "51K-234.56",
@@ -1158,7 +1146,7 @@ async function main() {
       isActive: true,
       ratingAvg: 4.92,
       totalRentals: 37,
-      imageUrl: "https://placehold.co/800x480/0e7490/ffffff?text=Toyota+Corolla+Cross+HEV"
+      imageUrl: "/vehicles/toyota-corolla-cross.jpg"
     },
     {
       plateNumber: "51K-112.23",
@@ -1200,7 +1188,7 @@ async function main() {
       isActive: true,
       ratingAvg: 4.86,
       totalRentals: 53,
-      imageUrl: "https://placehold.co/800x480/64748b/ffffff?text=Toyota+Vios+1.5G"
+      imageUrl: "/vehicles/toyota-vios.jpg"
     },
     {
       plateNumber: "59T2-456.78",
@@ -1236,7 +1224,7 @@ async function main() {
       isActive: true,
       ratingAvg: 4.91,
       totalRentals: 32,
-      imageUrl: "https://placehold.co/800x480/059669/ffffff?text=VinFast+Feliz+S"
+      imageUrl: "/vehicles/vinfast-feliz.jpg"
     },
     {
       plateNumber: "59P2-789.12",
@@ -1272,7 +1260,7 @@ async function main() {
       isActive: true,
       ratingAvg: 4.9,
       totalRentals: 40,
-      imageUrl: "https://placehold.co/800x480/1e3a8a/ffffff?text=Yamaha+NVX+155+VVA"
+      imageUrl: "/vehicles/yamaha-nvx155.jpg"
     },
     {
       plateNumber: "59A3-012.34",
@@ -1314,13 +1302,21 @@ async function main() {
       isActive: true,
       ratingAvg: 5.0,
       totalRentals: 25,
-      imageUrl: "https://placehold.co/800x480/991b1b/ffffff?text=Honda+CB500X+Touring"
-    }
+      imageUrl: "/vehicles/honda-cb500x.jpg"
+    },
+    ...buildExtraSeedVehicles(typeMap, [demoOwner.id, partnerHoangPhat.id, partnerThuanPhat.id])
   ];
 
   let platformVehicleId: string | undefined;
   for (const item of seedVehicles) {
-    const { imageUrl, ...data } = item;
+    const { imageUrl, ...raw } = item;
+    const isMoto = raw.seats <= 2;
+    const data = {
+      ...raw,
+      supportedModes: "BOTH" as const,
+      driverHourlyRate: raw.driverHourlyRate > 0 ? raw.driverHourlyRate : isMoto ? 45000 : 65000,
+      driverDailyRate: raw.driverDailyRate > 0 ? raw.driverDailyRate : isMoto ? 300000 : 450000
+    };
     const v = await prisma.vehicle.upsert({
       where: { plateNumber: item.plateNumber },
       update: data,
@@ -1385,6 +1381,105 @@ async function main() {
         description: "Bảo dưỡng định kỳ & kiểm tra lốp đội xe GoRent",
         recordedById: admin.id
       }
+    });
+  }
+
+  const defaultFuelPrices = [
+    {
+      fuelType: "GASOLINE" as const,
+      label: "Xăng RON 95-III",
+      unit: "Lít",
+      marketUnitPrice: 21500,
+      shortageFeePerPctCar: 15000,
+      shortageFeePerPctMotorbike: 3000,
+      note: "Giá chuẩn cập nhật theo kỳ điều hành Petrolimex",
+      isActive: true,
+      updatedById: admin.id
+    },
+    {
+      fuelType: "DIESEL" as const,
+      label: "Dầu Diesel 0.05S",
+      unit: "Lít",
+      marketUnitPrice: 19200,
+      shortageFeePerPctCar: 16000,
+      shortageFeePerPctMotorbike: 3000,
+      note: "Áp dụng cho SUV / bán tải máy dầu",
+      isActive: true,
+      updatedById: admin.id
+    },
+    {
+      fuelType: "ELECTRIC" as const,
+      label: "Điện sạc trạm nhanh DC",
+      unit: "kWh",
+      marketUnitPrice: 3858,
+      shortageFeePerPctCar: 12000,
+      shortageFeePerPctMotorbike: 2500,
+      note: "Đơn giá sạc công cộng V-GREEN / Depot",
+      isActive: true,
+      updatedById: admin.id
+    },
+    {
+      fuelType: "HYBRID" as const,
+      label: "Nhiên liệu Hybrid (Xăng + Pin)",
+      unit: "Lít",
+      marketUnitPrice: 21500,
+      shortageFeePerPctCar: 15000,
+      shortageFeePerPctMotorbike: 3000,
+      note: "Áp dụng cho xe Hybrid tự sạc / PHEV",
+      isActive: true,
+      updatedById: admin.id
+    }
+  ];
+
+  for (const fp of defaultFuelPrices) {
+    await prisma.fuelPrice.upsert({
+      where: { fuelType: fp.fuelType },
+      update: {},
+      create: fp
+    });
+  }
+
+  if (platformVehicleId && (await prisma.supplyEntry.count()) === 0) {
+    const expFuel = await prisma.operatingExpense.create({
+      data: {
+        vehicleId: platformVehicleId,
+        category: "FUEL_AND_ENERGY",
+        amount: 462960,
+        description: "Nhập nhiên/nguyên liệu: Sạc pin nhanh Depot Q1 (120 kWh × 3.858đ)",
+        recordedById: admin.id
+      }
+    });
+    await prisma.supplyEntry.createMany({
+      data: [
+        {
+          vehicleId: platformVehicleId,
+          operatingExpenseId: expFuel.id,
+          category: "ELECTRIC_CHARGING",
+          fuelType: "ELECTRIC",
+          itemName: "Sạc pin nhanh DC Depot Quận 1",
+          unit: "kWh",
+          quantity: 120,
+          unitPrice: 3858,
+          totalCost: 462960,
+          supplier: "Trạm sạc V-GREEN Quận 1",
+          note: "Nạp đầy pin đội xe điện trước cao điểm cuối tuần",
+          recordedById: admin.id
+        },
+        {
+          vehicleId: null,
+          operatingExpenseId: null,
+          category: "FUEL",
+          fuelType: "GASOLINE",
+          itemName: "Xăng RON 95-III dự phòng",
+          unit: "Lít",
+          quantity: 80,
+          unitPrice: 21500,
+          totalCost: 1720000,
+          supplier: "Cửa hàng Petrolimex số 01",
+          note: "Phiếu nhập nhiên liệu định kỳ bãi xe",
+          recordedById: admin.id
+        }
+      ]
     });
   }
 }

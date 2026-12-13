@@ -25,15 +25,10 @@ safetyRouter.post(
 );
 safetyRouter.delete("/emergency-contacts/:id", validate({ params: idSchema }), controller.deleteContact);
 safetyRouter.post("/sos", validate({ body: sosSchema }), controller.createSos);
-safetyRouter.get(
-  "/sos",
-  authorize(ROLES.ADMIN, ROLES.OPERATOR, ROLES.SUPPORT),
-  validate({ query: safetyListSchema }),
-  controller.listSos
-);
+safetyRouter.get("/sos", authorize(ROLES.ADMIN), validate({ query: safetyListSchema }), controller.listSos);
 safetyRouter.patch(
   "/sos/:id",
-  authorize(ROLES.ADMIN, ROLES.OPERATOR, ROLES.SUPPORT),
+  authorize(ROLES.ADMIN),
   validate({ params: idSchema, body: sosStatusSchema }),
   controller.updateSos
 );

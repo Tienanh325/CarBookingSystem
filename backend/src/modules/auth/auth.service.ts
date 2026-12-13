@@ -25,6 +25,7 @@ async function publicUser(id: string) {
     throw new ApiError(401, "AUTH_USER_INACTIVE", "Tai khoan khong kha dung");
   return {
     id: user.id,
+    username: user.username,
     fullName: user.fullName,
     phone: user.phone,
     email: user.email,
@@ -75,18 +76,23 @@ export async function authenticate(token: string) {
   }
 }
 export async function registerCustomer(input: {
+  username?: string;
   phone: string;
   fullName: string;
   email?: string;
   password: string;
 }) {
+  const username = input.username?.trim().toLowerCase();
   const phone = input.phone.trim();
   const email = input.email?.trim().toLowerCase();
   const duplicate = await prisma.user.findFirst({
-    where: { OR: [{ phone }, ...(email ? [{ email }] : [])] },
-    select: { phone: true, email: true }
+    where: { OR: [{ phone }, ...(email ? [{ email }] : []), ...(username ? [{ username }] : [])] },
+    select: { username: true, phone: true, email: true }
   });
   if (duplicate) {
+    if (username && duplicate.username === username) {
+      throw new ApiError(409, "USERNAME_ALREADY_EXISTS", "Ten tai khoan da duoc su dung");
+    }
     const emailExists = Boolean(email && duplicate.email === email);
     throw new ApiError(
       409,
@@ -102,6 +108,7 @@ export async function registerCustomer(input: {
   try {
     const user = await prisma.user.create({
       data: {
+        ...(username ? { username } : {}),
         phone,
         fullName: input.fullName,
         email,
@@ -113,14 +120,31 @@ export async function registerCustomer(input: {
     return issue(user.id);
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-      throw new ApiError(409, "ACCOUNT_ALREADY_EXISTS", "So dien thoai hoac email da duoc su dung");
+      throw new ApiError(
+        409,
+        "ACCOUNT_ALREADY_EXISTS",
+        "Tai khoan, so dien thoai hoac email da duoc su dung"
+      );
     }
     throw error;
   }
 }
-export async function login(input: { phone: string; password: string }) {
-  const user = await prisma.user.findUnique({
-    where: { phone: input.phone.trim() },
+export async function login(input: {
+  identifier?: string;
+  username?: string;
+  phone?: string;
+  password: string;
+  portal?: "ADMIN" | "CUSTOMER" | "OWNER" | "DRIVER";
+}) {
+  const rawIdentifier = (input.identifier ?? input.username ?? input.phone ?? "").trim();
+  const normalized = rawIdentifier.toLowerCase();
+  const user = await prisma.user.findFirst({
+    where: {
+      OR: [{ username: normalized }, { phone: rawIdentifier }, { email: normalized }]
+    },
+    include: {
+      roles: { include: { role: { include: { permissions: { include: { permission: true } } } } } }
+    },
     omit: { passwordHash: false }
   });
   if (
@@ -129,7 +153,34 @@ export async function login(input: { phone: string; password: string }) {
     !user.passwordHash ||
     !(await bcrypt.compare(input.password, user.passwordHash))
   )
-    throw new ApiError(401, "AUTH_INVALID_CREDENTIALS", "So dien thoai hoac mat khau khong dung");
+    throw new ApiError(401, "AUTH_INVALID_CREDENTIALS", "Tai khoan hoac mat khau khong dung");
+
+  if (input.portal) {
+    const roles = user.roles.map((r) => r.role.name as RoleName);
+    const permissions = user.roles.flatMap((r) => r.role.permissions.map((p) => p.permission.key));
+    const isAdmin = roles.includes("ADMIN") || permissions.length > 0;
+    if (input.portal === "ADMIN" && !isAdmin) {
+      throw new ApiError(
+        403,
+        "AUTH_PORTAL_FORBIDDEN",
+        "Tai khoan nay khong co quyen truy cap cong Quan tri Admin"
+      );
+    }
+    if (input.portal === "OWNER" && !roles.includes("OWNER") && !isAdmin) {
+      throw new ApiError(403, "AUTH_PORTAL_FORBIDDEN", "Tai khoan nay chua dang ky cong Chu xe");
+    }
+    if (input.portal === "DRIVER" && !roles.includes("DRIVER") && !isAdmin) {
+      throw new ApiError(403, "AUTH_PORTAL_FORBIDDEN", "Tai khoan nay chua dang ky cong Tai xe");
+    }
+    if (input.portal === "CUSTOMER" && !roles.includes("CUSTOMER") && !isAdmin) {
+      throw new ApiError(
+        403,
+        "AUTH_PORTAL_FORBIDDEN",
+        "Tai khoan nay khong co quyen truy cap cong Khach hang"
+      );
+    }
+  }
+
   await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
   return issue(user.id);
 }
@@ -198,14 +249,27 @@ export async function getProfile(userId: string) {
 export async function updateProfile(
   userId: string,
   input: {
+    username?: string | null;
     fullName?: string;
     email?: string | null;
     phone?: string;
     avatarUrl?: string | null;
   }
 ) {
+  const username =
+    input.username === undefined ? undefined : input.username ? input.username.trim().toLowerCase() : null;
   const email = input.email === undefined ? undefined : input.email ? input.email.trim().toLowerCase() : null;
   const phone = input.phone?.trim();
+
+  if (username) {
+    const existingUsername = await prisma.user.findFirst({
+      where: { username, id: { not: userId } },
+      select: { id: true }
+    });
+    if (existingUsername) {
+      throw new ApiError(409, "USERNAME_ALREADY_EXISTS", "Ten tai khoan da duoc su dung boi tai khoan khac");
+    }
+  }
 
   if (phone) {
     const existingPhone = await prisma.user.findFirst({
@@ -231,6 +295,7 @@ export async function updateProfile(
     await prisma.user.update({
       where: { id: userId },
       data: {
+        ...(username !== undefined ? { username } : {}),
         ...(input.fullName !== undefined ? { fullName: input.fullName.trim() } : {}),
         ...(email !== undefined ? { email } : {}),
         ...(phone !== undefined ? { phone } : {}),
@@ -274,7 +339,7 @@ export async function requestPasswordReset(identifierInput: string) {
   const user = await prisma.user.findFirst({
     where: {
       status: "ACTIVE",
-      OR: [{ phone: identifierInput.trim() }, { email: identifier }]
+      OR: [{ username: identifier }, { phone: identifierInput.trim() }, { email: identifier }]
     },
     select: { id: true, phone: true, email: true }
   });

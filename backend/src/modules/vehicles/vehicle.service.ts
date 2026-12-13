@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/prisma";
 import { ApiError } from "../../utils/api-error";
+import { buildLocationKeywords } from "./vehicle-location";
 
 export const RENTAL_LOCKING_STATUSES = [
   "PENDING_PAYMENT",
@@ -58,6 +59,7 @@ export async function listAvailableVehicles(query: {
   minSeats?: number;
   supportsDelivery?: boolean;
   search?: string;
+  location?: string;
   page: number;
   limit: number;
 }) {
@@ -66,6 +68,19 @@ export async function listAvailableVehicles(query: {
   }
 
   const now = new Date();
+  const andClauses: Prisma.VehicleWhereInput[] = [];
+
+  if (query.location) {
+    const locationKeywords = buildLocationKeywords(query.location);
+    if (locationKeywords.length > 0) {
+      andClauses.push({
+        OR: locationKeywords.map((keyword) => ({
+          pickupAddress: { contains: keyword }
+        }))
+      });
+    }
+  }
+
   const where: Prisma.VehicleWhereInput = {
     registrationStatus: "APPROVED",
     isActive: true,
@@ -76,7 +91,6 @@ export async function listAvailableVehicles(query: {
     ...(query.fuelType ? { fuelType: query.fuelType } : {}),
     ...(query.minSeats ? { seats: { gte: query.minSeats } } : {}),
     ...(query.supportsDelivery !== undefined ? { supportsDelivery: query.supportsDelivery } : {}),
-    ...(query.rentalMode ? { supportedModes: { in: [query.rentalMode, "BOTH"] } } : {}),
     ...(query.search
       ? {
           OR: [
@@ -92,7 +106,7 @@ export async function listAvailableVehicles(query: {
   if (query.pickupAt && query.returnAt) {
     const start = query.pickupAt;
     const end = query.returnAt;
-    where.AND = [
+    andClauses.push(
       {
         availabilityBlocks: {
           none: {
@@ -110,7 +124,11 @@ export async function listAvailableVehicles(query: {
           }
         }
       }
-    ];
+    );
+  }
+
+  if (andClauses.length > 0) {
+    where.AND = andClauses;
   }
 
   const skip = (query.page - 1) * query.limit;

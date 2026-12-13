@@ -130,12 +130,35 @@ export async function verifyCustomerSelfDriveKyc(
   }
 }
 
-export async function listAllCustomerKyc(query: { status?: string; page: number; limit: number }) {
+export async function listAllCustomerKyc(query: {
+  search?: string;
+  status?: string;
+  page: number;
+  limit: number;
+}) {
   await prisma.customerDocument.updateMany({
     where: { expiresAt: { lt: new Date() }, status: "APPROVED" },
     data: { status: "EXPIRED" }
   });
-  const where = query.status ? { status: query.status as never } : {};
+  const search = query.search?.trim();
+  const where = {
+    AND: [
+      query.status ? { status: query.status as never } : {},
+      search
+        ? {
+            OR: [
+              { documentNumber: { contains: search } },
+              { licenseClass: { contains: search } },
+              {
+                user: {
+                  OR: [{ fullName: { contains: search } }, { phone: { contains: search } }]
+                }
+              }
+            ]
+          }
+        : {}
+    ]
+  };
   const skip = (query.page - 1) * query.limit;
   const [items, total] = await Promise.all([
     prisma.customerDocument.findMany({

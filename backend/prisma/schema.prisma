@@ -210,6 +210,16 @@ enum OperatingExpenseCategory {
   PAYMENT_GATEWAY_FEE
   CLAIM_SUPPORT
   OTHER
+  FUEL_AND_ENERGY
+}
+
+enum SupplyCategory {
+  FUEL
+  ELECTRIC_CHARGING
+  LUBRICANT
+  SPARE_PARTS
+  CLEANING_SUPPLY
+  OTHER
 }
 
 enum PartnerLedgerType {
@@ -336,6 +346,7 @@ enum SosStatus {
 
 model User {
   id           String     @id @default(uuid()) @db.Char(36)
+  username     String?    @unique @db.VarChar(60)
   phone        String     @unique
   email        String?    @unique
   passwordHash String?    @map("password_hash")
@@ -378,6 +389,8 @@ model User {
   availabilityBlocks VehicleAvailabilityBlock[] @relation("BlockCreator")
   operatingExpenses  OperatingExpense[]         @relation("ExpenseRecorder")
   taxWithholdings    TaxWithholding[]           @relation("WithholdingPayee")
+  updatedFuelPrices  FuelPrice[]                @relation("FuelPriceUpdater")
+  supplyEntries      SupplyEntry[]              @relation("SupplyEntryRecorder")
 
   @@map("users")
 }
@@ -593,6 +606,7 @@ model Vehicle {
   rentals            RentalBooking[]
   ratings            Rating[]
   expenses           OperatingExpense[]
+  supplyEntries      SupplyEntry[]
 
   @@index([registrationStatus, isActive, ownershipType, supportedModes, vehicleTypeId])
   @@index([ownerId])
@@ -1001,13 +1015,60 @@ model OperatingExpense {
   recordedById String?                  @map("recorded_by_id") @db.Char(36)
   createdAt    DateTime                 @default(now()) @map("created_at")
 
-  vehicle    Vehicle?       @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
-  rental     RentalBooking? @relation(fields: [rentalId], references: [id], onDelete: SetNull)
-  recordedBy User?          @relation("ExpenseRecorder", fields: [recordedById], references: [id], onDelete: SetNull)
+  vehicle     Vehicle?       @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  rental      RentalBooking? @relation(fields: [rentalId], references: [id], onDelete: SetNull)
+  recordedBy  User?          @relation("ExpenseRecorder", fields: [recordedById], references: [id], onDelete: SetNull)
+  supplyEntry SupplyEntry?
 
   @@index([vehicleId, category, incurredAt])
   @@index([category, incurredAt])
   @@map("operating_expenses")
+}
+
+model FuelPrice {
+  id                         String   @id @default(uuid()) @db.Char(36)
+  fuelType                   FuelType @unique @map("fuel_type")
+  label                      String   @db.VarChar(100)
+  unit                       String   @default("Lít") @db.VarChar(30)
+  marketUnitPrice            Decimal  @map("market_unit_price") @db.Decimal(12, 2)
+  shortageFeePerPctCar       Decimal  @default(15000) @map("shortage_fee_per_pct_car") @db.Decimal(12, 2)
+  shortageFeePerPctMotorbike Decimal  @default(3000) @map("shortage_fee_per_pct_motorbike") @db.Decimal(12, 2)
+  note                       String?  @db.VarChar(255)
+  isActive                   Boolean  @default(true) @map("is_active")
+  updatedById                String?  @map("updated_by_id") @db.Char(36)
+  createdAt                  DateTime @default(now()) @map("created_at")
+  updatedAt                  DateTime @updatedAt @map("updated_at")
+
+  updatedBy User? @relation("FuelPriceUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@map("fuel_prices")
+}
+
+model SupplyEntry {
+  id                 String         @id @default(uuid()) @db.Char(36)
+  vehicleId          String?        @map("vehicle_id") @db.Char(36)
+  operatingExpenseId String?        @unique @map("operating_expense_id") @db.Char(36)
+  category           SupplyCategory @default(FUEL)
+  fuelType           FuelType?      @map("fuel_type")
+  itemName           String         @map("item_name") @db.VarChar(150)
+  unit               String         @default("Lít") @db.VarChar(30)
+  quantity           Decimal        @db.Decimal(12, 2)
+  unitPrice          Decimal        @map("unit_price") @db.Decimal(12, 2)
+  totalCost          Decimal        @map("total_cost") @db.Decimal(12, 2)
+  supplier           String?        @db.VarChar(150)
+  importedAt         DateTime       @default(now()) @map("imported_at")
+  note               String?        @db.VarChar(500)
+  recordedById       String?        @map("recorded_by_id") @db.Char(36)
+  createdAt          DateTime       @default(now()) @map("created_at")
+  updatedAt          DateTime       @updatedAt @map("updated_at")
+
+  vehicle          Vehicle?          @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  operatingExpense OperatingExpense? @relation(fields: [operatingExpenseId], references: [id], onDelete: SetNull)
+  recordedBy       User?             @relation("SupplyEntryRecorder", fields: [recordedById], references: [id], onDelete: SetNull)
+
+  @@index([category, importedAt])
+  @@index([vehicleId, importedAt])
+  @@map("supply_entries")
 }
 
 model Promotion {

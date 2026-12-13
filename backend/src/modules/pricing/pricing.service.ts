@@ -211,9 +211,6 @@ export async function estimateRentalQuote(
   if (!vehicle || !vehicle.isActive || vehicle.registrationStatus !== "APPROVED") {
     throw new ApiError(404, "VEHICLE_NOT_FOUND", "Xe khong ton tai hoac chua san sang cho thue");
   }
-  if (vehicle.supportedModes !== "BOTH" && vehicle.supportedModes !== input.rentalMode) {
-    throw new ApiError(422, "RENTAL_MODE_UNSUPPORTED", "Xe khong ho tro hinh thuc thue da chon");
-  }
   if (input.pickupMethod === "DELIVERY" && !vehicle.supportsDelivery) {
     throw new ApiError(422, "DELIVERY_UNSUPPORTED", "Xe nay chi ho tro nhan tai diem co dinh");
   }
@@ -224,18 +221,22 @@ export async function estimateRentalQuote(
     input.pickupAt,
     input.returnAt
   );
+  const isMotorbike = vehicle.vehicleType?.category === "MOTORBIKE";
+  const effectiveDriverHourlyRate =
+    Number(vehicle.driverHourlyRate) > 0 ? Number(vehicle.driverHourlyRate) : isMotorbike ? 45000 : 65000;
+  const effectiveDriverDailyRate =
+    Number(vehicle.driverDailyRate) > 0 ? Number(vehicle.driverDailyRate) : isMotorbike ? 300000 : 450000;
   const driverBreakdown =
     input.rentalMode === "WITH_DRIVER"
       ? calculateDurationCharge(
-          Number(vehicle.driverHourlyRate),
-          Number(vehicle.driverDailyRate),
+          effectiveDriverHourlyRate,
+          effectiveDriverDailyRate,
           input.pickupAt,
           input.returnAt
         )
       : { ...baseBreakdown, amount: 0 };
 
-  const originPoint =
-    input.deliveryOriginPoint ??
+  const originPoint = input.deliveryOriginPoint ??
     (input.deliveryOriginAddress ? { address: input.deliveryOriginAddress } : undefined) ?? {
       address: vehicle.pickupAddress,
       lat: Number(vehicle.pickupLat),

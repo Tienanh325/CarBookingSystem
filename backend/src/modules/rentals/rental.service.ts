@@ -416,7 +416,7 @@ export async function listRentals(userId: string, roles: RoleName[], scope?: Ren
 export async function getRentalById(id: string, userId: string, roles: RoleName[]) {
   const rental = await prisma.rentalBooking.findUnique({ where: { id }, include: rentalInclude });
   if (!rental) throw new ApiError(404, "RENTAL_NOT_FOUND", "Khong tim thay don thue xe");
-  const isStaff = roles.some((r) => ["ADMIN", "OPERATOR", "SUPPORT"].includes(r));
+  const isStaff = roles.includes("ADMIN");
   const isParticipant =
     rental.customerId === userId || rental.owner?.userId === userId || rental.driver?.userId === userId;
   if (!isStaff && !isParticipant) {
@@ -688,13 +688,24 @@ export async function submitCheckOut(
 
     if (rental.vehicle && checkIn && input.fuelLevelPct < checkIn.fuelLevelPct) {
       const missingPct = checkIn.fuelLevelPct - input.fuelLevelPct;
-      const unitPrice = rental.vehicle.vehicleType.category === "MOTORBIKE" ? 3000 : 15000;
+      const fuelPrice = await tx.fuelPrice.findFirst({
+        where: { fuelType: rental.vehicle.fuelType, isActive: true }
+      });
+      const unitPrice = fuelPrice
+        ? Number(
+            rental.vehicle.vehicleType.category === "MOTORBIKE"
+              ? fuelPrice.shortageFeePerPctMotorbike
+              : fuelPrice.shortageFeePerPctCar
+          )
+        : rental.vehicle.vehicleType.category === "MOTORBIKE"
+          ? 3000
+          : 15000;
       const amount = Math.round(missingPct * unitPrice);
       const vatAmount = Math.round(amount - amount / (1 + vatRate));
       proposedCharges.push({
         rentalId,
         category: "FUEL_SHORTAGE",
-        description: `Thiếu ${missingPct}% nhiên liệu/pin so với lúc giao`,
+        description: `Thiếu ${missingPct}% ${fuelPrice?.label ?? "nhiên liệu/pin"} so với lúc giao`,
         quantity: missingPct,
         unitPrice,
         amount,

@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { apiRequest, mutate } from "../services/api";
 import { useLive } from "../services/live";
+import { resolveVehicleImage } from "../services/vehicleMedia";
 import {
   date,
   labels,
@@ -48,9 +49,6 @@ const HANDOVER_ANGLES = [
       "https://lh3.googleusercontent.com/aida-public/AB6AXuApZHsPv8mwm3KMeoO6DPxPUYAshaA446FyuoWHqlNZEh-enFkvx4XfpegrjiLSvo4x2wMOuHt0DIQh5d4grtrV8DDWEirZUWCpgFrvfQ0DF90pKYTUxi8cJ7KMk5xcpL9k8VwfIC_ew1Uez0i8AJMHiZFHsXnlWnPhuIA2BdNgTqzLUg5by6jBMJ7lCvcVxTVh9cHdh1M3DB_oCmI_6Nok6MwUOLAmAXzx7DDJiXw"
   }
 ];
-
-const FALLBACK_VEHICLE_PHOTO =
-  "https://lh3.googleusercontent.com/aida-public/AB6AXuBa0ksvzXbjw7qDaSMXDu8ufWYVg54zhXX-SvXAiKr2MZZGZpD9orRvkVNSbTN1JOCXlES1Cuyr1M3UVRek6zPazvnRHX-678cs8F7k9a5jLM8E44_qPe_7Iq6SGz41TLYBfYmGg8nvNv2JPVZfJCsax5b1hIFzgMq7oKRvWccErIqCZxPHzcSygreshRutFxsTOZiG0zVdWB8GztyF4nn2T9dPrVRUiKJrPAlzQU8";
 
 const FALLBACK_DRIVER_AVATAR =
   "https://lh3.googleusercontent.com/aida-public/AB6AXuB6EOfDgYGUWPUg8CvgeQjFsfMYSn1-GhRiB2LrOdHdg_Qzf5bLab-ay_q6RBPq24vRxSDyR9stBYsiZuekIAX6lcdO4qXmLgao7LWjMEn-es4Eu1q3uLBKfu2qFyKE8uCmukNsETOLIXkvUQhxPIyr2XvWh37IlmekWaBQj1CSVLR8oPHlhsSNX_DDig9zQIKz-i8518zJLKXiWkdzmckQbJ9Utq03Yb6E5eP696w";
@@ -151,8 +149,7 @@ export function CustomerRentalsTab({
   const countdownText =
     countdownSec > 0 ? `${mins < 10 ? "0" : ""}${mins}:${secs < 10 ? "0" : ""}${secs}` : "Hết hạn";
 
-  const inspection =
-    booking.inspections?.find((ins) => ins.type === handoverTab) ?? booking.inspections?.[0];
+  const inspection = booking.inspections?.find((ins) => ins.type === handoverTab) ?? booking.inspections?.[0];
 
   const pendingPayment = booking.payments?.find((p) => p.status === "PENDING") ?? booking.payments?.[0];
   const vietQr = pendingPayment?.vietQr;
@@ -267,9 +264,7 @@ export function CustomerRentalsTab({
                     >
                       {isActive ? "Bước hiện tại" : st.sub}
                     </span>
-                    <span className="font-title-md text-title-md truncate font-semibold">
-                      {st.title}
-                    </span>
+                    <span className="font-title-md text-title-md truncate font-semibold">{st.title}</span>
                   </div>
                   {isActive && st.idx < 3 && (
                     <div className="absolute -right-2 hidden md:block w-4 h-4 bg-primary rotate-45 z-10" />
@@ -291,7 +286,7 @@ export function CustomerRentalsTab({
               <div className="flex flex-col sm:flex-row gap-6 items-start">
                 <div className="relative w-full sm:w-56 h-40 rounded-xl overflow-hidden shadow-sm flex-shrink-0 bg-surface-container">
                   <img
-                    src={booking.vehicle?.images?.[0]?.imageUrl || FALLBACK_VEHICLE_PHOTO}
+                    src={resolveVehicleImage(booking.vehicle)}
                     alt={vehicleName}
                     className="w-full h-full object-cover"
                   />
@@ -373,8 +368,7 @@ export function CustomerRentalsTab({
                   Chuyên viên bàn giao &amp; Tài xế
                 </h3>
                 <span className="inline-flex items-center gap-1 text-secondary font-label-md text-label-md font-bold">
-                  <span className="material-symbols-outlined text-[18px]">verified</span> Đối tác
-                  chuẩn 5★
+                  <span className="material-symbols-outlined text-[18px]">verified</span> Đối tác chuẩn 5★
                 </span>
               </div>
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-surface-container-low p-4 rounded-xl">
@@ -406,8 +400,7 @@ export function CustomerRentalsTab({
                       </strong>
                     </p>
                     <p className="font-label-sm text-label-sm text-on-surface-variant">
-                      Kinh nghiệm 8 năm • Đã hoàn thành {booking.driver?.totalRentals || 620}+ chuyến
-                      đi
+                      Kinh nghiệm 8 năm • Đã hoàn thành {booking.driver?.totalRentals || 620}+ chuyến đi
                     </p>
                   </div>
                 </div>
@@ -540,7 +533,9 @@ export function CustomerRentalsTab({
               {/* Inspection Vehicle Real-Photo Grid (6 Slots) */}
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 {HANDOVER_ANGLES.map((slot, idx) => {
-                  const uploadedUrl = inspection?.photos?.[idx]?.fileUrl || slot.fallback;
+                  const uploadedUrl =
+                    inspection?.photos?.[idx]?.fileUrl ||
+                    (slot.key === "FRONT" ? resolveVehicleImage(booking.vehicle) : slot.fallback);
                   const topBadge =
                     slot.key === "ODOMETER"
                       ? `${(inspection?.odometerKm || 24150).toLocaleString("vi-VN")} km`
@@ -829,9 +824,7 @@ export function CustomerRentalsTab({
                     </div>
                     <button
                       type="button"
-                      onClick={() =>
-                        copyValue(vietQr?.accountNumber || "998822008892", "Đã sao chép STK!")
-                      }
+                      onClick={() => copyValue(vietQr?.accountNumber || "998822008892", "Đã sao chép STK!")}
                       className="px-3 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface font-label-sm text-label-sm font-bold transition-all flex items-center gap-1 cursor-pointer"
                     >
                       <span className="material-symbols-outlined text-[16px]">content_copy</span>
@@ -851,10 +844,7 @@ export function CustomerRentalsTab({
                     <button
                       type="button"
                       onClick={() =>
-                        copyValue(
-                          vietQr?.reference || `GR ${booking.bookingCode}`,
-                          "Đã sao chép nội dung!"
-                        )
+                        copyValue(vietQr?.reference || `GR ${booking.bookingCode}`, "Đã sao chép nội dung!")
                       }
                       className="px-3 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface font-label-sm text-label-sm font-bold transition-all flex items-center gap-1 cursor-pointer"
                     >
@@ -1098,8 +1088,8 @@ export function CustomerRentalsTab({
               <span className="material-symbols-outlined">fmd_bad</span> Kích hoạt Cứu hộ SOS 24/7
             </h3>
             <p className="text-xs text-on-surface-variant">
-              Trung tâm Điều hành GoRent sẽ gọi lại trong vòng 60 giây và điều phối xe cứu hộ / xe
-              thay thế gần nhất tới tọa độ của bạn.
+              Trung tâm Điều hành GoRent sẽ gọi lại trong vòng 60 giây và điều phối xe cứu hộ / xe thay thế
+              gần nhất tới tọa độ của bạn.
             </p>
             <textarea
               rows={3}
@@ -1150,8 +1140,7 @@ export function CustomerRentalsTab({
             </div>
             <div className="p-4 rounded-xl bg-surface-container-low space-y-2 text-xs text-on-surface">
               <p>
-                <strong>Bên cho thuê:</strong> Công ty Cổ phần GoRent Mobility Việt Nam (MST:
-                0318294022)
+                <strong>Bên cho thuê:</strong> Công ty Cổ phần GoRent Mobility Việt Nam (MST: 0318294022)
               </p>
               <p>
                 <strong>Khách thuê:</strong> {booking.customer.fullName} ({booking.customer.phone})
@@ -1160,8 +1149,8 @@ export function CustomerRentalsTab({
                 <strong>Phương tiện:</strong> {vehicleName}
               </p>
               <p>
-                <strong>Tổng giá trị hợp đồng:</strong> {money(booking.invoice?.total ?? totalTransfer)}{" "}
-                (đã gồm VAT {Number(booking.vatRate || 8)}%)
+                <strong>Tổng giá trị hợp đồng:</strong> {money(booking.invoice?.total ?? totalTransfer)} (đã
+                gồm VAT {Number(booking.vatRate || 8)}%)
               </p>
               <p>
                 <strong>Chữ ký số VNPT-CA:</strong> Hợp lệ &amp; Đã lưu trữ toàn vẹn
@@ -1300,9 +1289,7 @@ export function CustomerKycTab({
                       {userName}
                     </h1>
                     <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary-fixed text-on-secondary-fixed font-label-sm text-label-sm shadow-sm">
-                      <span className="material-symbols-outlined ms-fill text-[15px]">
-                        workspace_premium
-                      </span>
+                      <span className="material-symbols-outlined ms-fill text-[15px]">workspace_premium</span>
                       <span>GoRent Gold Prestige</span>
                     </span>
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-surface-container text-on-surface-variant font-label-sm text-label-sm">
@@ -1427,12 +1414,10 @@ export function CustomerKycTab({
                     <span className="w-2 h-2 rounded-full bg-secondary animate-ping" />
                   </div>
                   <p className="font-body-md text-body-md text-on-surface-variant max-w-3xl">
-                    Căn cước công dân gắn chip của bạn đã được xác minh thành công (Cấp 1). Để kích
-                    hoạt tính năng{" "}
-                    <span className="font-semibold text-on-surface">
-                      Thuê xe tự lái phân khúc cao cấp
-                    </span>
-                    , vui lòng cung cấp ảnh chụp GPLX hợp lệ còn hạn.
+                    Căn cước công dân gắn chip của bạn đã được xác minh thành công (Cấp 1). Để kích hoạt tính
+                    năng{" "}
+                    <span className="font-semibold text-on-surface">Thuê xe tự lái phân khúc cao cấp</span>,
+                    vui lòng cung cấp ảnh chụp GPLX hợp lệ còn hạn.
                   </p>
                 </div>
               </div>
@@ -1475,7 +1460,9 @@ export function CustomerKycTab({
                       check_circle
                     </span>
                     <span className="text-secondary font-bold">
-                      {identityDoc ? (labels[identityDoc.status] ?? identityDoc.status) : "ĐÃ DUYỆT (Verified)"}
+                      {identityDoc
+                        ? (labels[identityDoc.status] ?? identityDoc.status)
+                        : "ĐÃ DUYỆT (Verified)"}
                     </span>
                   </span>
                 </div>
@@ -1723,11 +1710,7 @@ export function CustomerKycTab({
                     </div>
 
                     {/* Optional direct URL input synced cleanly */}
-                    <input
-                      name="frontImageUrl"
-                      type="hidden"
-                      value={CCCD_FRONT_SAMPLE}
-                    />
+                    <input name="frontImageUrl" type="hidden" value={CCCD_FRONT_SAMPLE} />
 
                     {/* Quality Instructions Note */}
                     <div className="flex items-start gap-3 p-4 rounded-xl bg-surface-container text-on-surface-variant">
@@ -1735,16 +1718,11 @@ export function CustomerKycTab({
                         info
                       </span>
                       <div className="font-body-sm text-body-sm space-y-1">
-                        <p className="font-semibold text-on-surface">
-                          Yêu cầu chất lượng hình ảnh:
-                        </p>
+                        <p className="font-semibold text-on-surface">Yêu cầu chất lượng hình ảnh:</p>
+                        <p>• Ảnh chụp rõ 4 góc, đủ ánh sáng tự nhiên, không bị lóa đèn flash hoặc rung mờ.</p>
                         <p>
-                          • Ảnh chụp rõ 4 góc, đủ ánh sáng tự nhiên, không bị lóa đèn flash hoặc
-                          rung mờ.
-                        </p>
-                        <p>
-                          • Không sử dụng ảnh chụp lại màn hình, ảnh scan đen trắng hoặc ảnh cắt
-                          ghép đã qua chỉnh sửa hiệu ứng.
+                          • Không sử dụng ảnh chụp lại màn hình, ảnh scan đen trắng hoặc ảnh cắt ghép đã qua
+                          chỉnh sửa hiệu ứng.
                         </p>
                       </div>
                     </div>
@@ -1780,9 +1758,7 @@ export function CustomerKycTab({
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-xl bg-primary text-secondary-fixed flex items-center justify-center shadow-sm">
-                      <span className="material-symbols-outlined text-[22px]">
-                        account_balance_wallet
-                      </span>
+                      <span className="material-symbols-outlined text-[22px]">account_balance_wallet</span>
                     </div>
                     <div>
                       <h3 className="font-title-lg text-title-lg text-on-surface font-bold">
@@ -1942,12 +1918,8 @@ export function CustomerKycTab({
                           key={tx.id}
                           className="p-2.5 rounded-xl bg-surface-container-low flex items-center justify-between text-xs"
                         >
-                          <span className="text-on-surface truncate pr-2">
-                            {tx.description || tx.type}
-                          </span>
-                          <span className="font-bold text-secondary shrink-0">
-                            {money(tx.amount)}
-                          </span>
+                          <span className="text-on-surface truncate pr-2">{tx.description || tx.type}</span>
+                          <span className="font-bold text-secondary shrink-0">{money(tx.amount)}</span>
                         </div>
                       ))}
                     </div>
@@ -1964,11 +1936,10 @@ export function CustomerKycTab({
                   </div>
                   <p className="font-body-sm text-body-sm text-on-surface-variant leading-relaxed">
                     GoRent tuân thủ tiêu chuẩn an toàn thông tin quốc tế{" "}
-                    <span className="font-semibold text-on-surface">ISO/IEC 27001</span> và công
-                    nghệ mã hóa đường truyền{" "}
-                    <span className="font-semibold text-on-surface">256-bit SSL</span>. Hình ảnh giấy
-                    tờ cá nhân chỉ dùng cho mục đích kiểm tra điều kiện hợp đồng và không bao giờ
-                    chia sẻ với bên thứ ba mà không có sự đồng ý của bạn.
+                    <span className="font-semibold text-on-surface">ISO/IEC 27001</span> và công nghệ mã hóa
+                    đường truyền <span className="font-semibold text-on-surface">256-bit SSL</span>. Hình ảnh
+                    giấy tờ cá nhân chỉ dùng cho mục đích kiểm tra điều kiện hợp đồng và không bao giờ chia sẻ
+                    với bên thứ ba mà không có sự đồng ý của bạn.
                   </p>
                   <div className="pt-2 flex flex-wrap items-center gap-4 text-on-surface font-label-sm text-label-sm">
                     <span className="inline-flex items-center gap-1">
@@ -1976,9 +1947,7 @@ export function CustomerKycTab({
                       Mã hóa AES-256
                     </span>
                     <span className="inline-flex items-center gap-1">
-                      <span className="material-symbols-outlined text-[16px] text-secondary">
-                        security
-                      </span>
+                      <span className="material-symbols-outlined text-[16px] text-secondary">security</span>
                       Bảo vệ gian lận 24/7
                     </span>
                   </div>
@@ -2020,9 +1989,7 @@ export function CustomerKycTab({
                 </div>
                 <button
                   type="button"
-                  onClick={() =>
-                    setFeedbackMsg("Chuyên viên VIP Hotline 1900 8899 (Phím 1) đã sẵn sàng!")
-                  }
+                  onClick={() => setFeedbackMsg("Chuyên viên VIP Hotline 1900 8899 (Phím 1) đã sẵn sàng!")}
                   className="px-4 py-2.5 rounded-xl bg-surface-container-lowest hover:bg-surface-container text-on-surface font-label-md text-label-md font-semibold transition-colors shrink-0 cursor-pointer"
                 >
                   Liên hệ ngay

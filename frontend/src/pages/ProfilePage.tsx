@@ -23,6 +23,7 @@ export function ProfilePage() {
   const { auth } = useLive();
   const profile = useResource<UserProfileDetails>("/auth/me");
 
+  const [username, setUsername] = useState(auth?.user.username ?? "");
   const [fullName, setFullName] = useState(auth?.user.fullName ?? "");
   const [phone, setPhone] = useState(auth?.user.phone ?? "");
   const [email, setEmail] = useState(auth?.user.email ?? "");
@@ -54,6 +55,7 @@ export function ProfilePage() {
     const data = profile.data;
     if (!data) return;
     if (!hydratedBasic.current && !dirtyBasic.current) {
+      setUsername(data.username ?? "");
       setFullName(data.fullName ?? "");
       setPhone(data.phone ?? "");
       setEmail(data.email ?? "");
@@ -101,6 +103,7 @@ export function ProfilePage() {
       const updated = await mutate<UserProfileDetails>(
         "/auth/me",
         {
+          username: username.trim() || null,
           fullName: fullName.trim(),
           phone: phone.trim(),
           email: email.trim() || null,
@@ -108,6 +111,7 @@ export function ProfilePage() {
         },
         "PATCH"
       );
+      setUsername(updated.username ?? "");
       setFullName(updated.fullName ?? "");
       setPhone(updated.phone ?? "");
       setEmail(updated.email ?? "");
@@ -119,6 +123,7 @@ export function ProfilePage() {
           ...current,
           user: {
             ...current.user,
+            username: updated.username,
             fullName: updated.fullName,
             phone: updated.phone,
             email: updated.email,
@@ -338,21 +343,39 @@ export function ProfilePage() {
               </div>
             </div>
             <form className="live-form" onSubmit={handleSaveBasicInfo}>
-              <label>
-                Họ và tên
-                <input
-                  id="profile-fullName"
-                  name="fullName"
-                  required
-                  minLength={2}
-                  maxLength={120}
-                  value={fullName}
-                  onChange={(e) => {
-                    dirtyBasic.current = true;
-                    setFullName(e.target.value);
-                  }}
-                />
-              </label>
+              <div className="coordinate-fields">
+                <label>
+                  Tên tài khoản (đăng nhập)
+                  <input
+                    id="profile-username"
+                    name="username"
+                    minLength={3}
+                    maxLength={60}
+                    pattern="[a-zA-Z0-9._-]+"
+                    placeholder="vd: khachhang01"
+                    value={username}
+                    onChange={(e) => {
+                      dirtyBasic.current = true;
+                      setUsername(e.target.value);
+                    }}
+                  />
+                </label>
+                <label>
+                  Họ và tên
+                  <input
+                    id="profile-fullName"
+                    name="fullName"
+                    required
+                    minLength={2}
+                    maxLength={120}
+                    value={fullName}
+                    onChange={(e) => {
+                      dirtyBasic.current = true;
+                      setFullName(e.target.value);
+                    }}
+                  />
+                </label>
+              </div>
               <div className="coordinate-fields">
                 <label>
                   Số điện thoại

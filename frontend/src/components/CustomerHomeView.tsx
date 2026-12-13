@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { resolveVehicleImage } from "../services/vehicleMedia";
 import { money, type Point, type Vehicle, type VehicleType } from "../types";
 
 const HERO_IMG =
@@ -12,15 +13,6 @@ const SERVICE_IMAGES = [
 
 const CORPORATE_BANNER_IMG =
   "https://lh3.googleusercontent.com/aida-public/AB6AXuDMHa1tr4LFSuOgcVtegv1CgDOCETjRBwn8IF9BvCFe_vV4vCcJtTxasYUJCf4krZ_WPHU8G2G_2JXl7ZN9uznCGw-3ej2P99Fp4fmP3PbBTS0lpws_VISFveftdptWFYgExtD5E8kEAi_aYe6vZIoPgSNeysUFasp9RsmmckmngZ8WpgfZBFpJ9SxltA3yn4r7TRoZoVbcTnKUEwumQMWBFURUlY9gieYlmRv-vuQ";
-
-const SHOWCASE_CAR_IMAGES = [
-  "https://lh3.googleusercontent.com/aida-public/AB6AXuDCVjEu1ANmDdCqm2IY6KY1sQL080O4xREUfjqnRthz2rJ0Z5_y3aYJtPpLSzeNrbKRDDMAFuHxBtt_5dLsQN4LBk8jMOm566ixQmkXZbMeOwm5tmMemOcQ_CnC00FC37Or2TmafqEj-K3X2daEDF9JcsrRpQLV_kDMDBhJU2sMNd1MdxAJpTWnkofCs8gySTy55tkIpMNKZevpru70dA0e28IZybAYBZ4KVNoyWck",
-  "https://lh3.googleusercontent.com/aida-public/AB6AXuAQV8GSWibe9iQ13ibSlKroybk99vrkBbToQZBTXtlzPznVR-sPYMkFpC1HnetXlactjF3-1887rVH9WyNlgDz7SpgNXxceVoIBjSiEHt4xbdbhVyJizor183S4iYeL5z7NBoRFk4P-xf9YyPA15s4px4fhtIqeC6kTMKDFqPQdU0dGi-gtmOMBQmqlTAOongtnARPG9jLCbEm2rwO0fAQEVFH2rwrr-SW18vnB3_E",
-  "https://lh3.googleusercontent.com/aida-public/AB6AXuAKsBrpdIe_tmwWHWioCmMTTq7IfZ0VKyf3hIXrIa6GKYsGUFB9KqLjXkDZo0fNTlPSfNlaEJX9fdRyliech8TB4YCOY5Y4dcFZIZqW5c6gck0dikS4PJUKZ7j_cHFt49_xQj3lvZltAW5cQW1klShAjkSYflS4uWkK-ywz5F_2kUBblnygDan7D6IzgajPPEAPW-iS_HupoC9Ga25qwPjZDhhdcSn-IIxDPxpsq5k",
-  "https://lh3.googleusercontent.com/aida-public/AB6AXuDGtJfF38WYCGw-LZiNkvKPNiQCkoZG-CpGP3VbMPS7z1LBLq5fcqgkObhoLoETTRy1VEVUeelmIqH9AeD0eII5HioXI75MaLSls0PxxnEXURqGcVADbizRUUIxW3RBRD_SJxlmBQZ8sfFbb8y47U6mzbtls64w1_RJdT42HvCBPsqehUPSjZyh3hS8fCMDAciMc7d5NmaKAONQJQxdyb49pbfg-7BjnygU-LkmAQs",
-  "https://lh3.googleusercontent.com/aida-public/AB6AXuAvaKnzwoJe9fzMYFYeHNwlOoP5GZNiNc6-qIEy5gIW84NtIiCt4olCJyY4EcuIbaeMyFSf7HWmeq6Lq0ltmPxl6yV8gHMFtWJMLZMJgpQj3oDaRDmlBeK-8shM8o9dQVW5pq8SnKPwmnxcxEwLuz429gDYHm6zR43_1o43mgcWQkAl7vRnEnDaRAOQ4T1ZFE5waaAFRUfWddCzAfBc26xsl7rkgO_7kNP7BUZgAxE",
-  "https://lh3.googleusercontent.com/aida-public/AB6AXuDVhY0_iJG5p7othqYAgMcxX_XLSYybBsYBy5NNXDITGsM_j92duXEslRBpqbrmDw7RzhhduPPhQ10BAhnPP-4c3thzdQKvSuqQZXxx8FI9ao_3HQGthpQSLBsjkUQ3m2cyKbFBcCk1PgRLmEhZMR46fudsEHol3Dc8gu_cIlc27Lg4l-919iF-ag9jX_F3TDAwN5gAOlpuLlm_r9vNM1JjB0vmSC3XxHPuO7huLkY"
-];
 
 const SHOWROOM_LOCATIONS: { id: string; label: string; point: Point }[] = [
   {
@@ -141,7 +133,8 @@ export function CustomerHomeView({
       if (fleetFilter === "ALL") return true;
       if (fleetFilter === "FAMILY") return v.seats >= 4 && v.seats <= 7 && Number(v.dailyRate) < 2_500_000;
       if (fleetFilter === "VIP") return Number(v.dailyRate) >= 2_500_000;
-      if (fleetFilter === "EVENT") return v.supportedModes !== "SELF_DRIVE" || Number(v.dailyRate) >= 2_000_000;
+      if (fleetFilter === "EVENT")
+        return v.supportedModes !== "SELF_DRIVE" || Number(v.dailyRate) >= 2_000_000;
       if (fleetFilter === "LIMO") return v.seats >= 7;
       return v.vehicleTypeId === fleetFilter;
     });
@@ -154,9 +147,7 @@ export function CustomerHomeView({
       return;
     }
     const matchedType =
-      dockCategory !== "all"
-        ? vehicleTypes.find((t) => t.id === dockCategory)?.id ?? ""
-        : "";
+      dockCategory !== "all" ? (vehicleTypes.find((t) => t.id === dockCategory)?.id ?? "") : "";
     onExploreCatalog({
       rentalMode: dockTab === "SELF_DRIVE" ? "SELF_DRIVE" : "WITH_DRIVER",
       vehicleTypeId: matchedType,
@@ -677,7 +668,7 @@ export function CustomerHomeView({
         {/* 6 Rich Car Cards Desktop Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-gutter">
           {filteredFleet.map((vehicle, index) => {
-            const img = vehicle.images?.[0]?.imageUrl || SHOWCASE_CAR_IMAGES[index % SHOWCASE_CAR_IMAGES.length];
+            const img = resolveVehicleImage(vehicle);
             const badge = tierBadgeForVehicle(vehicle);
             const amenities = amenitiesForVehicle(vehicle, index);
             return (
@@ -692,7 +683,9 @@ export function CustomerHomeView({
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                   />
                   <div className="absolute top-space-sm left-space-sm">
-                    <span className={`px-space-sm py-0.5 rounded-full font-label-sm text-label-sm shadow-sm ${badge.style}`}>
+                    <span
+                      className={`px-space-sm py-0.5 rounded-full font-label-sm text-label-sm shadow-sm ${badge.style}`}
+                    >
                       {badge.label}
                     </span>
                   </div>
@@ -715,7 +708,9 @@ export function CustomerHomeView({
                         <span className="material-symbols-outlined text-[16px]">
                           airline_seat_recline_extra
                         </span>
-                        <span>{vehicle.seats} Chỗ {Number(vehicle.dailyRate) >= 2_500_000 ? "VIP" : ""}</span>
+                        <span>
+                          {vehicle.seats} Chỗ {Number(vehicle.dailyRate) >= 2_500_000 ? "VIP" : ""}
+                        </span>
                       </div>
                       <div className="flex items-center gap-1">
                         <span className="material-symbols-outlined text-[16px]">speed</span>
@@ -758,19 +753,19 @@ export function CustomerHomeView({
                     </div>
                   </div>
 
-                  <div className="pt-space-sm flex items-center justify-between">
-                    <div>
+                  <div className="pt-space-sm flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
                       <span className="font-label-sm text-label-sm text-on-surface-variant block">
                         Giá thuê ngày
                       </span>
-                      <span className="font-title-lg text-title-lg text-on-surface font-bold">
+                      <span className="font-title-lg text-title-lg text-on-surface font-bold whitespace-nowrap">
                         {money(vehicle.dailyRate)}
                       </span>
                     </div>
                     <button
                       type="button"
                       onClick={() => onSelectVehicle(vehicle.id)}
-                      className="px-space-md py-2 bg-primary-container text-white hover:bg-black rounded-xl font-label-md text-label-md transition-all shadow-sm cursor-pointer"
+                      className="px-4 py-2 bg-primary-container text-white hover:bg-black rounded-xl text-[13px] font-semibold whitespace-nowrap shrink-0 ml-auto transition-all shadow-sm cursor-pointer"
                     >
                       Xem chi tiết
                     </button>
@@ -857,8 +852,8 @@ export function CustomerHomeView({
                       Hợp đồng pháp nhân &amp; Xuất VAT tức thì
                     </h4>
                     <p className="font-body-sm text-body-sm text-on-primary-container">
-                      Chứng từ hóa đơn điện tử hợp lệ, thanh toán linh hoạt, chính sách chiết khấu lũy tiến lên
-                      đến 20% cho hợp đồng định kỳ.
+                      Chứng từ hóa đơn điện tử hợp lệ, thanh toán linh hoạt, chính sách chiết khấu lũy tiến
+                      lên đến 20% cho hợp đồng định kỳ.
                     </p>
                   </div>
                 </div>
@@ -969,7 +964,9 @@ export function CustomerHomeView({
                   <h3 className="font-title-lg text-title-lg text-on-surface font-bold mb-space-xs">
                     {b.title}
                   </h3>
-                  <p className="font-body-sm text-body-sm text-on-surface-variant leading-relaxed">{b.desc}</p>
+                  <p className="font-body-sm text-body-sm text-on-surface-variant leading-relaxed">
+                    {b.desc}
+                  </p>
                 </div>
                 <span className="font-label-sm text-label-sm text-secondary font-bold mt-space-md block">
                   {b.code}

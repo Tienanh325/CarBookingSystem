@@ -24,7 +24,9 @@ export const reviewVehicleSchema = z.object({
 });
 
 export const assetListSchema = z.object({
+  search: z.string().trim().optional(),
   status: z.string().optional(),
+  ownershipType: z.enum(["PLATFORM", "PARTNER"]).optional(),
   page: z.coerce.number().int().positive().default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20)
 });

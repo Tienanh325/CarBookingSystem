@@ -1,5 +1,6 @@
 export type User = {
   id: string;
+  username?: string | null;
   phone: string;
   fullName: string;
   email?: string | null;
@@ -238,6 +239,14 @@ export type Driver = {
   onlineStatus: string;
   ratingAvg: string | number;
   totalRentals: number;
+  experienceYears?: number;
+  bio?: string | null;
+  languages?: string | null;
+  supportsPrivateDriver?: boolean;
+  transmissionSupported?: "AUTO" | "MANUAL" | "BOTH" | string;
+  privateHourlyRate?: string | number;
+  privateDailyRate?: string | number;
+  privateIntercityRate?: string | number;
   location?: { lat: string | number; lng: string | number; updatedAt: string } | null;
   wallet?: {
     availableBalance: string | number;
@@ -499,6 +508,38 @@ export type OperatingExpense = {
   rental?: { id: string; bookingCode: string } | null;
 };
 
+export type FuelPrice = {
+  id: string;
+  fuelType: "GASOLINE" | "DIESEL" | "ELECTRIC" | "HYBRID";
+  label: string;
+  unit: string;
+  marketUnitPrice: string | number;
+  shortageFeePerPctCar: string | number;
+  shortageFeePerPctMotorbike: string | number;
+  note?: string | null;
+  isActive: boolean;
+  updatedAt: string;
+  updatedBy?: { id: string; fullName: string; username?: string | null } | null;
+};
+
+export type SupplyEntry = {
+  id: string;
+  vehicleId?: string | null;
+  operatingExpenseId?: string | null;
+  category: "FUEL" | "ELECTRIC_CHARGING" | "LUBRICANT" | "SPARE_PARTS" | "CLEANING_SUPPLY" | "OTHER";
+  fuelType?: "GASOLINE" | "DIESEL" | "ELECTRIC" | "HYBRID" | null;
+  itemName: string;
+  unit: string;
+  quantity: string | number;
+  unitPrice: string | number;
+  totalCost: string | number;
+  supplier?: string | null;
+  importedAt: string;
+  note?: string | null;
+  vehicle?: { id: string; plateNumber: string; brand: string; model: string; ownershipType: string } | null;
+  recordedBy?: { id: string; fullName: string; username?: string | null } | null;
+};
+
 export type Promotion = {
   id: string;
   code: string;
@@ -578,6 +619,12 @@ export const labels: Record<string, string> = {
   PROMO_SUBSIDY: "Trợ giá khuyến mãi",
   PAYMENT_GATEWAY_FEE: "Phí cổng thanh toán",
   CLAIM_SUPPORT: "Bồi thường / hỗ trợ",
+  FUEL_AND_ENERGY: "Nhiên liệu & Năng lượng sạc",
+  FUEL: "Nhiên liệu (Xăng / Dầu)",
+  ELECTRIC_CHARGING: "Điện sạc xe",
+  LUBRICANT: "Dầu nhớt & Dung dịch",
+  SPARE_PARTS: "Phụ tùng & Vật tư",
+  CLEANING_SUPPLY: "Vật tư vệ sinh",
   OTHER: "Chi phí khác",
   IDENTITY: "CCCD / Hộ chiếu",
   DRIVER_LICENSE: "Giấy phép lái xe",
@@ -585,6 +632,7 @@ export const labels: Record<string, string> = {
   PENDING: "Chờ duyệt",
   APPROVED: "Đã duyệt",
   REJECTED: "Từ chối",
+  SUSPENDED: "Tạm ngưng",
   ONLINE: "Trực tuyến",
   OFFLINE: "Ngoại tuyến",
   BUSY: "Đang phục vụ",
@@ -649,7 +697,5 @@ export const roleNames: Record<string, string> = {
   CUSTOMER: "Khách thuê xe",
   OWNER: "Chủ xe đối tác",
   DRIVER: "Tài xế",
-  ADMIN: "Quản trị viên",
-  OPERATOR: "Điều hành viên",
-  SUPPORT: "Hỗ trợ khách hàng"
+  ADMIN: "Quản trị viên"
 };

@@ -1,4 +1,5 @@
 import { DriverOnlineStatus, PaymentStatus, Prisma, RentalStatus, VerificationStatus } from "@prisma/client";
+import bcrypt from "bcryptjs";
 import { prisma } from "../../config/prisma";
 import { emitAdmin, notifyRental } from "../../realtime/socket";
 import { ApiError } from "../../utils/api-error";
@@ -25,6 +26,71 @@ function pagination(query: { page: number; limit: number }) {
     skip: (query.page - 1) * query.limit,
     take: query.limit
   };
+}
+
+async function resolveOrCreatePartnerUserTx(
+  tx: Prisma.TransactionClient,
+  params: {
+    phone: string;
+    email?: string | null;
+    fullName: string;
+    passwordHash: string;
+    roleName: "OWNER" | "DRIVER";
+    roleLabel: string;
+  }
+) {
+  const phone = params.phone.trim();
+  const email = params.email?.trim().toLowerCase() || null;
+  const fullName = params.fullName.trim();
+
+  const existing = await tx.user.findUnique({
+    where: { phone },
+    include: { ownerProfile: true, driverProfile: true }
+  });
+  if (email) {
+    const emailConflict = await tx.user.findUnique({ where: { email }, select: { id: true } });
+    if (emailConflict && emailConflict.id !== existing?.id) {
+      throw new ApiError(409, "EMAIL_ALREADY_EXISTS", "Email da duoc su dung");
+    }
+  }
+
+  const targetRole = await tx.role.upsert({
+    where: { name: params.roleName },
+    create: { name: params.roleName, label: params.roleLabel },
+    update: {}
+  });
+
+  if (existing) {
+    await tx.userRole.upsert({
+      where: { userId_roleId: { userId: existing.id, roleId: targetRole.id } },
+      update: {},
+      create: { userId: existing.id, roleId: targetRole.id }
+    });
+    if (email && !existing.email) {
+      await tx.user.update({ where: { id: existing.id }, data: { email } });
+    }
+    return existing;
+  }
+
+  const customerRole = await tx.role.upsert({
+    where: { name: "CUSTOMER" },
+    create: { name: "CUSTOMER", label: "Khach thue xe" },
+    update: {}
+  });
+
+  return tx.user.create({
+    data: {
+      phone,
+      email,
+      fullName,
+      passwordHash: params.passwordHash,
+      roles: {
+        create: [{ roleId: customerRole.id }, { roleId: targetRole.id }]
+      },
+      customerProfile: { create: {} }
+    },
+    include: { ownerProfile: true, driverProfile: true }
+  });
 }
 
 export async function dashboard() {
@@ -193,6 +259,7 @@ export async function listUsers(query: ListQuery) {
       query.search
         ? {
             OR: [
+              { username: { contains: query.search } },
               { phone: { contains: query.search } },
               { fullName: { contains: query.search } },
               { email: { contains: query.search } }
@@ -211,6 +278,73 @@ export async function listUsers(query: ListQuery) {
     prisma.user.count({ where })
   ]);
   return { items, total, page: query.page, limit: query.limit };
+}
+
+export async function createUserByAdmin(
+  input: {
+    username: string;
+    fullName: string;
+    phone: string;
+    email?: string | null;
+    password: string;
+    roleName: "CUSTOMER" | "ADMIN";
+  },
+  actorId: string
+) {
+  const username = input.username.trim().toLowerCase();
+  const phone = input.phone.trim();
+  const email = input.email?.trim().toLowerCase() || null;
+
+  const conflict = await prisma.user.findFirst({
+    where: { OR: [{ username }, { phone }, ...(email ? [{ email }] : [])] },
+    select: { username: true, phone: true, email: true }
+  });
+  if (conflict) {
+    if (conflict.username === username) {
+      throw new ApiError(409, "USERNAME_ALREADY_EXISTS", "Ten tai khoan da duoc su dung");
+    }
+    if (conflict.phone === phone) {
+      throw new ApiError(409, "PHONE_ALREADY_EXISTS", "So dien thoai da duoc su dung");
+    }
+    throw new ApiError(409, "EMAIL_ALREADY_EXISTS", "Email da duoc su dung");
+  }
+
+  const passwordHash = await bcrypt.hash(input.password, 12);
+  const created = await prisma.$transaction(async (tx) => {
+    const role = await tx.role.upsert({
+      where: { name: input.roleName },
+      create: {
+        name: input.roleName,
+        label: input.roleName === "ADMIN" ? "Quan tri vien" : "Khach hang"
+      },
+      update: {}
+    });
+    const user = await tx.user.create({
+      data: {
+        username,
+        phone,
+        email,
+        fullName: input.fullName.trim(),
+        passwordHash,
+        roles: { create: { roleId: role.id } },
+        ...(input.roleName === "CUSTOMER" ? { customerProfile: { create: {} } } : {})
+      },
+      include: { roles: { include: { role: true } } }
+    });
+    await tx.auditLog.create({
+      data: {
+        actorId,
+        action: "USER_CREATED_BY_ADMIN",
+        entityType: "USER",
+        entityId: user.id,
+        metadata: { username, phone, roleName: input.roleName }
+      }
+    });
+    return user;
+  });
+
+  emitAdmin();
+  return created;
 }
 
 export async function updateUserStatus(id: string, status: "ACTIVE" | "LOCKED" | "DELETED", actorId: string) {
@@ -285,6 +419,75 @@ export async function rejectOwner(id: string, reason: string, actorId: string) {
   });
 }
 
+export async function updateOwner(
+  id: string,
+  input: {
+    fullName?: string;
+    phone?: string;
+    email?: string | null;
+    businessName?: string | null;
+    identityNumber?: string;
+    taxCode?: string | null;
+    taxProfileType?: "INDIVIDUAL" | "BUSINESS";
+    commissionRate?: number | null;
+  },
+  actorId: string
+) {
+  const existing = await prisma.ownerProfile.findUnique({
+    where: { id },
+    include: { user: true }
+  });
+  if (!existing) throw new ApiError(404, "OWNER_NOT_FOUND", "Khong tim thay chu xe");
+
+  const nextPhone = input.phone?.trim();
+  const nextEmail = input.email === undefined ? undefined : input.email?.trim().toLowerCase() || null;
+
+  if (nextPhone && nextPhone !== existing.user.phone) {
+    const conflict = await prisma.user.findUnique({ where: { phone: nextPhone }, select: { id: true } });
+    if (conflict) throw new ApiError(409, "PHONE_ALREADY_EXISTS", "So dien thoai da duoc su dung");
+  }
+  if (nextEmail && nextEmail !== existing.user.email) {
+    const conflict = await prisma.user.findUnique({ where: { email: nextEmail }, select: { id: true } });
+    if (conflict) throw new ApiError(409, "EMAIL_ALREADY_EXISTS", "Email da duoc su dung");
+  }
+
+  const userPatch = {
+    ...(input.fullName !== undefined ? { fullName: input.fullName.trim() } : {}),
+    ...(nextPhone !== undefined ? { phone: nextPhone } : {}),
+    ...(nextEmail !== undefined ? { email: nextEmail } : {})
+  };
+  const ownerPatch = {
+    ...(input.businessName !== undefined ? { businessName: input.businessName?.trim() || null } : {}),
+    ...(input.identityNumber !== undefined ? { identityNumber: input.identityNumber.trim() } : {}),
+    ...(input.taxCode !== undefined ? { taxCode: input.taxCode?.trim() || null } : {}),
+    ...(input.taxProfileType !== undefined ? { taxProfileType: input.taxProfileType } : {}),
+    ...(input.commissionRate !== undefined ? { commissionRate: input.commissionRate } : {})
+  };
+
+  const updated = await prisma.$transaction(async (tx) => {
+    if (Object.keys(userPatch).length) {
+      await tx.user.update({ where: { id: existing.userId }, data: userPatch });
+    }
+    const owner = await tx.ownerProfile.update({
+      where: { id },
+      data: ownerPatch,
+      include: { user: true, wallet: true, _count: { select: { vehicles: true, rentals: true } } }
+    });
+    await tx.auditLog.create({
+      data: {
+        actorId,
+        action: "OWNER_UPDATED",
+        entityType: "OWNER",
+        entityId: id,
+        metadata: { updatedFields: Object.keys(input) }
+      }
+    });
+    return owner;
+  });
+  emitAdmin();
+  return updated;
+}
+
 export async function listDrivers(query: ListQuery) {
   const where = {
     AND: [
@@ -319,6 +522,152 @@ export async function getDriver(id: string) {
   return driver;
 }
 
+export async function updateDriver(
+  id: string,
+  input: {
+    fullName?: string;
+    phone?: string;
+    email?: string | null;
+    licenseNumber?: string;
+    licenseClass?: string;
+    identityNumber?: string;
+    employmentType?: "COMPANY_STAFF" | "FREELANCE_PARTNER";
+    experienceYears?: number;
+    languages?: string | null;
+    transmissionSupported?: "AUTO" | "MANUAL" | "BOTH";
+    supportsPrivateDriver?: boolean;
+    privateHourlyRate?: number;
+    privateDailyRate?: number;
+    privateIntercityRate?: number;
+    bio?: string | null;
+  },
+  actorId: string
+) {
+  const existing = await prisma.driverProfile.findUnique({
+    where: { id },
+    include: { user: true }
+  });
+  if (!existing) throw new ApiError(404, "DRIVER_NOT_FOUND", "Khong tim thay tai xe");
+
+  const nextPhone = input.phone?.trim();
+  const nextEmail = input.email === undefined ? undefined : input.email?.trim().toLowerCase() || null;
+
+  if (nextPhone && nextPhone !== existing.user.phone) {
+    const conflict = await prisma.user.findUnique({ where: { phone: nextPhone }, select: { id: true } });
+    if (conflict) throw new ApiError(409, "PHONE_ALREADY_EXISTS", "So dien thoai da duoc su dung");
+  }
+  if (nextEmail && nextEmail !== existing.user.email) {
+    const conflict = await prisma.user.findUnique({ where: { email: nextEmail }, select: { id: true } });
+    if (conflict) throw new ApiError(409, "EMAIL_ALREADY_EXISTS", "Email da duoc su dung");
+  }
+
+  const userPatch = {
+    ...(input.fullName !== undefined ? { fullName: input.fullName.trim() } : {}),
+    ...(nextPhone !== undefined ? { phone: nextPhone } : {}),
+    ...(nextEmail !== undefined ? { email: nextEmail } : {})
+  };
+  const driverPatch = {
+    ...(input.licenseNumber !== undefined ? { licenseNumber: input.licenseNumber.trim() } : {}),
+    ...(input.licenseClass !== undefined ? { licenseClass: input.licenseClass.trim().toUpperCase() } : {}),
+    ...(input.identityNumber !== undefined ? { identityNumber: input.identityNumber.trim() } : {}),
+    ...(input.employmentType !== undefined ? { employmentType: input.employmentType } : {}),
+    ...(input.experienceYears !== undefined ? { experienceYears: input.experienceYears } : {}),
+    ...(input.languages !== undefined ? { languages: input.languages?.trim() || null } : {}),
+    ...(input.transmissionSupported !== undefined
+      ? { transmissionSupported: input.transmissionSupported }
+      : {}),
+    ...(input.supportsPrivateDriver !== undefined
+      ? { supportsPrivateDriver: input.supportsPrivateDriver }
+      : {}),
+    ...(input.privateHourlyRate !== undefined ? { privateHourlyRate: input.privateHourlyRate } : {}),
+    ...(input.privateDailyRate !== undefined ? { privateDailyRate: input.privateDailyRate } : {}),
+    ...(input.privateIntercityRate !== undefined ? { privateIntercityRate: input.privateIntercityRate } : {}),
+    ...(input.bio !== undefined ? { bio: input.bio?.trim() || null } : {})
+  };
+
+  const updated = await prisma.$transaction(async (tx) => {
+    if (Object.keys(userPatch).length) {
+      await tx.user.update({ where: { id: existing.userId }, data: userPatch });
+    }
+    const driver = await tx.driverProfile.update({
+      where: { id },
+      data: driverPatch,
+      include: { user: true, wallet: true, location: true }
+    });
+    await tx.auditLog.create({
+      data: {
+        actorId,
+        action: "DRIVER_UPDATED",
+        entityType: "DRIVER",
+        entityId: id,
+        metadata: { updatedFields: Object.keys(input) }
+      }
+    });
+    return driver;
+  });
+  emitAdmin();
+  return updated;
+}
+
+export async function createOwner(
+  input: {
+    fullName: string;
+    phone: string;
+    email?: string | null;
+    password?: string;
+    businessName?: string | null;
+    identityNumber: string;
+    taxCode?: string | null;
+    taxProfileType: "INDIVIDUAL" | "BUSINESS";
+    commissionRate?: number | null;
+    verificationStatus: "PENDING" | "APPROVED";
+  },
+  actorId: string
+) {
+  const passwordHash = await bcrypt.hash(input.password || "GoRent@1234", 12);
+  const createdOwner = await prisma.$transaction(async (tx) => {
+    const user = await resolveOrCreatePartnerUserTx(tx, {
+      phone: input.phone,
+      email: input.email,
+      fullName: input.fullName,
+      passwordHash,
+      roleName: "OWNER",
+      roleLabel: "Chu xe doi tac"
+    });
+    if (user.ownerProfile) {
+      throw new ApiError(409, "OWNER_PROFILE_EXISTS", "So dien thoai nay da co ho so chu xe");
+    }
+    const status =
+      input.verificationStatus === "APPROVED" ? VerificationStatus.APPROVED : VerificationStatus.PENDING;
+    const owner = await tx.ownerProfile.create({
+      data: {
+        userId: user.id,
+        businessName: input.businessName?.trim() || null,
+        identityNumber: input.identityNumber.trim(),
+        taxCode: input.taxCode?.trim() || null,
+        taxProfileType: input.taxProfileType,
+        commissionRate: input.commissionRate ?? 0.15,
+        verificationStatus: status,
+        approvedAt: status === VerificationStatus.APPROVED ? new Date() : null,
+        wallet: { create: {} }
+      },
+      include: { user: true, wallet: true, _count: { select: { vehicles: true, rentals: true } } }
+    });
+    await tx.auditLog.create({
+      data: {
+        actorId,
+        action: "OWNER_CREATED",
+        entityType: "OWNER",
+        entityId: owner.id,
+        metadata: { phone: user.phone, verificationStatus: status }
+      }
+    });
+    return owner;
+  });
+  emitAdmin();
+  return createdOwner;
+}
+
 export async function approveDriver(id: string, actorId: string) {
   return prisma.$transaction(async (tx) => {
     const updated = await tx.driverProfile.update({
@@ -331,6 +680,79 @@ export async function approveDriver(id: string, actorId: string) {
     });
     return updated;
   });
+}
+
+export async function createDriver(
+  input: {
+    fullName: string;
+    phone: string;
+    email?: string | null;
+    password?: string;
+    licenseNumber: string;
+    licenseClass: string;
+    identityNumber: string;
+    employmentType: "COMPANY_STAFF" | "FREELANCE_PARTNER";
+    experienceYears: number;
+    languages?: string | null;
+    transmissionSupported: "AUTO" | "MANUAL" | "BOTH";
+    supportsPrivateDriver: boolean;
+    privateHourlyRate: number;
+    privateDailyRate: number;
+    privateIntercityRate: number;
+    bio?: string | null;
+    verificationStatus: "PENDING" | "APPROVED";
+  },
+  actorId: string
+) {
+  const passwordHash = await bcrypt.hash(input.password || "GoRent@1234", 12);
+  const createdDriver = await prisma.$transaction(async (tx) => {
+    const user = await resolveOrCreatePartnerUserTx(tx, {
+      phone: input.phone,
+      email: input.email,
+      fullName: input.fullName,
+      passwordHash,
+      roleName: "DRIVER",
+      roleLabel: "Tai xe / Giao nhan"
+    });
+    if (user.driverProfile) {
+      throw new ApiError(409, "DRIVER_PROFILE_EXISTS", "So dien thoai nay da co ho so tai xe");
+    }
+    const status =
+      input.verificationStatus === "APPROVED" ? VerificationStatus.APPROVED : VerificationStatus.PENDING;
+    const driver = await tx.driverProfile.create({
+      data: {
+        userId: user.id,
+        licenseNumber: input.licenseNumber.trim(),
+        licenseClass: input.licenseClass.trim().toUpperCase(),
+        identityNumber: input.identityNumber.trim(),
+        employmentType: input.employmentType,
+        experienceYears: input.experienceYears,
+        languages: input.languages?.trim() || "Tiếng Việt",
+        transmissionSupported: input.transmissionSupported,
+        supportsPrivateDriver: input.supportsPrivateDriver,
+        privateHourlyRate: input.privateHourlyRate,
+        privateDailyRate: input.privateDailyRate,
+        privateIntercityRate: input.privateIntercityRate,
+        bio: input.bio?.trim() || null,
+        verificationStatus: status,
+        approvedAt: status === VerificationStatus.APPROVED ? new Date() : null,
+        wallet: { create: {} }
+      },
+      include: { user: true, wallet: true, location: true }
+    });
+    await tx.auditLog.create({
+      data: {
+        actorId,
+        action: "DRIVER_CREATED",
+        entityType: "DRIVER",
+        entityId: driver.id,
+        metadata: { phone: user.phone, verificationStatus: status }
+      }
+    });
+    return driver;
+  });
+  emitAdmin();
+  return createdDriver;
 }
 
 export async function rejectDriver(id: string, reason: string, actorId: string) {
@@ -373,30 +795,41 @@ export async function updateVehicleType(id: string, input: Prisma.VehicleTypeUpd
 }
 
 export async function createPlatformVehicle(input: any, actorId: string) {
-  const { imageUrl, ...data } = input;
+  const { imageUrl, ownerId, ownershipType, registrationStatus, ...data } = input;
+  const effectiveOwnership = ownerId ? "PARTNER" : (ownershipType ?? "PLATFORM");
+  if (effectiveOwnership === "PARTNER") {
+    if (!ownerId) {
+      throw new ApiError(400, "OWNER_REQUIRED", "Vui long chon chu xe doi tac");
+    }
+    const owner = await prisma.ownerProfile.findUnique({ where: { id: ownerId }, select: { id: true } });
+    if (!owner) {
+      throw new ApiError(404, "OWNER_NOT_FOUND", "Khong tim thay ho so chu xe");
+    }
+  }
   const resolved = resolvePointFromAddress(String(data.pickupAddress ?? ""));
   const created = await prisma.vehicle.create({
     data: {
       ...data,
       pickupLat: data.pickupLat ?? resolved.lat,
       pickupLng: data.pickupLng ?? resolved.lng,
-      ownershipType: "PLATFORM",
-      ownerId: null,
-      registrationStatus: "APPROVED",
+      ownershipType: effectiveOwnership,
+      ownerId: effectiveOwnership === "PARTNER" ? ownerId : null,
+      registrationStatus: registrationStatus ?? "APPROVED",
       isActive: true,
       ...(imageUrl ? { images: { create: { angle: "EXTERIOR", imageUrl, sortOrder: 0 } } } : {})
     },
-    include: { vehicleType: true, images: true }
+    include: { vehicleType: true, images: true, owner: { include: { user: true } } }
   });
   await prisma.auditLog.create({
     data: {
       actorId,
-      action: "PLATFORM_VEHICLE_CREATED",
+      action: effectiveOwnership === "PARTNER" ? "PARTNER_VEHICLE_CREATED" : "PLATFORM_VEHICLE_CREATED",
       entityType: "VEHICLE",
       entityId: created.id,
-      metadata: { plateNumber: created.plateNumber }
+      metadata: { plateNumber: created.plateNumber, ownershipType: effectiveOwnership }
     }
   });
+  emitAdmin();
   return created;
 }
 
@@ -412,7 +845,7 @@ export async function updatePlatformVehicle(id: string, input: any, actorId: str
       ...data,
       ...(resolvedCoords ? { pickupLat: resolvedCoords.lat, pickupLng: resolvedCoords.lng } : {})
     },
-    include: { vehicleType: true, images: true }
+    include: { vehicleType: true, images: true, owner: { include: { user: true } } }
   });
   await prisma.auditLog.create({
     data: { actorId, action: "VEHICLE_UPDATED", entityType: "VEHICLE", entityId: id }
@@ -625,14 +1058,35 @@ export async function cancelRental(id: string, reason: string, actorId: string) 
 }
 
 export async function listOperatingExpenses(query: {
+  search?: string;
   vehicleId?: string;
   category?: string;
   page: number;
   limit: number;
 }) {
+  const search = query.search?.trim();
   const where: Prisma.OperatingExpenseWhereInput = {
-    ...(query.vehicleId ? { vehicleId: query.vehicleId } : {}),
-    ...(query.category ? { category: query.category as never } : {})
+    AND: [
+      query.vehicleId ? { vehicleId: query.vehicleId } : {},
+      query.category ? { category: query.category as never } : {},
+      search
+        ? {
+            OR: [
+              { description: { contains: search } },
+              {
+                vehicle: {
+                  OR: [
+                    { plateNumber: { contains: search } },
+                    { brand: { contains: search } },
+                    { model: { contains: search } }
+                  ]
+                }
+              },
+              { rental: { bookingCode: { contains: search } } }
+            ]
+          }
+        : {}
+    ]
   };
   const [items, total, sum] = await Promise.all([
     prisma.operatingExpense.findMany({
@@ -685,7 +1139,26 @@ export async function deleteOperatingExpense(id: string, actorId: string) {
 }
 
 export async function listPayments(query: ListQuery) {
-  const where = { AND: [query.status ? { status: query.status as never } : {}] };
+  const search = query.search?.trim();
+  const where: Prisma.PaymentWhereInput = {
+    AND: [
+      query.status ? { status: query.status as never } : {},
+      search
+        ? {
+            OR: [
+              { paymentReference: { contains: search } },
+              { providerTransactionId: { contains: search } },
+              { rental: { bookingCode: { contains: search } } },
+              {
+                customer: {
+                  OR: [{ fullName: { contains: search } }, { phone: { contains: search } }]
+                }
+              }
+            ]
+          }
+        : {}
+    ]
+  };
   const [items, total] = await Promise.all([
     prisma.payment.findMany({
       where,

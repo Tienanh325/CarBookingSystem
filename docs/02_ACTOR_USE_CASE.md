@@ -1,6 +1,6 @@
 # Bước 02: Xác định Actor và Use Case
 
-> Tài liệu này phản ánh đầy đủ mô hình **Hệ thống Cho thuê Xe & Tài xế Trực tuyến Hợp nhất (GoRent)** hiện tại, bao gồm 2 nguồn xe (**Đội xe doanh nghiệp `PLATFORM`** & **Xe đối tác `PARTNER`**), 3 hình thức dịch vụ (**Tự lái `SELF_DRIVE`**, **Thuê xe kèm tài xế `WITH_DRIVER`**, **Thuê tài xế riêng lái xe của khách `DRIVER_ONLY`**) và cấu trúc phân quyền RBAC hiện hành (đã hợp nhất vai trò `ACCOUNTANT` vào `ADMIN`).
+> Tài liệu này phản ánh đầy đủ mô hình **Hệ thống Cho thuê Xe & Tài xế Trực tuyến Hợp nhất (GoRent)** hiện tại, bao gồm 2 nguồn xe (**Đội xe doanh nghiệp `PLATFORM`** & **Xe đối tác `PARTNER`**), 3 hình thức dịch vụ (**Tự lái `SELF_DRIVE`**, **Thuê xe kèm tài xế `WITH_DRIVER`**, **Thuê tài xế riêng lái xe của khách `DRIVER_ONLY`**) và cấu trúc phân quyền RBAC hiện hành (đã hợp nhất các vai trò `ACCOUNTANT`, `OPERATOR`, `SUPPORT` vào `ADMIN`).
 
 ---
 
@@ -14,9 +14,7 @@
 | **Customer** | Khách hàng sử dụng dịch vụ | Quản lý hồ sơ & địa chỉ, nộp hồ sơ KYC (CCCD/GPLX), nạp ví VietQR, đặt thuê xe (`SELF_DRIVE`, `WITH_DRIVER`) hoặc thuê tài xế riêng lái xe của mình (`DRIVER_ONLY`), thanh toán/đóng cọc, xác nhận Check-in (PIN) & Check-out, gia hạn, khiếu nại, hủy đơn/hoàn tiền, xem hóa đơn, đánh giá, chat, SOS & ticket hỗ trợ |
 | **Owner (`PARTNER`)** | Chủ xe đối tác trên sàn | Đăng ký đối tác (`INDIVIDUAL` / `BUSINESS`), đăng & cấu hình xe đối tác (giá, cọc, chế độ thuê, giao tận nơi), upload ảnh & giấy tờ xe, khóa lịch bận/bảo dưỡng, duyệt/từ chối đơn thuê, duyệt gia hạn thuê, lập biên bản Check-in/Check-out, theo dõi ví 4 bucket, thuế khấu trừ hộ & rút tiền |
 | **Driver** | Tài xế lái thuê / Tài xế riêng / Nhân viên giao nhận | Đăng ký tài xế (`COMPANY_STAFF` / `FREELANCE_PARTNER`), upload hồ sơ giấy tờ (CCCD/GPLX), bật/tắt trạng thái trực tuyến & cập nhật GPS, nhận lịch phân công (`WITH_DRIVER`, `DRIVER_ONLY` hoặc `DELIVERY`), lập biên bản Check-in/Check-out, xem thu nhập, thuế khấu trừ hộ & rút tiền |
-| **Admin** | Quản trị viên hệ thống (bao gồm nghiệp vụ Tài chính & Kế toán) | Toàn quyền hệ thống: quản trị loại xe & đội xe công ty (`PLATFORM`), duyệt Chủ xe / Xe đối tác / Tài xế / KYC khách, điều phối đơn & gán tài xế, phân xử tranh chấp, cấu hình thuế (`TaxRule`), phụ phí (`SurchargeRule`), khuyến mãi (`Promotion`), quản lý chi phí vận hành (`OperatingExpense`), đối soát VietQR, duyệt hoàn tiền/rút tiền, xem Dashboard Lãi/Lỗ, xuất báo cáo CSV, quản lý người dùng, RBAC & Audit Log |
-| **Operator** | Điều phối viên vận hành | Truy cập cổng điều hành theo phân quyền RBAC: xem Dashboard, giám sát & điều phối đơn thuê, gán tài xế (`WITH_DRIVER`, `DRIVER_ONLY`, `DELIVERY`), hỗ trợ Check-in/Check-out, phân xử tranh chấp Check-out, duyệt KYC khách & xe/giấy tờ xe đối tác, cập nhật bối cảnh thời tiết phụ phí và xử lý cảnh báo SOS |
-| **Support** | Chăm sóc khách hàng | Truy cập cổng điều hành theo phân quyền RBAC: xem danh sách người dùng & đơn thuê, duyệt hồ sơ KYC khách thuê, xử lý Ticket hỗ trợ (trao đổi, cập nhật trạng thái/độ ưu tiên), tiếp nhận & xử lý cảnh báo SOS, tra cứu Audit Log |
+| **Admin** | Quản trị viên hệ thống (bao gồm Vận hành, CSKH & Tài chính/Kế toán) | Toàn quyền hệ thống: quản trị loại xe & đội xe công ty (`PLATFORM`), duyệt Chủ xe / Xe đối tác / Tài xế / KYC khách, điều phối đơn & gán tài xế, phân xử tranh chấp, xử lý Ticket hỗ trợ & SOS, cấu hình thuế (`TaxRule`), phụ phí (`SurchargeRule`), khuyến mãi (`Promotion`), quản lý chi phí vận hành (`OperatingExpense`), đối soát VietQR, duyệt hoàn tiền/rút tiền, xem Dashboard Lãi/Lỗ, xuất báo cáo CSV, quản lý người dùng, RBAC & Audit Log |
 
 ### 1.2. Tác nhân hệ thống & bên thứ ba (System / External Actors)
 
@@ -79,27 +77,27 @@
 | --- | --- | --- | --- |
 | **UC-D01** | Đăng ký & Quản lý hồ sơ, Giấy tờ Tài xế | Object Storage / Admin | Nộp thông tin CCCD, số/hạng GPLX, chọn hình thức hợp tác (`COMPANY_STAFF` / `FREELANCE_PARTNER`), upload giấy tờ qua S3 signed URL; quản lý cấu hình phục vụ lái xe riêng (`DRIVER_ONLY`: kinh nghiệm, ngôn ngữ, loại hộp số, bảng giá theo giờ/ngày/liên tỉnh) |
 | **UC-D02** | Bật sẵn sàng & Cập nhật vị trí thời gian thực | Realtime | Bật/tắt trạng thái `ONLINE` / `OFFLINE` (yêu cầu hồ sơ đã duyệt); gửi cập nhật tọa độ (`lat`, `lng`, `heading`, `speed`) lưu `DriverLocation` & `RentalLocationPoint` |
-| **UC-D03** | Nhận lịch phân công & Di chuyển tới điểm hẹn | Operator / Notification | Xem danh sách nhiệm vụ (`WITH_DRIVER`, `DRIVER_ONLY`, `DELIVERY`), xác nhận nhận nhiệm vụ (`accept` → `DRIVER_ASSIGNED`) và báo đang di chuyển tới điểm giao/đón (`heading` → `READY_FOR_HANDOVER`) |
+| **UC-D03** | Nhận lịch phân công & Di chuyển tới điểm hẹn | Admin / Notification | Xem danh sách nhiệm vụ (`WITH_DRIVER`, `DRIVER_ONLY`, `DELIVERY`), xác nhận nhận nhiệm vụ (`accept` → `DRIVER_ASSIGNED`) và báo đang di chuyển tới điểm giao/đón (`heading` → `READY_FOR_HANDOVER`) |
 | **UC-D04** | Thực hiện Check-in / Check-out tại hiện trường | Object Storage / Realtime | Chụp ảnh hiện trạng (xe sàn, xe giao tận nơi, hoặc xe của khách đối với `DRIVER_ONLY`), nhập ODO, nhiên liệu, xác minh PIN Check-in và lập biên bản Check-out / đề xuất phát sinh |
 | **UC-D05** | Liên lạc & An toàn chuyến đi | Realtime / Safety | Chat với khách hàng trong đơn thuê và phát cảnh báo SOS khi xảy ra sự cố trên đường |
 | **UC-D06** | Xem thu nhập, Ví & Rút tiền | Admin | Theo dõi thu nhập, ví 4 bucket (`DriverWallet`), thuế khấu trừ hộ (`FREELANCE_PARTNER`) và tạo yêu cầu rút tiền (`WithdrawalRequest`) |
 
 ---
 
-## 6. Use Case cho Admin / Operator / Support (Cổng Điều hành)
+## 6. Use Case cho Admin (Cổng Quản trị & Điều hành)
 
 | Mã | Use Case | Actor được phép | Kết quả |
 | --- | --- | --- | --- |
-| **UC-A01** | Xem Dashboard tổng quan & Lãi/Lỗ | Admin, Operator | Theo dõi số lượng người dùng, chủ xe, tài xế, đội xe, trạng thái đơn, GMV, Tiền cọc giữ hộ, Doanh thu Sàn, Chi phí vận hành/trợ giá, Lợi nhuận ròng & biểu đồ 7 ngày |
-| **UC-A02** | Quản trị Loại xe & Đội xe công ty (`PLATFORM`) | Admin *(CRUD)*, Operator *(Xem)* | CRUD `VehicleType` (hạng bằng yêu cầu, giá/cọc mặc định), CRUD xe thuộc sở hữu công ty `PLATFORM` |
-| **UC-A03** | Duyệt Chủ xe đối tác, Tài xế & Tài liệu (giấy tờ xe/tài xế) | Admin *(Duyệt)*, Operator *(Xem; hoặc duyệt nếu được cấp quyền `documents.review`)* | Xem link tải bảo mật, phê duyệt hoặc từ chối `OwnerProfile`, `DriverProfile`, `DriverDocument` và `VehicleDocument` (kèm lý do từ chối) |
-| **UC-A04** | Duyệt KYC Khách hàng & Xe đối tác (`PARTNER`) | Admin, Operator *(Cả hai)*; Support *(KYC)* | Phê duyệt hoặc từ chối hồ sơ CCCD/GPLX khách thuê và xe đối tác `PARTNER` |
-| **UC-A05** | Điều phối đơn thuê, Gán tài xế & Xử lý tranh chấp | Admin, Operator *(Xử lý)*; Support *(Xem)* | Lọc đơn theo trạng thái/nguồn xe/chế độ thuê (`SELF_DRIVE`/`WITH_DRIVER`/`DRIVER_ONLY`), gán tài xế khả dụng, Check-in/Check-out thay mặt sàn, phân xử tranh chấp Check-out (`DISPUTED` → chốt hoặc miễn khoản phạt) và hủy đơn điều hành |
-| **UC-A06** | Cấu hình Thuế, Phụ phí, Thời tiết & Khuyến mãi | Admin *(CRUD)*; Operator *(Xem & đổi thời tiết)* | Quản lý `TaxRule` (VAT đầu ra, thuế khấu trừ hộ đối tác/tài xế), `SurchargeRule` (cuối tuần, lễ, ngoài giờ, thời tiết…), `PricingContext` (trạng thái thời tiết toàn sàn) và `Promotion` (chia sẻ chi phí `PLATFORM`/`PARTNER`/`SPLIT`) |
+| **UC-A01** | Xem Dashboard tổng quan & Lãi/Lỗ | Admin | Theo dõi số lượng người dùng, chủ xe, tài xế, đội xe, trạng thái đơn, GMV, Tiền cọc giữ hộ, Doanh thu Sàn, Chi phí vận hành/trợ giá, Lợi nhuận ròng & biểu đồ 7 ngày |
+| **UC-A02** | Quản trị Loại xe & Đội xe công ty (`PLATFORM`) | Admin | CRUD `VehicleType` (hạng bằng yêu cầu, giá/cọc mặc định), CRUD xe thuộc sở hữu công ty `PLATFORM` |
+| **UC-A03** | Duyệt Chủ xe đối tác, Tài xế & Tài liệu (giấy tờ xe/tài xế) | Admin | Xem link tải bảo mật, phê duyệt hoặc từ chối `OwnerProfile`, `DriverProfile`, `DriverDocument` và `VehicleDocument` (kèm lý do từ chối) |
+| **UC-A04** | Duyệt KYC Khách hàng & Xe đối tác (`PARTNER`) | Admin | Phê duyệt hoặc từ chối hồ sơ CCCD/GPLX khách thuê và xe đối tác `PARTNER` |
+| **UC-A05** | Điều phối đơn thuê, Gán tài xế & Xử lý tranh chấp | Admin | Lọc đơn theo trạng thái/nguồn xe/chế độ thuê (`SELF_DRIVE`/`WITH_DRIVER`/`DRIVER_ONLY`), gán tài xế khả dụng, Check-in/Check-out thay mặt sàn, phân xử tranh chấp Check-out (`DISPUTED` → chốt hoặc miễn khoản phạt) và hủy đơn điều hành |
+| **UC-A06** | Cấu hình Thuế, Phụ phí, Thời tiết & Khuyến mãi | Admin | Quản lý `TaxRule` (VAT đầu ra, thuế khấu trừ hộ đối tác/tài xế), `SurchargeRule` (cuối tuần, lễ, ngoài giờ, thời tiết…), `PricingContext` (trạng thái thời tiết toàn sàn) và `Promotion` (chia sẻ chi phí `PLATFORM`/`PARTNER`/`SPLIT`) |
 | **UC-A07** | Quản lý Chi phí vận hành (`OperatingExpense`) | Admin | Ghi nhận và xóa chi phí bảo dưỡng, bảo hiểm, đăng kiểm, sửa chữa, vệ sinh, bãi đỗ, cổng thanh toán để tính lãi ròng thực tế |
 | **UC-A08** | Đối soát VietQR, Duyệt Hoàn tiền/Rút tiền & Báo cáo | Admin | Chạy đối soát (`ReconciliationRun`), xử lý sai lệch (`REVIEW_REQUIRED`), duyệt/từ chối `RefundRequest` & `WithdrawalRequest`, xem thanh toán và xuất báo cáo `finance.csv` |
-| **UC-A09** | Xử lý Ticket hỗ trợ & Cảnh báo SOS | Support, Admin *(Ticket & SOS)*; Operator *(SOS)* | Tiếp nhận, trao đổi và đóng `SupportTicket`; xác nhận (`ACKNOWLEDGED`) và xử lý hoàn tất (`RESOLVED`) các `SosAlert` |
-| **UC-A10** | Quản lý Người dùng, Phân quyền RBAC & Audit Log | Admin *(Toàn quyền)*; Support *(Xem User & Audit)* | Khóa/mở khóa tài khoản `User`, gán role cho người dùng, cấu hình ma trận `RolePermission` và tra cứu nhật ký `AuditLog` |
+| **UC-A09** | Xử lý Ticket hỗ trợ & Cảnh báo SOS | Admin | Tiếp nhận, trao đổi và đóng `SupportTicket`; xác nhận (`ACKNOWLEDGED`) và xử lý hoàn tất (`RESOLVED`) các `SosAlert` |
+| **UC-A10** | Quản lý Người dùng, Phân quyền RBAC & Audit Log | Admin | Khóa/mở khóa tài khoản `User`, gán role cho người dùng, cấu hình ma trận `RolePermission` và tra cứu nhật ký `AuditLog` |
 
 ---
 
@@ -118,12 +116,9 @@ flowchart LR
     Driver([Driver]) --> UC_DriverOps["Hồ sơ & Giấy tờ / Bật Online & GPS / Nhận lịch lái & Giao xe"]
     Driver --> UC_DriverTrip["Check-in & Check-out / Chat & SOS / Ví & Rút tiền"]
 
-    Operator([Operator]) --> UC_Ops["Dashboard / Duyệt KYC & Xe / Gán tài xế / Tranh chấp / SOS"]
-    Support([Support]) --> UC_Supp["Duyệt KYC / Ticket hỗ trợ / Cảnh báo SOS / Audit Log"]
-    Admin([Admin]) --> UC_Ops
-    Admin --> UC_Supp
+    Admin([Admin]) --> UC_Ops["Dashboard / Duyệt KYC & Xe / Gán tài xế / Tranh chấp / Ticket & SOS"]
     Admin --> UC_AdminCore["Đội xe sàn / Duyệt đối tác & Tài xế / Thuế, Phụ phí, KM / Chi phí"]
-    Admin --> UC_AdminFin["Đối soát VietQR / Duyệt Hoàn & Rút tiền / Báo cáo Lãi-Lỗ / RBAC"]
+    Admin --> UC_AdminFin["Đối soát VietQR / Duyệt Hoàn & Rút tiền / Báo cáo Lãi-Lỗ / RBAC & Audit"]
 
     UC_Booking --> ExtPay([Payment Gateway / VietQR])
     UC_OwnerFleet --> ExtS3([Object Storage S3])
@@ -139,51 +134,51 @@ Hệ thống áp dụng phân quyền kết hợp giữa **Vai trò (`Role`)** v
 
 ### 8.1. Ma trận theo nhóm chức năng chính
 
-| Nhóm chức năng | Guest | Customer | Owner | Driver | Support | Operator | Admin |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Xem danh mục xe, tài xế riêng trống & ước tính giá | Có | Có | Có *(vai trò khách)* | Có *(vai trò khách)* | Không | Không | Có *(kiểm tra portal)* |
-| Nộp KYC, nạp ví, đặt thuê (`SELF_DRIVE` / `WITH_DRIVER` / `DRIVER_ONLY`), gia hạn, hủy, đánh giá | Không | Có | Không *(trừ khi có role `CUSTOMER`)* | Không *(trừ khi có role `CUSTOMER`)* | Không | Không | Có *(kiểm tra portal)* |
-| Đăng ký đối tác, quản lý xe `PARTNER`, lịch bận, duyệt đơn/gia hạn & rút ví Owner | Không | Đăng ký mới | Có | Không | Không | Không | Có *(toàn sàn)* |
-| Đăng ký tài xế, nhận lịch (`WITH_DRIVER` / `DRIVER_ONLY` / `DELIVERY`), cập nhật GPS & rút ví Driver | Không | Đăng ký mới | Không | Có | Không | Không | Có *(toàn sàn)* |
-| Chat trong đơn, SOS, Ticket hỗ trợ cá nhân | Không | Có | Có | Có | Xử lý Ticket & SOS | Xử lý SOS | Có |
-| Dashboard vận hành & tài chính | Không | Không | Không | Không | Không | Có *(vận hành)* | Có *(đầy đủ Lãi/Lỗ)* |
-| Quản lý `VehicleType` & đội xe công ty (`PLATFORM`) | Không | Không | Không | Không | Không | Xem | Có |
-| Duyệt `Owner` & `Driver` (và giấy tờ tài xế) | Không | Không | Không | Không | Không | Xem | Có |
-| Duyệt KYC Khách thuê | Không | Không | Không | Không | Có | Có | Có |
-| Duyệt xe `PARTNER` | Không | Không | Không | Không | Không | Có | Có |
-| Duyệt giấy tờ xe & tài xế (`documents.review`) | Không | Không | Không | Không | Không | Xem *(mặc định)* | Có |
-| Điều phối đơn, gán tài xế, Check-in/Check-out thay sàn, phân xử tranh chấp | Không | Không | Xe của mình | Chuyến được gán | Xem đơn | Có | Có |
-| Cấu hình `TaxRule`, `SurchargeRule`, `Promotion` & `OperatingExpense` | Không | Không | Giá xe riêng | Không | Không | Đổi thời tiết / Xem phụ phí | Có |
-| Đối soát VietQR, duyệt hoàn tiền/rút tiền & xuất báo cáo `finance.csv` | Không | Không | Không | Không | Không | Không | Có |
-| Quản lý người dùng (khóa/mở), ma trận RBAC & Audit Log | Không | Không | Không | Không | Xem User & Audit | Không | Có |
+| Nhóm chức năng | Guest | Customer | Owner | Driver | Admin |
+| --- | --- | --- | --- | --- | --- |
+| Xem danh mục xe, tài xế riêng trống & ước tính giá | Có | Có | Có *(vai trò khách)* | Có *(vai trò khách)* | Có *(kiểm tra portal)* |
+| Nộp KYC, nạp ví, đặt thuê (`SELF_DRIVE` / `WITH_DRIVER` / `DRIVER_ONLY`), gia hạn, hủy, đánh giá | Không | Có | Không *(trừ khi có role `CUSTOMER`)* | Không *(trừ khi có role `CUSTOMER`)* | Có *(kiểm tra portal)* |
+| Đăng ký đối tác, quản lý xe `PARTNER`, lịch bận, duyệt đơn/gia hạn & rút ví Owner | Không | Đăng ký mới | Có | Không | Có *(toàn sàn)* |
+| Đăng ký tài xế, nhận lịch (`WITH_DRIVER` / `DRIVER_ONLY` / `DELIVERY`), cập nhật GPS & rút ví Driver | Không | Đăng ký mới | Không | Có | Có *(toàn sàn)* |
+| Chat trong đơn, SOS, Ticket hỗ trợ cá nhân | Không | Có | Có | Có | Có *(toàn quyền xử lý)* |
+| Dashboard vận hành & tài chính | Không | Không | Không | Không | Có *(đầy đủ Lãi/Lỗ)* |
+| Quản lý `VehicleType` & đội xe công ty (`PLATFORM`) | Không | Không | Không | Không | Có |
+| Duyệt `Owner` & `Driver` (và giấy tờ tài xế) | Không | Không | Không | Không | Có |
+| Duyệt KYC Khách thuê | Không | Không | Không | Không | Có |
+| Duyệt xe `PARTNER` | Không | Không | Không | Không | Có |
+| Duyệt giấy tờ xe & tài xế (`documents.review`) | Không | Không | Không | Không | Có |
+| Điều phối đơn, gán tài xế, Check-in/Check-out thay sàn, phân xử tranh chấp | Không | Không | Xe của mình | Chuyến được gán | Có |
+| Cấu hình `TaxRule`, `SurchargeRule`, `Promotion` & `OperatingExpense` | Không | Không | Giá xe riêng | Không | Có |
+| Đối soát VietQR, duyệt hoàn tiền/rút tiền & xuất báo cáo `finance.csv` | Không | Không | Không | Không | Có |
+| Quản lý người dùng (khóa/mở), ma trận RBAC & Audit Log | Không | Không | Không | Không | Có |
 
-### 8.2. Danh mục 24 Permission mặc định trong cổng điều hành (`Admin` / `Operator` / `Support`)
+### 8.2. Danh mục 24 Permission mặc định trong cổng điều hành (`Admin`)
 
-| Permission Key | Mô tả | `ADMIN` | `OPERATOR` | `SUPPORT` |
-| --- | --- | :---: | :---: | :---: |
-| `dashboard.view` | Xem dashboard | x | x | — |
-| `rentals.view` | Xem đơn thuê xe | x | x | x |
-| `rentals.manage` | Điều phối & xử lý đơn thuê | x | x | — |
-| `owners.view` | Xem chủ xe đối tác | x | x | — |
-| `owners.review` | Duyệt chủ xe đối tác | x | — | — |
-| `drivers.view` | Xem tài xế | x | x | — |
-| `drivers.review` | Duyệt tài xế | x | — | — |
-| `kyc.view` | Xem hồ sơ KYC khách thuê | x | x | x |
-| `kyc.review` | Duyệt hồ sơ KYC khách thuê | x | x | x |
-| `documents.view` | Xem tài liệu | x | x | — |
-| `documents.review` | Duyệt tài liệu | x | — | — |
-| `vehicles.view` | Xem phương tiện | x | x | — |
-| `vehicles.review` | Duyệt phương tiện | x | x | — |
-| `finance.view` | Xem tài chính | x | — | — |
-| `finance.manage` | Quản lý tài chính | x | — | — |
-| `taxes.manage` | Quản lý cấu hình thuế | x | — | — |
-| `expenses.manage` | Quản lý chi phí vận hành | x | — | — |
-| `support.manage` | Xử lý hỗ trợ | x | — | x |
-| `safety.manage` | Xử lý SOS | x | x | x |
-| `users.view` | Xem người dùng | x | — | x |
-| `users.manage` | Quản lý người dùng | x | — | — |
-| `pricing.manage` | Quản lý giá, phụ phí và khuyến mãi | x | — | — |
-| `access.manage` | Quản lý phân quyền | x | — | — |
-| `audit.view` | Xem audit log | x | — | x |
+| Permission Key | Mô tả | `ADMIN` |
+| --- | --- | :---: |
+| `dashboard.view` | Xem dashboard | x |
+| `rentals.view` | Xem đơn thuê xe | x |
+| `rentals.manage` | Điều phối & xử lý đơn thuê | x |
+| `owners.view` | Xem chủ xe đối tác | x |
+| `owners.review` | Duyệt chủ xe đối tác | x |
+| `drivers.view` | Xem tài xế | x |
+| `drivers.review` | Duyệt tài xế | x |
+| `kyc.view` | Xem hồ sơ KYC khách thuê | x |
+| `kyc.review` | Duyệt hồ sơ KYC khách thuê | x |
+| `documents.view` | Xem tài liệu | x |
+| `documents.review` | Duyệt tài liệu | x |
+| `vehicles.view` | Xem phương tiện | x |
+| `vehicles.review` | Duyệt phương tiện | x |
+| `finance.view` | Xem tài chính | x |
+| `finance.manage` | Quản lý tài chính | x |
+| `taxes.manage` | Quản lý cấu hình thuế | x |
+| `expenses.manage` | Quản lý chi phí vận hành | x |
+| `support.manage` | Xử lý hỗ trợ | x |
+| `safety.manage` | Xử lý SOS | x |
+| `users.view` | Xem người dùng | x |
+| `users.manage` | Quản lý người dùng | x |
+| `pricing.manage` | Quản lý giá, phụ phí và khuyến mãi | x |
+| `access.manage` | Quản lý phân quyền | x |
+| `audit.view` | Xem audit log | x |
 
-> *Lưu ý: Quyền của `OPERATOR` và `SUPPORT` có thể được `ADMIN` tùy biến trực tiếp trên giao diện Quản lý phân quyền (`/api/admin/access/roles/:id/permissions`).*
+> *Lưu ý: Quyền chi tiết của từng vai trò có thể được `ADMIN` cấu hình trên giao diện Quản lý phân quyền (`/api/admin/access/roles/:id/permissions`).*

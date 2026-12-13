@@ -58,15 +58,41 @@ export async function documentDownload(userId: string, id: string, staff = false
 
 export async function listAllAssets(
   kind: "documents" | "vehicles" | "vehicle-documents",
-  query: { status?: string; page: number; limit: number }
+  query: {
+    search?: string;
+    status?: string;
+    ownershipType?: "PLATFORM" | "PARTNER";
+    page: number;
+    limit: number;
+  }
 ) {
   const skip = (query.page - 1) * query.limit;
+  const search = query.search?.trim();
   if (kind === "documents") {
     await prisma.driverDocument.updateMany({
       where: { expiresAt: { lt: new Date() }, status: "APPROVED" },
       data: { status: "EXPIRED" }
     });
-    const where = query.status ? { status: query.status as never } : {};
+    const where = {
+      AND: [
+        query.status ? { status: query.status as never } : {},
+        search
+          ? {
+              OR: [
+                { originalName: { contains: search } },
+                { type: { contains: search } },
+                {
+                  driver: {
+                    user: {
+                      OR: [{ fullName: { contains: search } }, { phone: { contains: search } }]
+                    }
+                  }
+                }
+              ]
+            }
+          : {}
+      ]
+    };
     const [items, total] = await Promise.all([
       prisma.driverDocument.findMany({
         where,
@@ -99,7 +125,34 @@ export async function listAllAssets(
     return { items, total, page: query.page, limit: query.limit };
   }
 
-  const where = query.status ? { registrationStatus: query.status as never } : {};
+  const where = {
+    AND: [
+      query.status ? { registrationStatus: query.status as never } : {},
+      query.ownershipType ? { ownershipType: query.ownershipType } : {},
+      search
+        ? {
+            OR: [
+              { plateNumber: { contains: search } },
+              { brand: { contains: search } },
+              { model: { contains: search } },
+              { pickupAddress: { contains: search } },
+              {
+                owner: {
+                  OR: [
+                    { businessName: { contains: search } },
+                    {
+                      user: {
+                        OR: [{ fullName: { contains: search } }, { phone: { contains: search } }]
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        : {}
+    ]
+  };
   const [items, total] = await Promise.all([
     prisma.vehicle.findMany({
       where,

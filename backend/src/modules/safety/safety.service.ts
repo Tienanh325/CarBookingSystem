@@ -6,7 +6,7 @@ import { ApiError } from "../../utils/api-error";
 import { createNotification } from "../notifications/notification.service";
 import { emitAdmin, emitToRental } from "../../realtime/socket";
 
-const staffRoles: RoleName[] = ["ADMIN", "OPERATOR", "SUPPORT"];
+const staffRoles: RoleName[] = ["ADMIN"];
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 
 async function rentalAccess(rentalId: string, userId: string, roles: RoleName[], staff = false) {

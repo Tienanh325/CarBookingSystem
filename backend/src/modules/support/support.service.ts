@@ -5,7 +5,7 @@ import { ApiError } from "../../utils/api-error";
 import { createNotification } from "../notifications/notification.service";
 import { emitAdmin, emitToUser } from "../../realtime/socket";
 
-const staff = (roles: RoleName[]) => roles.some((role) => ["ADMIN", "SUPPORT", "OPERATOR"].includes(role));
+const staff = (roles: RoleName[]) => roles.includes("ADMIN");
 
 async function profileIdsFor(userId: string) {
   const [driver, owner] = await Promise.all([

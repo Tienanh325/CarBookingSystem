@@ -166,5 +166,5 @@ Kế thừa và mở rộng các bất biến từ thiết kế ví 4 bucket hi�
 1. `availableBalance >= 0`, `heldBalance >= 0`, `pendingSettlement >= 0`, `platformReceivable >= 0` cho cả `CustomerWallet`, `OwnerWallet`, `DriverWallet`.
 2. Tổng `depositHeld` đang giữ không bao giờ được cộng vào `GrossRevenue` hoặc `NetRevenue`.
 3. Mọi khoản phát sinh Check-out (`RentalExtraCharge`) đều phải gắn nguồn gốc (chỉ số ODO/nhiên liệu, ảnh biên bản, hoặc chứng từ) và trạng thái xác nhận trước khi chốt `COMPLETED`.
-4. Nếu khách khiếu nại khoản phát sinh (`DISPUTED`), khoản tiền cọc tương ứng **tiếp tục giữ ở `heldBalance`** cho tới khi Admin/Operator phân xử, phần cọc không tranh chấp vẫn giải phóng bình thường.
+4. Nếu khách khiếu nại khoản phát sinh (`DISPUTED`), khoản tiền cọc tương ứng **tiếp tục giữ ở `heldBalance`** cho tới khi Admin phân xử, phần cọc không tranh chấp vẫn giải phóng bình thường.
 5. Mọi biến động ví, tính thuế, hoàn cọc, duyệt chi phí vận hành và xuất báo cáo đều phải ghi đồng bộ vào `audit_logs` trong cùng một database `$transaction`.

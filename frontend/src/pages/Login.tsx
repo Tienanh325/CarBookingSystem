@@ -7,12 +7,17 @@ import { Feedback } from "../components/LiveUI";
 import { SiteFooter } from "../components/SiteFooter";
 
 type AuthMode = "login" | "register" | "forgot" | "reset";
+type LoginPortalTab = "CUSTOMER" | "ADMIN";
 
 export function LoginPage() {
   const [search] = useSearchParams();
   const resetToken = search.get("resetToken") ?? "";
   const initialMode = search.get("mode") === "register" ? "register" : resetToken ? "reset" : "login";
+  const initialPortal: LoginPortalTab = search.get("portal") === "admin" ? "ADMIN" : "CUSTOMER";
   const [mode, setMode] = useState<AuthMode>(initialMode);
+  const [portalTab, setPortalTab] = useState<LoginPortalTab>(initialPortal);
+  const [identifier, setIdentifier] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -23,6 +28,19 @@ export function LoginPage() {
     setMode(next);
     setError("");
     setNotice("");
+  }
+
+  function fillDemoCredentials(target: LoginPortalTab) {
+    setPortalTab(target);
+    setError("");
+    setNotice("");
+    if (target === "ADMIN") {
+      setIdentifier("admin");
+      setLoginPassword("Admin@123456");
+    } else {
+      setIdentifier("khachhang");
+      setLoginPassword("Customer@123");
+    }
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -57,7 +75,9 @@ export function LoginPage() {
       }
 
       if (mode === "register") {
+        const usernameVal = String(form.get("username") || "").trim();
         const session = await mutate<AuthResult>("/auth/register", {
+          ...(usernameVal ? { username: usernameVal } : {}),
           phone: String(form.get("phone")).trim(),
           email: String(form.get("email") || "").trim() || undefined,
           fullName: String(form.get("fullName")).trim(),
@@ -70,13 +90,17 @@ export function LoginPage() {
         return;
       }
 
+      const loginId = identifier.trim() || String(form.get("phoneOrEmail") || "").trim();
+      const loginPwd = loginPassword || String(form.get("password") || "");
       const session = await mutate<AuthResult>("/auth/login", {
-        phone: String(form.get("phoneOrEmail")).trim(),
-        password: String(form.get("password"))
+        identifier: loginId,
+        password: loginPwd,
+        ...(portalTab === "ADMIN" ? { portal: "ADMIN" } : {})
       });
       saveSession(session);
-      if (canAccessOperationsPortal(session.user.roles, session.user.permissions)) navigate("/admin");
-      else if (session.user.roles.includes("OWNER")) navigate("/owner");
+      if (portalTab === "ADMIN" || canAccessOperationsPortal(session.user.roles, session.user.permissions)) {
+        navigate("/admin");
+      } else if (session.user.roles.includes("OWNER")) navigate("/owner");
       else if (session.user.roles.includes("DRIVER")) navigate("/driver");
       else navigate("/customer");
     } catch (caught) {
@@ -182,22 +206,107 @@ export function LoginPage() {
               </span>
               <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold mt-1">
                 {mode === "register"
-                  ? "Tạo tài khoản GoRent"
+                  ? "Tạo tài khoản Khách hàng GoRent"
                   : mode === "forgot"
                     ? "Quên mật khẩu"
                     : mode === "reset"
                       ? "Đặt lại mật khẩu mới"
-                      : "Đăng nhập hệ thống"}
+                      : portalTab === "ADMIN"
+                        ? "Đăng nhập Quản trị Admin"
+                        : "Đăng nhập Khách hàng & Thành viên"}
               </h2>
             </div>
+
+            {mode === "login" && (
+              <div className="mb-5 space-y-3">
+                <div
+                  role="tablist"
+                  aria-label="Chọn cổng đăng nhập"
+                  className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-surface-container"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={portalTab === "CUSTOMER"}
+                    onClick={() => {
+                      setPortalTab("CUSTOMER");
+                      setError("");
+                    }}
+                    className={`py-2.5 px-3 rounded-lg text-sm font-semibold transition-all cursor-pointer flex items-center justify-center gap-2 ${
+                      portalTab === "CUSTOMER"
+                        ? "bg-surface-container-lowest text-on-surface shadow-sm"
+                        : "text-on-surface-variant hover:text-on-surface"
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-[18px]">person</span>
+                    <span>Khách hàng</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={portalTab === "ADMIN"}
+                    onClick={() => {
+                      setPortalTab("ADMIN");
+                      setError("");
+                    }}
+                    className={`py-2.5 px-3 rounded-lg text-sm font-semibold transition-all cursor-pointer flex items-center justify-center gap-2 ${
+                      portalTab === "ADMIN"
+                        ? "bg-primary text-secondary-fixed shadow-sm"
+                        : "text-on-surface-variant hover:text-on-surface"
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-[18px]">admin_panel_settings</span>
+                    <span>Quản trị Admin</span>
+                  </button>
+                </div>
+
+                <div className="rounded-xl bg-surface-container-low px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="text-on-surface-variant">
+                    {portalTab === "ADMIN" ? (
+                      <span>
+                        TK Admin mẫu: <strong className="mono text-on-surface">admin</strong> (hoặc{" "}
+                        <span className="mono">0900000000</span>) · MK:{" "}
+                        <strong className="mono text-on-surface">Admin@123456</strong>
+                      </span>
+                    ) : (
+                      <span>
+                        TK Khách hàng mẫu: <strong className="mono text-on-surface">khachhang</strong> (hoặc{" "}
+                        <span className="mono">0911111111</span>) · MK:{" "}
+                        <strong className="mono text-on-surface">Customer@123</strong>
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => fillDemoCredentials(portalTab)}
+                    className="px-2.5 py-1 rounded-lg bg-surface-container-high hover:bg-secondary-container text-on-surface font-semibold cursor-pointer"
+                  >
+                    Điền nhanh TK/MK
+                  </button>
+                </div>
+              </div>
+            )}
 
             <form className="live-form" onSubmit={submit}>
               {mode === "register" && (
                 <>
-                  <label>
-                    Họ và tên
-                    <input name="fullName" required minLength={2} placeholder="Nguyễn Văn A" />
-                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label>
+                      Tên tài khoản (tùy chọn)
+                      <input
+                        name="username"
+                        minLength={3}
+                        maxLength={60}
+                        pattern="[a-zA-Z0-9._-]+"
+                        title="Chỉ gồm chữ cái, số, dấu chấm, gạch dưới hoặc gạch ngang"
+                        placeholder="vd: khachhang01"
+                      />
+                    </label>
+                    <label>
+                      Họ và tên
+                      <input name="fullName" required minLength={2} placeholder="Nguyễn Văn A" />
+                    </label>
+                  </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <label>
                       Số điện thoại
@@ -209,25 +318,42 @@ export function LoginPage() {
                     </label>
                   </div>
                   <label>
-                    Vai trò đăng ký
+                    Loại tài khoản đăng ký
                     <select name="role" defaultValue="CUSTOMER">
                       <option value="CUSTOMER">{roleNames.CUSTOMER}</option>
-                      <option value="OWNER">{roleNames.OWNER}</option>
-                      <option value="DRIVER">{roleNames.DRIVER}</option>
                     </select>
                   </label>
                 </>
               )}
 
-              {(mode === "login" || mode === "forgot") && (
+              {mode === "login" && (
                 <label>
-                  {mode === "forgot" ? "Số điện thoại hoặc email" : "Số điện thoại"}
+                  Tên tài khoản / Số điện thoại / Email
                   <input
                     name="phoneOrEmail"
                     required
-                    minLength={mode === "forgot" ? 5 : 9}
+                    minLength={3}
                     autoComplete="username"
-                    placeholder={mode === "forgot" ? "09xxxxxxxx hoặc email@gorent.vn" : "09xxxxxxxx"}
+                    value={identifier}
+                    onChange={(e) => setIdentifier(e.target.value)}
+                    placeholder={
+                      portalTab === "ADMIN"
+                        ? "admin hoặc 0900000000"
+                        : "khachhang, 09xxxxxxxx hoặc email@gorent.local"
+                    }
+                  />
+                </label>
+              )}
+
+              {mode === "forgot" && (
+                <label>
+                  Tên tài khoản / Số điện thoại hoặc email
+                  <input
+                    name="phoneOrEmail"
+                    required
+                    minLength={3}
+                    autoComplete="username"
+                    placeholder="admin, khachhang, 09xxxxxxxx hoặc email@gorent.vn"
                   />
                 </label>
               )}
@@ -261,6 +387,12 @@ export function LoginPage() {
                       autoComplete={mode === "login" ? "current-password" : "new-password"}
                       placeholder="••••••"
                       className="w-full pr-11"
+                      {...(mode === "login"
+                        ? {
+                            value: loginPassword,
+                            onChange: (e) => setLoginPassword(e.target.value)
+                          }
+                        : {})}
                     />
                     <button
                       type="button"

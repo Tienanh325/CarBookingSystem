@@ -42,7 +42,8 @@ export function statusTone(status: string): BadgeTone {
       "REVIEW_REQUIRED",
       "UNDERPAID",
       "RETURN_INSPECTION",
-      "REFUND_PENDING"
+      "REFUND_PENDING",
+      "SUSPENDED"
     ].includes(status)
   ) {
     return "warning";

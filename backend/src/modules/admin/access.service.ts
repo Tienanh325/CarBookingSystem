@@ -36,7 +36,7 @@ export async function listAccessMatrix() {
   );
   return {
     roles: await prisma.role.findMany({
-      where: { name: { not: "ACCOUNTANT" } },
+      where: { name: { notIn: ["ACCOUNTANT", "OPERATOR", "SUPPORT"] } },
       include: { permissions: { include: { permission: true } } },
       orderBy: { name: "asc" }
     }),
@@ -93,14 +93,32 @@ export async function updateUserRoles(userId: string, roleIds: string[], actorId
 }
 
 export async function listAuditLogs(query: {
+  search?: string;
   action?: string;
   entityType?: string;
   page: number;
   limit: number;
 }) {
+  const search = query.search?.trim();
   const where = {
-    ...(query.action ? { action: { contains: query.action } } : {}),
-    ...(query.entityType ? { entityType: query.entityType } : {})
+    AND: [
+      query.action ? { action: { contains: query.action } } : {},
+      query.entityType ? { entityType: query.entityType } : {},
+      search
+        ? {
+            OR: [
+              { action: { contains: search } },
+              { entityType: { contains: search } },
+              { entityId: { contains: search } },
+              {
+                actor: {
+                  OR: [{ fullName: { contains: search } }, { phone: { contains: search } }]
+                }
+              }
+            ]
+          }
+        : {}
+    ]
   };
   const [items, total] = await Promise.all([
     prisma.auditLog.findMany({

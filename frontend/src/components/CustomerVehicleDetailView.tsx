@@ -1,14 +1,9 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { AddressInput } from "./AddressInput";
 import { Feedback } from "./LiveUI";
-import { money, type Point, type RentalQuote, type Vehicle } from "../types";
-
-const GALLERY_FALLBACKS = [
-  "https://lh3.googleusercontent.com/aida-public/AB6AXuBE2oO2wIAlIwBr2iv9sXfFWxzeDpBdNoGQ6sJOLb82pab-bDKB-bjkGySgkwundemPw0FQHNKtyrh4un04K8gePi5hZE1mbq19j9NtZ0djmViQdBuM2OJIFkO5nOhGonyydpbRre4U0a8fJtht12zJ1ti2-Tm16OAbo1y9LXD-t8ssFPs562LPvPXEb1b6fkWRWE9Cgx44rExr9CfjxtwL2HiGz6g-Q4LzU8KuWWI",
-  "https://lh3.googleusercontent.com/aida-public/AB6AXuATjvzHlJqL-GNKZOBEK4xU8c0TUgXuF_su-ko6HqnbzOJjIb3CU6hI533VvTAjUIoxDBSXzgF5475BwQvb-WbvVbBYXjl1WikpO32VIevQAnJ1lub809psGOtmjSGyxWAECnSHQefbme4DX70nic9kI27CLcee-Mys0tOcY8v4IONdynPvxKpGP-9vQHQ4_P7qDWJnFlPY6Iu9qGVCpw9jzWDetHG9sgft9KIkE_w",
-  "https://lh3.googleusercontent.com/aida-public/AB6AXuDaxc3lE_ElAjQOJeq8wvWaR-R05CyRuDY1pqPNhuoL9m1TMhz9om0mzNTFJ8DHZ78jSZiu8cmJpmHI9GekjEMgNf-YReeU8AMyHf0B4yzogle5CI7FtHR60pPXIlN6RUPasB9frAw_DGkBTZlTejDfm_XTjtYnodQ2umZzynK83LVq7TPs3RSEDzkyIijr5AaPqqZudsXyWTHLCIazozoGah7_gfyO9aqBGE76O3A",
-  "https://lh3.googleusercontent.com/aida-public/AB6AXuDg5qOw344KqHtwRXaWyNxbW1T9m2cPS9yGbDK0iifb9EiHmtai7M-_07upXu36feMVwl6Qp7eJRHw4UPf8jNZOtlKamRBjVoK2v4Fj60qoOYoj8ipBK01bUsSvzQHftZA3bXHr4PQA6rtOTdYAU0guaI0BwF74oIuskm6n0rqya0J9NEKmRn-prxgJK07IAv6FUGuZ7IRdFgEH-212p3YCJ6ZBFeV_ZbEFeW6yiKo"
-];
+import { useResource } from "../services/live";
+import { resolveVehicleGallery } from "../services/vehicleMedia";
+import { money, type AvailableDriver, type Point, type RentalQuote, type Vehicle } from "../types";
 
 const DEFAULT_AMENITIES = [
   { icon: "roofing", label: "Cửa sổ trời đôi Panorama" },
@@ -25,6 +20,8 @@ type CustomerVehicleDetailViewProps = {
   error?: string;
   rentalMode: "SELF_DRIVE" | "WITH_DRIVER";
   onChangeRentalMode: (mode: "SELF_DRIVE" | "WITH_DRIVER") => void;
+  preferredDriverId: string;
+  onChangePreferredDriverId: (driverId: string) => void;
   pickupMethod: "SELF_PICKUP" | "DELIVERY";
   onChangePickupMethod: (method: "SELF_PICKUP" | "DELIVERY") => void;
   startAt: string;
@@ -132,6 +129,8 @@ export function CustomerVehicleDetailView({
   error,
   rentalMode,
   onChangeRentalMode,
+  preferredDriverId,
+  onChangePreferredDriverId,
   pickupMethod,
   onChangePickupMethod,
   startAt,
@@ -162,15 +161,7 @@ export function CustomerVehicleDetailView({
   const [shareCopied, setShareCopied] = useState(false);
   const [editingSchedule, setEditingSchedule] = useState(false);
 
-  const gallery = useMemo(() => {
-    const uploaded = (detail?.images ?? []).map((i) => i.imageUrl).filter(Boolean);
-    if (uploaded.length >= 4) return uploaded;
-    const merged = [...uploaded];
-    for (const fallback of GALLERY_FALLBACKS) {
-      if (!merged.includes(fallback) && merged.length < 5) merged.push(fallback);
-    }
-    return merged;
-  }, [detail]);
+  const gallery = useMemo(() => resolveVehicleGallery(detail), [detail]);
 
   useEffect(() => {
     setActivePhotoIndex(0);
@@ -182,6 +173,25 @@ export function CustomerVehicleDetailView({
     if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return 1;
     return Number(((endMs - startMs) / 86_400_000).toFixed(1));
   }, [startMs, endMs]);
+
+  const driverQuery = useMemo(() => {
+    if (
+      rentalMode !== "WITH_DRIVER" ||
+      !Number.isFinite(startMs) ||
+      !Number.isFinite(endMs) ||
+      endMs <= startMs
+    ) {
+      return null;
+    }
+    const params = new URLSearchParams({
+      pickupAt: new Date(startMs).toISOString(),
+      returnAt: new Date(endMs).toISOString()
+    });
+    return `/drivers/available?${params.toString()}`;
+  }, [rentalMode, startMs, endMs]);
+
+  const driversRes = useResource<AvailableDriver[]>(driverQuery);
+  const availableDrivers = useMemo(() => driversRes.data ?? [], [driversRes.data]);
 
   const calendarMonths = useMemo(() => {
     const anchor = Number.isFinite(startMs) ? new Date(startMs) : new Date();
@@ -234,21 +244,34 @@ export function CustomerVehicleDetailView({
   const endFormatted = formatViDateTime(endAt);
 
   const estBase = quote ? quote.baseRentalFee : Math.round(Number(detail.dailyRate) * durationDays);
-  const estDriverFee = quote ? quote.driverFee : rentalMode === "WITH_DRIVER" ? Math.round(Number(detail.driverDailyRate || 500_000) * durationDays) : 0;
+  const estDriverFee = quote
+    ? quote.driverFee
+    : rentalMode === "WITH_DRIVER"
+      ? Math.round(Number(detail.driverDailyRate || 500_000) * durationDays)
+      : 0;
   const estDelivery = quote ? quote.deliveryFee : 0;
   const estDeliveryKm = quote ? quote.deliveryDistanceKm : 0;
   const estInsurance = quote ? quote.tripInsuranceFee : includeInsurance ? 120_000 : 0;
   const estDiscount = quote ? quote.discountAmount : 0;
-  const estVat = quote ? quote.vatAmount : Math.round((estBase + estDriverFee + estDelivery + estInsurance - estDiscount) * 0.08);
-  const estRentalTotal = quote ? quote.estimatedRentalTotal : estBase + estDriverFee + estDelivery + estInsurance - estDiscount + estVat;
-  const securityDeposit = quote ? quote.securityDepositAmount : Number(detail.securityDepositAmount || 15_000_000);
+  const estVat = quote
+    ? quote.vatAmount
+    : Math.round((estBase + estDriverFee + estDelivery + estInsurance - estDiscount) * 0.08);
+  const estRentalTotal = quote
+    ? quote.estimatedRentalTotal
+    : estBase + estDriverFee + estDelivery + estInsurance - estDiscount + estVat;
+  const securityDeposit = quote
+    ? quote.securityDepositAmount
+    : Number(detail.securityDepositAmount || 15_000_000);
   const totalPhase1 = estRentalTotal + securityDeposit;
 
   return (
     <div className="w-full max-w-7xl mx-auto px-4 lg:px-10 py-6 space-y-8 bg-surface">
       {/* Top Breadcrumb & Actions (Stitch KH-04/05) */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <nav aria-label="Breadcrumb" className="flex items-center flex-wrap gap-2 text-sm text-on-surface-variant">
+        <nav
+          aria-label="Breadcrumb"
+          className="flex items-center flex-wrap gap-2 text-sm text-on-surface-variant"
+        >
           <button
             type="button"
             onClick={onBack}
@@ -327,30 +350,32 @@ export function CustomerVehicleDetailView({
                 className="absolute bottom-4 right-4 px-4 py-2.5 rounded-xl bg-surface-container-lowest/90 hover:bg-surface-container-lowest text-on-surface backdrop-blur-md shadow-lg font-label-md text-label-md flex items-center gap-2 transition-all cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[18px]">photo_library</span>
-                <span>Xem toàn bộ {Math.max(gallery.length, 18)} ảnh</span>
+                <span>{gallery.length > 1 ? `Xem toàn bộ ${gallery.length} ảnh` : "Xem ảnh xe"}</span>
               </button>
             </div>
 
-            {/* Gallery Thumbnails */}
-            <div className="grid grid-cols-4 gap-3">
-              {thumbs.map((url, idx) => (
-                <button
-                  key={url + idx}
-                  type="button"
-                  onClick={() => setActivePhotoIndex(idx)}
-                  className={`relative h-24 rounded-xl overflow-hidden shadow-sm cursor-pointer group ${
-                    activePhotoIndex === idx ? "ring-2 ring-secondary" : ""
-                  }`}
-                >
-                  <img
-                    src={url}
-                    alt={`Góc ảnh ${idx + 1}`}
-                    className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
-                  />
-                  <div className="absolute inset-0 bg-primary/10 group-hover:bg-transparent transition-colors" />
-                </button>
-              ))}
-            </div>
+            {/* Gallery Thumbnails (only show when vehicle has multiple photos of the same vehicle) */}
+            {thumbs.length > 1 && (
+              <div className="grid grid-cols-4 gap-3">
+                {thumbs.map((url, idx) => (
+                  <button
+                    key={url + idx}
+                    type="button"
+                    onClick={() => setActivePhotoIndex(idx)}
+                    className={`relative h-24 rounded-xl overflow-hidden shadow-sm cursor-pointer group ${
+                      activePhotoIndex === idx ? "ring-2 ring-secondary" : ""
+                    }`}
+                  >
+                    <img
+                      src={url}
+                      alt={`Góc ảnh ${idx + 1}`}
+                      className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
+                    />
+                    <div className="absolute inset-0 bg-primary/10 group-hover:bg-transparent transition-colors" />
+                  </button>
+                ))}
+              </div>
+            )}
           </section>
 
           {/* Vehicle Title & Status Bar */}
@@ -368,9 +393,7 @@ export function CustomerVehicleDetailView({
             </div>
             <div className="flex flex-wrap items-center gap-4 pt-1">
               <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary-fixed/50 text-on-secondary-fixed font-label-md text-label-md">
-                <span className="material-symbols-outlined ms-fill text-[18px] text-secondary">
-                  star
-                </span>
+                <span className="material-symbols-outlined ms-fill text-[18px] text-secondary">star</span>
                 <span className="font-bold">{Number(detail.ratingAvg || 4.95).toFixed(2)}</span>
                 <span className="text-on-surface-variant font-normal">
                   ({detail.totalRentals || 210} chuyến hoàn tất)
@@ -390,9 +413,7 @@ export function CustomerVehicleDetailView({
           {/* Technical Specification Matrix Cards */}
           <section className="space-y-4">
             <div className="flex items-center justify-between">
-              <h2 className="font-title-lg text-title-lg text-on-surface">
-                Thông số kỹ thuật vận hành
-              </h2>
+              <h2 className="font-title-lg text-title-lg text-on-surface">Thông số kỹ thuật vận hành</h2>
               <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
                 Phiên bản cao cấp nhất
               </span>
@@ -423,9 +444,7 @@ export function CustomerVehicleDetailView({
                   </span>
                 </div>
                 <div>
-                  <span className="block font-label-sm text-label-sm text-on-surface-variant">
-                    Hộp số
-                  </span>
+                  <span className="block font-label-sm text-label-sm text-on-surface-variant">Hộp số</span>
                   <span className="font-title-md text-title-md text-on-surface font-semibold">
                     {detail.transmission === "MANUAL" ? "Số sàn 6 cấp" : "Tự động 8 cấp"}
                   </span>
@@ -492,9 +511,7 @@ export function CustomerVehicleDetailView({
               </div>
               <div className="p-4 rounded-2xl bg-surface-container-lowest shadow-sm flex items-start gap-3.5">
                 <div className="w-10 h-10 rounded-xl bg-surface-container flex items-center justify-center shrink-0">
-                  <span className="material-symbols-outlined text-secondary text-[22px]">
-                    add_road
-                  </span>
+                  <span className="material-symbols-outlined text-secondary text-[22px]">add_road</span>
                 </div>
                 <div>
                   <span className="block font-label-sm text-label-sm text-on-surface-variant">
@@ -513,9 +530,7 @@ export function CustomerVehicleDetailView({
 
           {/* Highlight Amenities */}
           <section className="space-y-4">
-            <h2 className="font-title-lg text-title-lg text-on-surface">
-              Tiện nghi thương gia nổi bật
-            </h2>
+            <h2 className="font-title-lg text-title-lg text-on-surface">Tiện nghi thương gia nổi bật</h2>
             <div className="p-6 rounded-2xl bg-surface-container-lowest shadow-sm">
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-y-4 gap-x-6">
                 {DEFAULT_AMENITIES.map((a, idx) => (
@@ -561,7 +576,10 @@ export function CustomerVehicleDetailView({
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {calendarMonths.map((cal) => (
-                <div key={cal.label} className="p-5 rounded-2xl bg-surface-container-lowest shadow-sm space-y-4">
+                <div
+                  key={cal.label}
+                  className="p-5 rounded-2xl bg-surface-container-lowest shadow-sm space-y-4"
+                >
                   <div className="flex items-center justify-between">
                     <span className="font-title-md text-title-md text-on-surface font-semibold">
                       {cal.label}
@@ -641,8 +659,8 @@ export function CustomerVehicleDetailView({
                     </span>
                   </div>
                   <p className="font-body-sm text-body-sm text-on-surface-variant mt-1">
-                    Hoàn trả toàn bộ 100% tiền cọc và chi phí đã thanh toán tự động về tài khoản
-                    nguồn trong 2 giờ làm việc.
+                    Hoàn trả toàn bộ 100% tiền cọc và chi phí đã thanh toán tự động về tài khoản nguồn trong 2
+                    giờ làm việc.
                   </p>
                 </div>
 
@@ -657,8 +675,8 @@ export function CustomerVehicleDetailView({
                     </span>
                   </div>
                   <p className="font-body-sm text-body-sm text-on-surface-variant mt-1">
-                    Khách hàng chịu phí quản trị 30% trên số tiền cọc; 70% còn lại được hoàn trả tự
-                    động vào ví GoRent.
+                    Khách hàng chịu phí quản trị 30% trên số tiền cọc; 70% còn lại được hoàn trả tự động vào
+                    ví GoRent.
                   </p>
                 </div>
 
@@ -673,8 +691,8 @@ export function CustomerVehicleDetailView({
                     </span>
                   </div>
                   <p className="font-body-sm text-body-sm text-on-surface-variant mt-1">
-                    Do xe đã được chuẩn bị, rửa xe và giữ lịch riêng cho quý khách, đơn hủy trong 24
-                    giờ sẽ không áp dụng hoàn cọc.
+                    Do xe đã được chuẩn bị, rửa xe và giữ lịch riêng cho quý khách, đơn hủy trong 24 giờ sẽ
+                    không áp dụng hoàn cọc.
                   </p>
                 </div>
               </div>
@@ -741,13 +759,9 @@ export function CustomerVehicleDetailView({
                           </span>
                         ))}
                       </div>
-                      <span className="font-label-sm text-label-sm text-on-surface-variant">
-                        {rev.date}
-                      </span>
+                      <span className="font-label-sm text-label-sm text-on-surface-variant">{rev.date}</span>
                     </div>
-                    <p className="font-body-md text-body-md text-on-surface leading-relaxed">
-                      {rev.quote}
-                    </p>
+                    <p className="font-body-md text-body-md text-on-surface leading-relaxed">{rev.quote}</p>
                   </div>
                   <div className="flex items-center gap-3 pt-2">
                     <div
@@ -759,9 +773,7 @@ export function CustomerVehicleDetailView({
                       <h4 className="font-title-md text-body-md font-semibold text-on-surface truncate">
                         {rev.name}
                       </h4>
-                      <span className="font-label-sm text-label-sm text-on-surface-variant">
-                        {rev.role}
-                      </span>
+                      <span className="font-label-sm text-label-sm text-on-surface-variant">{rev.role}</span>
                     </div>
                   </div>
                 </div>
@@ -775,8 +787,7 @@ export function CustomerVehicleDetailView({
           <div
             className="rounded-3xl bg-surface-container-lowest p-6 shadow-xl relative overflow-hidden space-y-6"
             style={{
-              boxShadow:
-                "0 16px 36px -4px rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(197, 160, 89, 0.35)"
+              boxShadow: "0 16px 36px -4px rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(197, 160, 89, 0.35)"
             }}
           >
             {/* Top Gold Trim Gradient */}
@@ -790,9 +801,8 @@ export function CustomerVehicleDetailView({
               <div className="grid grid-cols-2 p-1 rounded-2xl bg-surface-container">
                 <button
                   type="button"
-                  disabled={detail.supportedModes === "WITH_DRIVER"}
                   onClick={() => onChangeRentalMode("SELF_DRIVE")}
-                  className={`py-2.5 rounded-xl font-label-md text-label-md transition-all text-center cursor-pointer disabled:opacity-40 ${
+                  className={`py-2.5 rounded-xl font-label-md text-label-md transition-all text-center cursor-pointer ${
                     rentalMode === "SELF_DRIVE"
                       ? "bg-surface-container-lowest text-on-surface shadow-sm font-bold"
                       : "text-on-surface-variant hover:text-on-surface"
@@ -802,9 +812,8 @@ export function CustomerVehicleDetailView({
                 </button>
                 <button
                   type="button"
-                  disabled={detail.supportedModes === "SELF_DRIVE"}
                   onClick={() => onChangeRentalMode("WITH_DRIVER")}
-                  className={`py-2.5 rounded-xl font-label-md text-label-md transition-all text-center cursor-pointer disabled:opacity-40 ${
+                  className={`py-2.5 rounded-xl font-label-md text-label-md transition-all text-center cursor-pointer ${
                     rentalMode === "WITH_DRIVER"
                       ? "bg-surface-container-lowest text-on-surface shadow-sm font-bold"
                       : "text-on-surface-variant hover:text-on-surface"
@@ -814,6 +823,99 @@ export function CustomerVehicleDetailView({
                 </button>
               </div>
             </div>
+
+            {/* Auto-opened Driver Picker when booking WITH_DRIVER */}
+            {rentalMode === "WITH_DRIVER" && (
+              <div className="p-4 rounded-2xl bg-surface-container-low space-y-3 border border-secondary/30">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="material-symbols-outlined text-secondary text-[18px]">badge</span>
+                    <span className="font-label-sm text-label-sm text-on-surface font-bold uppercase tracking-wider">
+                      Chọn tài xế phục vụ
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-secondary font-semibold">
+                    {driversRes.loading ? "Đang tải..." : `${availableDrivers.length} tài xế sẵn sàng`}
+                  </span>
+                </div>
+
+                <div className="space-y-2 max-h-56 overflow-y-auto pr-0.5">
+                  <label
+                    className={`flex items-center gap-3 p-2.5 rounded-xl cursor-pointer transition-colors ${
+                      preferredDriverId === ""
+                        ? "bg-surface-container-lowest ring-1 ring-secondary shadow-sm"
+                        : "bg-surface-container-lowest/60 hover:bg-surface-container-lowest"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="preferred_driver"
+                      checked={preferredDriverId === ""}
+                      onChange={() => onChangePreferredDriverId("")}
+                      className="w-4 h-4 accent-primary shrink-0"
+                    />
+                    <div className="w-9 h-9 rounded-full bg-primary text-secondary-fixed flex items-center justify-center shrink-0">
+                      <span className="material-symbols-outlined text-[18px]">auto_awesome</span>
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <span className="block text-xs font-bold text-on-surface">
+                        GoRent tự điều phối tài xế gần nhất
+                      </span>
+                      <span className="block text-[11px] text-on-surface-variant">
+                        Ưu tiên tài xế 5 sao rảnh lịch đúng giờ nhận xe
+                      </span>
+                    </div>
+                  </label>
+
+                  {availableDrivers.map((drv) => {
+                    const selected = preferredDriverId === drv.id;
+                    const initials = drv.user.fullName
+                      .trim()
+                      .split(/\s+/)
+                      .slice(-2)
+                      .map((w) => w[0] ?? "")
+                      .join("")
+                      .toUpperCase();
+                    return (
+                      <label
+                        key={drv.id}
+                        className={`flex items-center gap-3 p-2.5 rounded-xl cursor-pointer transition-colors ${
+                          selected
+                            ? "bg-surface-container-lowest ring-1 ring-secondary shadow-sm"
+                            : "bg-surface-container-lowest/60 hover:bg-surface-container-lowest"
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="preferred_driver"
+                          checked={selected}
+                          onChange={() => onChangePreferredDriverId(drv.id)}
+                          className="w-4 h-4 accent-primary shrink-0"
+                        />
+                        <div className="w-9 h-9 rounded-full bg-secondary-fixed text-on-secondary-fixed font-bold text-xs flex items-center justify-center shrink-0">
+                          {initials || "TX"}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-on-surface truncate">
+                              {drv.user.fullName}
+                            </span>
+                            <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-secondary shrink-0">
+                              <span className="material-symbols-outlined ms-fill text-[13px]">star</span>
+                              {Number(drv.ratingAvg || 4.9).toFixed(1)}
+                            </span>
+                          </div>
+                          <span className="block text-[11px] text-on-surface-variant truncate">
+                            Bằng {drv.licenseClass} · {drv.experienceYears || 3} năm KN ·{" "}
+                            {drv.totalRentals || 0} chuyến
+                          </span>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Schedule Selector Card */}
             <div className="p-4 rounded-2xl bg-surface-container-low space-y-3">
@@ -867,9 +969,7 @@ export function CustomerVehicleDetailView({
                     onClick={() => setEditingSchedule(true)}
                     className="p-2.5 rounded-xl bg-surface-container-lowest text-left cursor-pointer hover:ring-1 hover:ring-secondary/40"
                   >
-                    <span className="block font-label-sm text-label-sm text-on-surface-variant">
-                      Nhận xe
-                    </span>
+                    <span className="block font-label-sm text-label-sm text-on-surface-variant">Nhận xe</span>
                     <span className="font-title-md text-title-md text-on-surface font-semibold block">
                       {startFormatted.date}
                     </span>
@@ -882,9 +982,7 @@ export function CustomerVehicleDetailView({
                     onClick={() => setEditingSchedule(true)}
                     className="p-2.5 rounded-xl bg-surface-container-lowest text-left cursor-pointer hover:ring-1 hover:ring-secondary/40"
                   >
-                    <span className="block font-label-sm text-label-sm text-on-surface-variant">
-                      Trả xe
-                    </span>
+                    <span className="block font-label-sm text-label-sm text-on-surface-variant">Trả xe</span>
                     <span className="font-title-md text-title-md text-on-surface font-semibold block">
                       {endFormatted.date}
                     </span>
@@ -1136,8 +1234,8 @@ export function CustomerVehicleDetailView({
                   </span>
                 </div>
                 <p className="font-body-sm text-[12px] text-on-surface-variant leading-relaxed">
-                  Hoàn trả 100% tự động vào ví hoặc tài khoản ngân hàng sau khi bàn giao xe và đối
-                  soát xăng xe / biên bản phạt nguội.
+                  Hoàn trả 100% tự động vào ví hoặc tài khoản ngân hàng sau khi bàn giao xe và đối soát xăng
+                  xe / biên bản phạt nguội.
                 </p>
               </div>
 
@@ -1166,8 +1264,9 @@ export function CustomerVehicleDetailView({
               </span>
               <div className="font-body-sm text-body-sm text-on-surface">
                 <span>
-                  Yêu cầu Bằng lái xe {detail.vehicleType.requiredLicenseClass} &amp; CCCD gắn chip
-                  (Đã KYC).
+                  {rentalMode === "WITH_DRIVER"
+                    ? "Thuê kèm tài xế riêng — chỉ cần CCCD gắn chip (Đã KYC), không yêu cầu bằng lái."
+                    : `Yêu cầu Bằng lái xe ${detail.vehicleType.requiredLicenseClass} & CCCD gắn chip (Đã KYC).`}
                 </span>
                 {onOpenKyc && (
                   <button
@@ -1199,15 +1298,11 @@ export function CustomerVehicleDetailView({
               {/* Trust Micro-Badges */}
               <div className="flex items-center justify-between text-on-surface-variant font-label-sm text-label-sm pt-1 px-1">
                 <div className="flex items-center gap-1.5">
-                  <span className="material-symbols-outlined text-[16px] text-secondary">
-                    history
-                  </span>
+                  <span className="material-symbols-outlined text-[16px] text-secondary">history</span>
                   <span>Hoàn cọc trong 24h</span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <span className="material-symbols-outlined text-[16px] text-secondary">
-                    support_agent
-                  </span>
+                  <span className="material-symbols-outlined text-[16px] text-secondary">support_agent</span>
                   <span>Cứu hộ 24/7 toàn quốc</span>
                 </div>
               </div>

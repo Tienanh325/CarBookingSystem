@@ -4,6 +4,7 @@ import { PortalUserMenu } from "../components/PortalUserMenu";
 import { StatusBadge, statusTone } from "../components/StatusBadge";
 import { mutate } from "../services/api";
 import { useLive, useResource } from "../services/live";
+import { resolveVehicleImage } from "../services/vehicleMedia";
 import {
   date,
   labels,
@@ -21,9 +22,6 @@ import {
 
 type OwnerTab = "dashboard" | "vehicles" | "schedule" | "rentals" | "wallet" | "tax";
 type ExtraDraft = { category: string; amount: string; description: string };
-
-const FALLBACK_OWNER_CAR =
-  "https://lh3.googleusercontent.com/aida-public/AB6AXuAQV8GSWibe9iQ13ibSlKroybk99vrkBbToQZBTXtlzPznVR-sPYMkFpC1HnetXlactjF3-1887rVH9WyNlgDz7SpgNXxceVoIBjSiEHt4xbdbhVyJizor183S4iYeL5z7NBoRFk4P-xf9YyPA15s4px4fhtIqeC6kTMKDFqPQdU0dGi-gtmOMBQmqlTAOongtnARPG9jLCbEm2rwO0fAQEVFH2rwrr-SW18vnB3_E";
 
 function initialsFromName(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -356,11 +354,7 @@ export function OwnerPortal() {
               GoRent Partner
             </span>
           </div>
-          <button
-            type="button"
-            onClick={() => setMobileNavOpen(false)}
-            className="lg:hidden text-white/70"
-          >
+          <button type="button" onClick={() => setMobileNavOpen(false)} className="lg:hidden text-white/70">
             <span className="material-symbols-outlined">close</span>
           </button>
         </div>
@@ -400,9 +394,7 @@ export function OwnerPortal() {
           <div className="p-3.5 rounded-xl bg-surface-container-high/10 border border-outline-variant/20 flex flex-col gap-2">
             <div className="flex items-center gap-2 text-secondary-fixed-dim">
               <span className="material-symbols-outlined text-[18px]">support_agent</span>
-              <span className="font-label-md text-label-md font-semibold">
-                Hỗ trợ Đối tác VIP
-              </span>
+              <span className="font-label-md text-label-md font-semibold">Hỗ trợ Đối tác VIP</span>
             </div>
             <p className="font-body-sm text-[12px] text-primary-fixed-dim">Hotline ưu tiên 24/7:</p>
             <a
@@ -437,17 +429,11 @@ export function OwnerPortal() {
             </button>
             <div className="hidden sm:flex items-center gap-3 pl-2">
               <div className="text-right">
-                <div className="font-label-md text-label-md text-on-surface leading-tight">
-                  {partnerName}
-                </div>
-                <div className="font-label-sm text-[11px] text-secondary font-semibold">
-                  Chủ đội xe VIP
-                </div>
+                <div className="font-label-md text-label-md text-on-surface leading-tight">{partnerName}</div>
+                <div className="font-label-sm text-[11px] text-secondary font-semibold">Chủ đội xe VIP</div>
               </div>
               <div className="w-9 h-9 rounded-full bg-primary flex items-center justify-center shadow-sm">
-                <span className="material-symbols-outlined text-secondary-fixed-dim text-[20px]">
-                  person
-                </span>
+                <span className="material-symbols-outlined text-secondary-fixed-dim text-[20px]">person</span>
               </div>
             </div>
             <PortalUserMenu variant="compact" />
@@ -523,9 +509,7 @@ export function OwnerPortal() {
                         </div>
                         <div className="mt-6 pt-4 flex items-center justify-between text-on-surface-variant font-body-sm text-body-sm">
                           <span>Giải tỏa khi trả xe</span>
-                          <span className="font-label-md text-label-md text-on-surface">
-                            Escrow 100%
-                          </span>
+                          <span className="font-label-md text-label-md text-on-surface">Escrow 100%</span>
                         </div>
                       </div>
 
@@ -566,9 +550,7 @@ export function OwnerPortal() {
                               Công nợ sàn
                             </span>
                             <span className="w-9 h-9 rounded-full bg-error-container/50 flex items-center justify-center text-error">
-                              <span className="material-symbols-outlined text-[20px]">
-                                receipt_long
-                              </span>
+                              <span className="material-symbols-outlined text-[20px]">receipt_long</span>
                             </span>
                           </div>
                           <div className="font-headline-md text-headline-md text-on-surface tracking-tight mb-2">
@@ -639,8 +621,7 @@ export function OwnerPortal() {
                             const days = Math.max(
                               1,
                               Math.ceil(
-                                (new Date(r.returnAt).getTime() - new Date(r.pickupAt).getTime()) /
-                                  86_400_000
+                                (new Date(r.returnAt).getTime() - new Date(r.pickupAt).getTime()) / 86_400_000
                               )
                             );
                             return (
@@ -671,8 +652,7 @@ export function OwnerPortal() {
                                     {rentalVehicleTitle(r)}
                                   </div>
                                   <div className="font-body-sm text-body-sm text-on-surface-variant">
-                                    {rentalVehiclePlate(r)} •{" "}
-                                    {labels[r.rentalMode] ?? r.rentalMode}
+                                    {rentalVehiclePlate(r)} • {labels[r.rentalMode] ?? r.rentalMode}
                                   </div>
                                 </td>
                                 <td className="py-4 px-4">
@@ -725,8 +705,8 @@ export function OwnerPortal() {
                           {!pendingRentals.length && (
                             <tr>
                               <td colSpan={5} className="py-8 text-center text-on-surface-variant">
-                                Không có đơn nào đang chờ duyệt. Chuyển sang mục Đơn thuê để xử lý
-                                Check-in / Check-out!
+                                Không có đơn nào đang chờ duyệt. Chuyển sang mục Đơn thuê để xử lý Check-in /
+                                Check-out!
                               </td>
                             </tr>
                           )}
@@ -741,9 +721,7 @@ export function OwnerPortal() {
               <section className="bg-surface-container-lowest rounded-xl shadow-sm p-6 md:p-8">
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6">
                   <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-                    <h2 className="font-headline-sm text-headline-sm text-on-surface">
-                      Lịch quản lý xe
-                    </h2>
+                    <h2 className="font-headline-sm text-headline-sm text-on-surface">Lịch quản lý xe</h2>
                     {vehicles.data?.length ? (
                       <div className="relative inline-block">
                         <select
@@ -913,9 +891,7 @@ export function OwnerPortal() {
                         onClick={() => setShowBlocksModal(true)}
                         className="min-h-[72px] sm:min-h-[84px] p-2 rounded-xl bg-surface-container-low hover:bg-surface-container transition-colors flex flex-col justify-between text-left cursor-pointer"
                       >
-                        <span className="font-label-md text-label-md text-on-surface">
-                          {cell.day}
-                        </span>
+                        <span className="font-label-md text-label-md text-on-surface">{cell.day}</span>
                       </button>
                     );
                   })}
@@ -1230,7 +1206,7 @@ export function OwnerPortal() {
                   >
                     <div className="relative h-44 bg-surface-container">
                       <img
-                        src={v.images?.[0]?.imageUrl || FALLBACK_OWNER_CAR}
+                        src={resolveVehicleImage(v)}
                         alt={`${v.brand} ${v.model}`}
                         className="w-full h-full object-cover"
                       />
@@ -1344,11 +1320,14 @@ export function OwnerPortal() {
                     Hồ sơ thuế &amp; Chứng từ khấu trừ tại nguồn
                   </h2>
                   <p className="text-sm text-on-surface-variant">
-                    Tuân thủ Thông tư 40/2021/TT-BTC và Nghị định 123/2020/NĐ-CP về thuế hộ kinh doanh vận tải.
+                    Tuân thủ Thông tư 40/2021/TT-BTC và Nghị định 123/2020/NĐ-CP về thuế hộ kinh doanh vận
+                    tải.
                   </p>
                 </div>
                 <span className="px-3 py-1.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed-variant text-xs font-bold">
-                  {profile.data?.taxProfileType === "BUSINESS" ? "Doanh nghiệp (VAT 10%)" : "Cá nhân kinh doanh"}
+                  {profile.data?.taxProfileType === "BUSINESS"
+                    ? "Doanh nghiệp (VAT 10%)"
+                    : "Cá nhân kinh doanh"}
                 </span>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -1359,17 +1338,19 @@ export function OwnerPortal() {
                   </div>
                 </div>
                 <div className="p-5 rounded-xl bg-surface-container-low">
-                  <span className="text-xs text-on-surface-variant uppercase font-bold">Hoa hồng nền tảng</span>
+                  <span className="text-xs text-on-surface-variant uppercase font-bold">
+                    Hoa hồng nền tảng
+                  </span>
                   <div className="font-title-lg text-lg font-bold text-on-surface mt-1">
                     {Number(profile.data?.commissionRate || 15)}%
                   </div>
                 </div>
                 <div className="p-5 rounded-xl bg-surface-container-low">
-                  <span className="text-xs text-on-surface-variant uppercase font-bold">Tổng thuế đã khấu trừ</span>
+                  <span className="text-xs text-on-surface-variant uppercase font-bold">
+                    Tổng thuế đã khấu trừ
+                  </span>
                   <div className="font-title-lg text-lg font-bold text-secondary mt-1">
-                    {money(
-                      (rentals.data ?? []).reduce((s, r) => s + Number(r.withholdingTaxAmount || 0), 0)
-                    )}
+                    {money((rentals.data ?? []).reduce((s, r) => s + Number(r.withholdingTaxAmount || 0), 0))}
                   </div>
                 </div>
               </div>

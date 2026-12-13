@@ -1093,11 +1093,39 @@ export async function createWithdrawalForPayee(
 }
 
 export async function listWithdrawals(query: {
+  search?: string;
   status?: "PENDING" | "APPROVED" | "REJECTED";
   page: number;
   limit: number;
 }) {
-  const where = query.status ? { status: query.status } : {};
+  const search = query.search?.trim();
+  const where: Prisma.WithdrawalRequestWhereInput = {
+    AND: [
+      query.status ? { status: query.status } : {},
+      search
+        ? {
+            OR: [
+              { accountName: { contains: search } },
+              { accountNumber: { contains: search } },
+              { bankCode: { contains: search } },
+              {
+                owner: {
+                  OR: [
+                    { businessName: { contains: search } },
+                    { user: { OR: [{ fullName: { contains: search } }, { phone: { contains: search } }] } }
+                  ]
+                }
+              },
+              {
+                driver: {
+                  user: { OR: [{ fullName: { contains: search } }, { phone: { contains: search } }] }
+                }
+              }
+            ]
+          }
+        : {}
+    ]
+  };
   const [items, total] = await Promise.all([
     prisma.withdrawalRequest.findMany({
       where,
@@ -1218,8 +1246,35 @@ export async function reviewWithdrawal(id: string, actorId: string, approve: boo
   );
 }
 
-export async function listRefunds(query: { status?: RefundStatus; page: number; limit: number }) {
-  const where = query.status ? { status: query.status } : {};
+export async function listRefunds(query: {
+  search?: string;
+  status?: RefundStatus;
+  page: number;
+  limit: number;
+}) {
+  const search = query.search?.trim();
+  const where: Prisma.RefundRequestWhereInput = {
+    AND: [
+      query.status ? { status: query.status } : {},
+      search
+        ? {
+            OR: [
+              { reason: { contains: search } },
+              {
+                payment: {
+                  OR: [
+                    { rental: { bookingCode: { contains: search } } },
+                    {
+                      customer: { OR: [{ fullName: { contains: search } }, { phone: { contains: search } }] }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        : {}
+    ]
+  };
   const [items, total] = await Promise.all([
     prisma.refundRequest.findMany({
       where,

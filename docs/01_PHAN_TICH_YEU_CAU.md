@@ -11,8 +11,7 @@ Xác định đầy đủ yêu cầu chức năng, phi chức năng và quy tắ
 | **Khách hàng (`Customer`)** | Người thuê xe cá nhân hoặc doanh nghiệp | Tìm xe theo ngày/giờ, nộp KYC, đặt thuê & đóng cọc, nhận/trả xe, gia hạn, thanh toán, đánh giá |
 | **Chủ xe đối tác (`Owner`)** | Cá nhân hoặc nhà xe đăng ký cho thuê xe lên sàn (`PARTNER`) | Đăng xe, cấu hình giá/cọc/chế độ thuê, khóa lịch bận, duyệt đơn, bàn giao/thu hồi xe, rút doanh thu |
 | **Tài xế / Nhân viên giao nhận (`Driver`)** | Tài xế lái xe thuê (`WITH_DRIVER`) hoặc nhân viên giao xe (`DELIVERY`) | Nhận lịch chạy/giao xe, cập nhật trạng thái & GPS, thực hiện Check-in/Check-out tại hiện trường, xem thu nhập |
-| **Quản trị viên (`Admin`)** | Quản trị toàn hệ thống, tài chính & thuế | Quản lý đội xe công ty (`PLATFORM`), duyệt đối tác/xe/KYC, cấu hình bảng giá/thuế/khuyến mãi, đối soát VietQR, duyệt hoàn cọc/rút tiền, hạch toán chi phí đội xe, xuất báo cáo tài chính & phân quyền RBAC |
-| **Điều phối / CSKH (`Operator` / `Support`)** | Bộ phận vận hành và chăm sóc khách hàng | Phân công tài xế, giám sát đơn quá hạn, xử lý sự cố SOS/khiếu nại, phân xử tranh chấp Check-out |
+| **Quản trị viên (`Admin`)** | Quản trị toàn hệ thống, vận hành, CSKH, tài chính & thuế | Quản lý đội xe công ty (`PLATFORM`), duyệt đối tác/xe/KYC, điều phối đơn & gán tài xế, xử lý SOS/ticket/tranh chấp, cấu hình bảng giá/thuế/khuyến mãi, đối soát VietQR, duyệt hoàn cọc/rút tiền, hạch toán chi phí đội xe, xuất báo cáo tài chính & phân quyền RBAC |
 
 ## 3. Yêu cầu chức năng cho Khách hàng (`Customer`)
 

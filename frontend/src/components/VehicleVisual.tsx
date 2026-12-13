@@ -14,12 +14,13 @@ import {
   Users,
   Zap
 } from "lucide-react";
+import { resolveVehicleImage } from "../services/vehicleMedia";
 import { date, labels, money, type Vehicle } from "../types";
 import { Modal } from "./LiveUI";
 
 export function VehicleThumbnail({ vehicle, height = 168 }: { vehicle: Vehicle; height?: number }) {
   const [imgFailed, setImgFailed] = useState(false);
-  const imgUrl = vehicle.images?.[0]?.imageUrl;
+  const imgUrl = resolveVehicleImage(vehicle);
   const isEv = vehicle.fuelType === "ELECTRIC";
   const isMotorbike = vehicle.vehicleType?.category === "MOTORBIKE";
 

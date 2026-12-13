@@ -2,8 +2,10 @@ import { useEffect, useState, type FormEvent } from "react";
 import {
   Activity,
   BadgeCheck,
+  Ban,
   Building2,
   Car,
+  Check,
   ChevronDown,
   ChevronRight,
   Clock,
@@ -11,6 +13,7 @@ import {
   Download,
   Eye,
   FileSpreadsheet,
+  Fuel,
   Gavel,
   KeyRound,
   Landmark,
@@ -18,6 +21,7 @@ import {
   LifeBuoy,
   Lock,
   MapPin,
+  Pencil,
   Percent,
   Plus,
   Receipt,
@@ -37,9 +41,17 @@ import {
   X
 } from "lucide-react";
 import { ExpensesView, FleetView, TaxRulesView, VehicleTypesView } from "../components/AdminFinanceViews";
+import { AdminFuelSuppliesView } from "../components/AdminFuelSuppliesView";
 import { AccessView, AssetReviewView, AuditView, KycReviewView } from "../components/AdminOpsViews";
 import { AdminDispatchGpsView, AdminDisputeArbitrationView } from "../components/AdminStitchScreens";
-import { ConfirmReasonModal, Feedback, Modal, RentalDetails } from "../components/LiveUI";
+import {
+  ConfirmReasonModal,
+  Feedback,
+  Modal,
+  Pager,
+  RentalDetails,
+  SearchControl
+} from "../components/LiveUI";
 import { PortalUserMenu } from "../components/PortalUserMenu";
 import { StatusBadge, statusTone } from "../components/StatusBadge";
 import { apiRequest, downloadFile, mutate } from "../services/api";
@@ -111,6 +123,7 @@ const menus: {
   { id: "tax-rules", name: "Thuế VAT & Khấu trừ", group: "Tài chính & Thuế", icon: Percent },
   { id: "surcharges", name: "Phụ phí lễ/cuối tuần", group: "Tài chính & Thuế", icon: Clock },
   { id: "expenses", name: "Chi phí vận hành", group: "Tài chính & Thuế", icon: Wrench },
+  { id: "fuel-supplies", name: "Nhiên liệu & Nhập giá", group: "Tài chính & Thuế", icon: Fuel },
   { id: "promotions", name: "Khuyến mãi", group: "Tài chính & Thuế", icon: Sparkles },
   { id: "payments", name: "Thanh toán & Cọc", group: "Tài chính & Thuế", icon: CreditCard },
   { id: "withdrawals", name: "Rút tiền Đối tác/Tài xế", group: "Tài chính & Thuế", icon: Wallet },
@@ -153,25 +166,6 @@ function compactVnd(value: number) {
 
 function Badge({ status }: { status: string }) {
   return <StatusBadge tone={statusTone(status)}>{labels[status] ?? status}</StatusBadge>;
-}
-
-function Pager({ page, total, change }: { page: number; total: number; change: (page: number) => void }) {
-  const pages = Math.max(1, Math.ceil(total / 10));
-  return (
-    <div className="pager">
-      <span>
-        Trang {page}/{pages} · {total} bản ghi
-      </span>
-      <div>
-        <button disabled={page <= 1} onClick={() => change(page - 1)}>
-          Trước
-        </button>
-        <button disabled={page >= pages} onClick={() => change(page + 1)}>
-          Sau
-        </button>
-      </div>
-    </div>
-  );
 }
 
 export function AdminPortal() {
@@ -432,6 +426,8 @@ export function AdminPortal() {
               <SurchargeView canManageRules={canManageSurcharges} />
             ) : activeSection === "expenses" ? (
               <ExpensesView />
+            ) : activeSection === "fuel-supplies" ? (
+              <AdminFuelSuppliesView />
             ) : activeSection === "promotions" ? (
               <PromotionsView />
             ) : activeSection === "withdrawals" ? (
@@ -574,8 +570,8 @@ function Overview({ openRentals, openKyc }: { openRentals: () => void; openKyc: 
             </span>
           </div>
           <p className="font-body-sm text-body-sm text-on-surface-variant">
-            Theo dõi lưu lượng GMV gộp, đối soát phí dịch vụ sàn tự động qua Napas 24/7 và quyết
-            toán nghĩa vụ thuế GTGT &amp; TNCN.
+            Theo dõi lưu lượng GMV gộp, đối soát phí dịch vụ sàn tự động qua Napas 24/7 và quyết toán nghĩa vụ
+            thuế GTGT &amp; TNCN.
           </p>
         </div>
 
@@ -733,21 +729,15 @@ function Overview({ openRentals, openKyc }: { openRentals: () => void; openKyc: 
                 <div className="flex items-center gap-1.5 mt-2">
                   <span className="text-[12px] font-body-sm text-on-surface-variant">
                     Lãi ròng:{" "}
-                    <strong className="text-on-surface font-semibold">
-                      {money(d.netOperatingProfit)}
-                    </strong>{" "}
-                    • Chi phí:{" "}
-                    <strong className="text-on-surface font-semibold">
-                      {money(d.operatingExpenses)}
-                    </strong>
+                    <strong className="text-on-surface font-semibold">{money(d.netOperatingProfit)}</strong> •
+                    Chi phí:{" "}
+                    <strong className="text-on-surface font-semibold">{money(d.operatingExpenses)}</strong>
                   </span>
                 </div>
               </div>
               <div className="mt-4 pt-2 flex items-center justify-between text-[11px] font-body-sm text-on-surface-variant">
                 <span>Trợ giá KM: {money(d.promoSubsidyCost)}</span>
-                <span className="font-label-md text-label-md text-secondary font-bold">
-                  Take Rate ~12.5%
-                </span>
+                <span className="font-label-md text-label-md text-secondary font-bold">Take Rate ~12.5%</span>
               </div>
             </div>
 
@@ -914,8 +904,8 @@ function Overview({ openRentals, openKyc }: { openRentals: () => void; openKyc: 
                   <div className="flex items-center gap-1.5 text-on-surface">
                     <Sparkles size={15} className="text-secondary shrink-0" />
                     <span>
-                      Đỉnh cuối tuần tăng <strong>+68%</strong> so với các ngày giữa tuần. Nhóm xe
-                      SUV 7 chỗ &amp; Limousine kín lịch 94%.
+                      Đỉnh cuối tuần tăng <strong>+68%</strong> so với các ngày giữa tuần. Nhóm xe SUV 7 chỗ
+                      &amp; Limousine kín lịch 94%.
                     </span>
                   </div>
                   <span className="font-label-sm text-label-sm text-on-surface-variant font-semibold">
@@ -937,8 +927,8 @@ function Overview({ openRentals, openKyc }: { openRentals: () => void; openKyc: 
                   </span>
                 </div>
                 <p className="font-body-sm text-body-sm text-on-surface-variant mb-6">
-                  Kê khai thuế điện tử tự động &amp; dự phòng trích nộp ngân sách nhà nước theo Thông
-                  tư 40/2021/TT-BTC.
+                  Kê khai thuế điện tử tự động &amp; dự phòng trích nộp ngân sách nhà nước theo Thông tư
+                  40/2021/TT-BTC.
                 </p>
 
                 <div className="flex flex-col sm:flex-row items-center gap-6">
@@ -1074,14 +1064,16 @@ function Overview({ openRentals, openKyc }: { openRentals: () => void; openKyc: 
                   </span>
                 </div>
                 <p className="font-body-sm text-body-sm text-on-surface-variant">
-                  Kiểm tra thông số cuốc xe, tỷ lệ trừ phí nền tảng 12%, thuế TNCN 5% trước khi gửi
-                  lệnh Napas VietQR Batch
+                  Kiểm tra thông số cuốc xe, tỷ lệ trừ phí nền tảng 12%, thuế TNCN 5% trước khi gửi lệnh Napas
+                  VietQR Batch
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => void triggerCsvDownload("/admin/reports/export?format=csv", "e-invoices.csv")}
+                  onClick={() =>
+                    void triggerCsvDownload("/admin/reports/export?format=csv", "e-invoices.csv")
+                  }
                   className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-surface-container-low text-on-surface hover:bg-surface-container transition-all cursor-pointer"
                 >
                   <Receipt size={16} className="text-outline" />
@@ -1099,9 +1091,7 @@ function Overview({ openRentals, openKyc }: { openRentals: () => void; openKyc: 
                   }}
                   className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary shadow-md hover:bg-inverse-surface transition-all cursor-pointer disabled:opacity-60"
                 >
-                  <span className="material-symbols-outlined text-[18px] text-secondary-fixed">
-                    bolt
-                  </span>
+                  <span className="material-symbols-outlined text-[18px] text-secondary-fixed">bolt</span>
                   <span className="font-label-md text-xs">
                     Duyệt Chi Qua VietQR Batch ({money(Math.max(0, grossPayoutLiability))})
                   </span>
@@ -1126,9 +1116,7 @@ function Overview({ openRentals, openKyc }: { openRentals: () => void; openKyc: 
                 <tbody className="divide-y divide-surface-container text-body-sm">
                   {(ownersRes.data?.items ?? []).map((ow, idx) => (
                     <tr key={ow.id} className="hover:bg-surface-container-low/40 transition-colors">
-                      <td className="py-3.5 px-4 font-mono font-bold text-on-surface">
-                        DS-{8842 + idx}
-                      </td>
+                      <td className="py-3.5 px-4 font-mono font-bold text-on-surface">DS-{8842 + idx}</td>
                       <td className="py-3.5 px-4">
                         <div className="flex flex-col">
                           <span className="font-label-md text-label-md text-on-surface">
@@ -1255,17 +1243,14 @@ function RentalsAdminView({ canManageRentals }: { canManageRentals: boolean }) {
   return (
     <section className="data-panel">
       <div className="filter-bar">
-        <div className="search-control">
-          <Search size={16} />
-          <input
-            placeholder="Tìm mã GRT-, tên khách, biển số..."
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(1);
-            }}
-          />
-        </div>
+        <SearchControl
+          value={search}
+          onChange={(next) => {
+            setSearch(next);
+            setPage(1);
+          }}
+          placeholder="Tìm mã GRT-, tên khách, biển số..."
+        />
         <select
           className="select-control"
           value={status}
@@ -1346,6 +1331,11 @@ function RentalsAdminView({ canManageRentals }: { canManageRentals: boolean }) {
                 </td>
               </tr>
             ))}
+            {resource.data && resource.data.items.length === 0 && (
+              <tr className="empty-table-row">
+                <td colSpan={5}>Không tìm thấy dữ liệu phù hợp.</td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
@@ -1555,21 +1545,254 @@ function RentalsAdminView({ canManageRentals }: { canManageRentals: boolean }) {
   );
 }
 
+function readOwnerFormPayload(f: FormData) {
+  const commissionPctRaw = String(f.get("commissionPercent") ?? "").trim();
+  return {
+    businessName: String(f.get("businessName") || "").trim() || null,
+    fullName: String(f.get("fullName")).trim(),
+    phone: String(f.get("phone")).trim(),
+    email: String(f.get("email") || "").trim() || null,
+    identityNumber: String(f.get("identityNumber")).trim(),
+    taxCode: String(f.get("taxCode") || "").trim() || null,
+    taxProfileType: String(f.get("taxProfileType")) as "INDIVIDUAL" | "BUSINESS",
+    commissionRate: commissionPctRaw === "" ? null : Number(commissionPctRaw) / 100
+  };
+}
+
+function OwnerFormFields({
+  owner,
+  disabled,
+  isCreate
+}: {
+  owner?: OwnerProfile | null;
+  disabled: boolean;
+  isCreate?: boolean;
+}) {
+  const [taxType, setTaxType] = useState<"INDIVIDUAL" | "BUSINESS">(owner?.taxProfileType ?? "INDIVIDUAL");
+  const maxIdentityDigits = taxType === "BUSINESS" ? 10 : 12;
+  const [identityVal, setIdentityVal] = useState(() =>
+    String(owner?.identityNumber ?? "")
+      .replace(/\D/g, "")
+      .slice(0, maxIdentityDigits)
+  );
+
+  return (
+    <>
+      <div className="coordinate-fields">
+        <label>
+          Tên gara / doanh nghiệp
+          <input
+            name="businessName"
+            maxLength={150}
+            autoComplete="off"
+            defaultValue={owner?.businessName ?? ""}
+            placeholder="Để trống nếu cá nhân cho thuê"
+            disabled={disabled}
+          />
+        </label>
+        <label>
+          Chủ tài khoản
+          <input
+            name="fullName"
+            required
+            minLength={2}
+            maxLength={120}
+            autoComplete="off"
+            defaultValue={owner?.user?.fullName ?? ""}
+            disabled={disabled}
+          />
+        </label>
+      </div>
+      <div className="coordinate-fields">
+        <label>
+          Số điện thoại
+          <input
+            name="phone"
+            required
+            minLength={9}
+            maxLength={15}
+            autoComplete="off"
+            defaultValue={owner?.user?.phone ?? ""}
+            disabled={disabled}
+          />
+        </label>
+        <label>
+          Email
+          <input
+            name="email"
+            type="email"
+            maxLength={150}
+            autoComplete="off"
+            defaultValue={owner?.user?.email ?? ""}
+            placeholder="owner@gorent.vn"
+            disabled={disabled}
+          />
+        </label>
+      </div>
+      <div className="coordinate-fields">
+        <label>
+          {taxType === "BUSINESS" ? "Số ĐKKD (10 chữ số)" : "Số CCCD (12 chữ số)"}
+          <input
+            name="identityNumber"
+            required
+            inputMode="numeric"
+            autoComplete="off"
+            minLength={maxIdentityDigits}
+            maxLength={maxIdentityDigits}
+            pattern={taxType === "BUSINESS" ? "[0-9]{10}" : "[0-9]{12}"}
+            title={taxType === "BUSINESS" ? "Số ĐKKD gồm đúng 10 chữ số" : "Số CCCD gồm đúng 12 chữ số"}
+            placeholder={taxType === "BUSINESS" ? "10 chữ số ĐKKD" : "12 chữ số CCCD"}
+            value={identityVal}
+            onChange={(e) => {
+              setIdentityVal(e.target.value.replace(/\D/g, "").slice(0, maxIdentityDigits));
+            }}
+            disabled={disabled}
+          />
+        </label>
+        <label>
+          Mã số thuế (MST)
+          <input
+            name="taxCode"
+            maxLength={40}
+            autoComplete="off"
+            defaultValue={owner?.taxCode ?? ""}
+            placeholder="Nhập MST nếu có"
+            disabled={disabled}
+          />
+        </label>
+      </div>
+      <div className="coordinate-fields">
+        <label>
+          Loại hình thuế
+          <select
+            name="taxProfileType"
+            value={taxType}
+            onChange={(e) => {
+              const next = e.target.value as "INDIVIDUAL" | "BUSINESS";
+              setTaxType(next);
+              setIdentityVal((prev) => prev.slice(0, next === "BUSINESS" ? 10 : 12));
+            }}
+            disabled={disabled}
+          >
+            <option value="INDIVIDUAL">Cá nhân</option>
+            <option value="BUSINESS">Doanh nghiệp</option>
+          </select>
+        </label>
+        <label>
+          Hoa hồng sàn (%)
+          <input
+            name="commissionPercent"
+            type="number"
+            min={0}
+            max={100}
+            step={0.1}
+            defaultValue={Math.round(Number(owner?.commissionRate ?? 0.15) * 1000) / 10}
+            disabled={disabled}
+          />
+        </label>
+      </div>
+      {isCreate && (
+        <div className="coordinate-fields">
+          <label>
+            Mật khẩu khởi tạo (tùy chọn)
+            <input
+              name="password"
+              type="text"
+              autoComplete="off"
+              minLength={6}
+              maxLength={100}
+              placeholder="Mặc định: GoRent@1234"
+              disabled={disabled}
+            />
+          </label>
+          <label>
+            Trạng thái duyệt
+            <select name="verificationStatus" defaultValue="APPROVED" disabled={disabled}>
+              <option value="APPROVED">Đã duyệt</option>
+              <option value="PENDING">Chờ duyệt</option>
+            </select>
+          </label>
+        </div>
+      )}
+    </>
+  );
+}
+
 function OwnersAdminView({ canApprove }: { canApprove: boolean }) {
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
   const [page, setPage] = useState(1);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [adding, setAdding] = useState(false);
   const [rejectOwnerId, setRejectOwnerId] = useState<string | null>(null);
-  const resource = useResource<Page<OwnerProfile>>(`/admin/owners?page=${page}&limit=10`);
+  const [detailOwner, setDetailOwner] = useState<OwnerProfile | null>(null);
+  const params = new URLSearchParams({
+    page: String(page),
+    limit: "10"
+  });
+  if (search.trim()) params.set("search", search.trim());
+  if (statusFilter) params.set("status", statusFilter);
+  const resource = useResource<Page<OwnerProfile>>(`/admin/owners?${params}`);
 
   async function decide(id: string, approve: boolean, reason?: string) {
     setBusy(true);
     setError("");
+    setNotice("");
     try {
       await mutate(`/admin/owners/${id}/${approve ? "approve" : "reject"}`, approve ? {} : { reason });
+      setDetailOwner(null);
       await resource.reload();
     } catch (e) {
       setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveOwnerProfile(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!detailOwner) return;
+    const f = new FormData(e.currentTarget);
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const updated = await mutate<OwnerProfile>(
+        `/admin/owners/${detailOwner.id}`,
+        readOwnerFormPayload(f),
+        "PATCH"
+      );
+      setDetailOwner(updated);
+      setNotice(`Đã cập nhật thông tin chủ xe ${updated.businessName ?? updated.user?.fullName ?? ""}.`);
+      await resource.reload();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createOwnerProfile(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const password = String(f.get("password") || "").trim();
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const created = await mutate<OwnerProfile>("/admin/owners", {
+        ...readOwnerFormPayload(f),
+        ...(password ? { password } : {}),
+        verificationStatus: String(f.get("verificationStatus") || "APPROVED") as "PENDING" | "APPROVED"
+      });
+      setAdding(false);
+      setPage(1);
+      setNotice(`Đã thêm chủ xe ${created.businessName ?? created.user?.fullName ?? ""}.`);
+      await resource.reload();
+    } catch (err) {
+      setError((err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -1582,7 +1805,55 @@ function OwnersAdminView({ canApprove }: { canApprove: boolean }) {
           <h2>Quản lý Chủ xe Đối tác (Model A — P2P)</h2>
           <p className="muted-copy">Kiểm duyệt hồ sơ pháp lý, mã số thuế và chính sách khấu trừ hộ.</p>
         </div>
+        {canApprove && (
+          <button
+            type="button"
+            className="primary-button compact"
+            onClick={() => {
+              setError("");
+              setNotice("");
+              setAdding(true);
+            }}
+          >
+            <Plus size={15} /> Thêm chủ xe
+          </button>
+        )}
       </div>
+      <div className="filter-bar">
+        <SearchControl
+          value={search}
+          onChange={(next) => {
+            setSearch(next);
+            setPage(1);
+          }}
+          placeholder="Tìm tên gara, chủ xe hoặc SĐT..."
+        />
+        <select
+          className="select-control"
+          aria-label="Lọc trạng thái chủ xe"
+          value={statusFilter}
+          onChange={(e) => {
+            setStatusFilter(e.target.value);
+            setPage(1);
+          }}
+        >
+          <option value="">Tất cả trạng thái</option>
+          <option value="PENDING">Chờ duyệt</option>
+          <option value="APPROVED">Đã duyệt</option>
+          <option value="REJECTED">Từ chối</option>
+        </select>
+        <button
+          type="button"
+          className="icon-button"
+          title="Làm mới"
+          aria-label="Làm mới"
+          data-tooltip="Làm mới"
+          onClick={() => void resource.reload()}
+        >
+          <RefreshCw size={16} />
+        </button>
+      </div>
+      {notice && !detailOwner && <p className="inline-success">{notice}</p>}
       <Feedback error={error || resource.error} loading={resource.loading} />
       <div className="table-scroll">
         <table className="data-table">
@@ -1596,48 +1867,167 @@ function OwnersAdminView({ canApprove }: { canApprove: boolean }) {
             </tr>
           </thead>
           <tbody>
-            {resource.data?.items.map((o) => (
-              <tr key={o.id}>
-                <td>
-                  <strong>{o.businessName ?? o.user?.fullName}</strong>
-                  <small className="record-id">
-                    {o.user?.fullName} · {o.user?.phone}
-                  </small>
-                </td>
-                <td>
-                  CCCD: <span className="mono">{o.identityNumber}</span>{" "}
-                  {o.taxCode ? `· MST: ${o.taxCode}` : ""}
-                </td>
-                <td>{labels[o.taxProfileType] ?? o.taxProfileType}</td>
-                <td>
-                  <Badge status={o.verificationStatus} />
-                </td>
-                <td>
-                  {canApprove && o.verificationStatus !== "APPROVED" && (
+            {resource.data?.items.map((o) => {
+              const approveLabel = o.verificationStatus === "PENDING" ? "Duyệt chủ xe" : "Duyệt lại chủ xe";
+              const rejectLabel = o.verificationStatus === "APPROVED" ? "Thu hồi duyệt" : "Từ chối hồ sơ";
+              return (
+                <tr key={o.id}>
+                  <td>
+                    <strong>{o.businessName ?? o.user?.fullName}</strong>
+                    <small className="record-id">
+                      {o.user?.fullName} · {o.user?.phone}
+                    </small>
+                  </td>
+                  <td>
+                    CCCD: <span className="mono">{o.identityNumber}</span>{" "}
+                    {o.taxCode ? `· MST: ${o.taxCode}` : ""}
+                  </td>
+                  <td>{labels[o.taxProfileType] ?? o.taxProfileType}</td>
+                  <td>
+                    <Badge status={o.verificationStatus} />
+                  </td>
+                  <td>
                     <div className="dual-actions">
                       <button
-                        className="primary-button compact"
-                        disabled={busy}
-                        onClick={() => void decide(o.id, true)}
+                        type="button"
+                        className="icon-button"
+                        title="Sửa thông tin chủ xe"
+                        aria-label="Sửa thông tin chủ xe"
+                        data-tooltip="Sửa thông tin chủ xe"
+                        onClick={() => {
+                          setError("");
+                          setNotice("");
+                          setDetailOwner(o);
+                        }}
                       >
-                        Duyệt
+                        <Pencil size={16} />
                       </button>
-                      <button
-                        className="secondary-button compact danger-text"
-                        disabled={busy}
-                        onClick={() => setRejectOwnerId(o.id)}
-                      >
-                        Từ chối
-                      </button>
+                      {canApprove && o.verificationStatus !== "APPROVED" && (
+                        <button
+                          type="button"
+                          className="icon-button icon-primary"
+                          title={approveLabel}
+                          aria-label={approveLabel}
+                          data-tooltip={approveLabel}
+                          disabled={busy}
+                          onClick={() => void decide(o.id, true)}
+                        >
+                          <Check size={16} />
+                        </button>
+                      )}
+                      {canApprove && o.verificationStatus !== "REJECTED" && (
+                        <button
+                          type="button"
+                          className="icon-button icon-danger"
+                          title={rejectLabel}
+                          aria-label={rejectLabel}
+                          data-tooltip={rejectLabel}
+                          disabled={busy}
+                          onClick={() => setRejectOwnerId(o.id)}
+                        >
+                          {o.verificationStatus === "APPROVED" ? <Ban size={16} /> : <X size={16} />}
+                        </button>
+                      )}
                     </div>
-                  )}
-                </td>
+                  </td>
+                </tr>
+              );
+            })}
+            {resource.data && resource.data.items.length === 0 && (
+              <tr className="empty-table-row">
+                <td colSpan={5}>Không tìm thấy dữ liệu phù hợp.</td>
               </tr>
-            ))}
+            )}
           </tbody>
         </table>
       </div>
-      <Pager page={page} total={resource.data?.total ?? 0} change={setPage} />
+      <Pager page={page} total={resource.data?.total ?? 0} itemLabel="chủ xe" change={setPage} />
+      {detailOwner && (
+        <Modal
+          title={`Sửa thông tin chủ xe: ${detailOwner.businessName ?? detailOwner.user?.fullName ?? ""}`}
+          close={() => setDetailOwner(null)}
+        >
+          <div style={{ display: "grid", gap: 12 }}>
+            <div className="history-list">
+              <div className="history-row">
+                <div className="history-row-top">
+                  <strong>{detailOwner.businessName ?? detailOwner.user?.fullName}</strong>
+                  <Badge status={detailOwner.verificationStatus} />
+                </div>
+                <span>
+                  Tổng chuyến: {detailOwner.totalRentals} · Đánh giá: ★{" "}
+                  {Number(detailOwner.ratingAvg ?? 5).toFixed(1)}
+                </span>
+              </div>
+            </div>
+            <form
+              key={detailOwner.id}
+              autoComplete="off"
+              className="live-form"
+              style={{ gap: 10 }}
+              onSubmit={saveOwnerProfile}
+            >
+              <OwnerFormFields owner={detailOwner} disabled={!canApprove || busy} />
+              {notice && <p className="inline-success">{notice}</p>}
+              <Feedback error={error} />
+              {canApprove && (
+                <div className="dual-actions">
+                  <button type="submit" className="primary-button" disabled={busy}>
+                    Lưu thông tin chủ xe
+                  </button>
+                  {detailOwner.verificationStatus !== "APPROVED" && (
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      disabled={busy}
+                      onClick={() => void decide(detailOwner.id, true)}
+                    >
+                      Duyệt chủ xe
+                    </button>
+                  )}
+                  {detailOwner.verificationStatus !== "REJECTED" && (
+                    <button
+                      type="button"
+                      className="danger-button"
+                      disabled={busy}
+                      onClick={() => setRejectOwnerId(detailOwner.id)}
+                    >
+                      {detailOwner.verificationStatus === "APPROVED" ? "Thu hồi duyệt" : "Từ chối hồ sơ"}
+                    </button>
+                  )}
+                </div>
+              )}
+            </form>
+          </div>
+        </Modal>
+      )}
+      {adding && (
+        <Modal title="Thêm chủ xe đối tác" close={() => setAdding(false)}>
+          <form
+            key="create-owner-form"
+            autoComplete="off"
+            className="live-form"
+            style={{ gap: 10 }}
+            onSubmit={createOwnerProfile}
+          >
+            <OwnerFormFields disabled={busy} isCreate />
+            <Feedback error={error} />
+            <div className="dual-actions">
+              <button type="submit" className="primary-button" disabled={busy}>
+                Tạo hồ sơ chủ xe
+              </button>
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={busy}
+                onClick={() => setAdding(false)}
+              >
+                Hủy bỏ
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
       {rejectOwnerId && (
         <ConfirmReasonModal
           title="Từ chối hồ sơ chủ xe đối tác"
@@ -1656,6 +2046,243 @@ function OwnersAdminView({ canApprove }: { canApprove: boolean }) {
   );
 }
 
+function readDriverFormPayload(f: FormData) {
+  return {
+    fullName: String(f.get("fullName")).trim(),
+    phone: String(f.get("phone")).trim(),
+    email: String(f.get("email") || "").trim() || null,
+    licenseNumber: String(f.get("licenseNumber")).trim(),
+    licenseClass: String(f.get("licenseClass")).trim().toUpperCase(),
+    identityNumber: String(f.get("identityNumber")).trim(),
+    employmentType: String(f.get("employmentType")),
+    experienceYears: Number(f.get("experienceYears") || 0),
+    languages: String(f.get("languages") || "").trim() || null,
+    transmissionSupported: String(f.get("transmissionSupported") || "BOTH"),
+    supportsPrivateDriver: f.get("supportsPrivateDriver") === "on",
+    privateHourlyRate: Number(f.get("privateHourlyRate") || 0),
+    privateDailyRate: Number(f.get("privateDailyRate") || 0),
+    privateIntercityRate: Number(f.get("privateIntercityRate") || 0),
+    bio: String(f.get("bio") || "").trim() || null
+  };
+}
+
+function DriverFormFields({
+  driver,
+  disabled,
+  isCreate
+}: {
+  driver?: Driver | null;
+  disabled: boolean;
+  isCreate?: boolean;
+}) {
+  const [identityVal, setIdentityVal] = useState(() =>
+    String(driver?.identityNumber ?? "")
+      .replace(/\D/g, "")
+      .slice(0, 12)
+  );
+
+  return (
+    <>
+      <div className="coordinate-fields">
+        <label>
+          Họ và tên
+          <input
+            name="fullName"
+            required
+            minLength={2}
+            autoComplete="off"
+            defaultValue={driver?.user.fullName ?? ""}
+            disabled={disabled}
+          />
+        </label>
+        <label>
+          Số điện thoại
+          <input
+            name="phone"
+            required
+            minLength={9}
+            maxLength={15}
+            autoComplete="off"
+            defaultValue={driver?.user.phone ?? ""}
+            disabled={disabled}
+          />
+        </label>
+      </div>
+      <div className="coordinate-fields">
+        <label>
+          Email
+          <input
+            name="email"
+            type="email"
+            autoComplete="off"
+            defaultValue={driver?.user.email ?? ""}
+            placeholder="taixe@gorent.local"
+            disabled={disabled}
+          />
+        </label>
+        <label>
+          Hình thức hợp tác
+          <select
+            name="employmentType"
+            defaultValue={driver?.employmentType ?? "FREELANCE_PARTNER"}
+            disabled={disabled}
+          >
+            <option value="COMPANY_STAFF">Tài xế công ty</option>
+            <option value="FREELANCE_PARTNER">Tài xế đối tác</option>
+          </select>
+        </label>
+      </div>
+      <div className="coordinate-fields">
+        <label>
+          Số GPLX
+          <input
+            name="licenseNumber"
+            required
+            minLength={4}
+            autoComplete="off"
+            defaultValue={driver?.licenseNumber ?? ""}
+            disabled={disabled}
+          />
+        </label>
+        <label>
+          Hạng bằng lái
+          <select name="licenseClass" defaultValue={driver?.licenseClass ?? "B2"} disabled={disabled}>
+            {["B1", "B2", "C", "D", "E", "A1", "A2"].map((cls) => (
+              <option key={cls} value={cls}>
+                {cls}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className="coordinate-fields">
+        <label>
+          Số CCCD (12 chữ số)
+          <input
+            name="identityNumber"
+            required
+            inputMode="numeric"
+            autoComplete="off"
+            minLength={12}
+            maxLength={12}
+            pattern="[0-9]{12}"
+            title="Số CCCD gồm đúng 12 chữ số"
+            placeholder="12 chữ số CCCD"
+            value={identityVal}
+            onChange={(e) => {
+              setIdentityVal(e.target.value.replace(/\D/g, "").slice(0, 12));
+            }}
+            disabled={disabled}
+          />
+        </label>
+        <label>
+          Kinh nghiệm (năm)
+          <input
+            name="experienceYears"
+            type="number"
+            min={0}
+            max={60}
+            defaultValue={driver?.experienceYears ?? 5}
+            disabled={disabled}
+          />
+        </label>
+      </div>
+      <div className="coordinate-fields">
+        <label>
+          Ngôn ngữ giao tiếp
+          <input name="languages" defaultValue={driver?.languages ?? "Tiếng Việt"} disabled={disabled} />
+        </label>
+        <label>
+          Hộp số hỗ trợ
+          <select
+            name="transmissionSupported"
+            defaultValue={driver?.transmissionSupported ?? "BOTH"}
+            disabled={disabled}
+          >
+            <option value="BOTH">Số tự động & Số sàn</option>
+            <option value="AUTO">Chỉ số tự động</option>
+            <option value="MANUAL">Chỉ số sàn</option>
+          </select>
+        </label>
+      </div>
+      <div className="coordinate-fields">
+        <label>
+          Giá lái riêng / giờ (đ)
+          <input
+            name="privateHourlyRate"
+            type="number"
+            min={0}
+            defaultValue={Number(driver?.privateHourlyRate ?? 150000)}
+            disabled={disabled}
+          />
+        </label>
+        <label>
+          Giá lái riêng / ngày (đ)
+          <input
+            name="privateDailyRate"
+            type="number"
+            min={0}
+            defaultValue={Number(driver?.privateDailyRate ?? 1200000)}
+            disabled={disabled}
+          />
+        </label>
+        <label>
+          Giá đi tỉnh / ngày (đ)
+          <input
+            name="privateIntercityRate"
+            type="number"
+            min={0}
+            defaultValue={Number(driver?.privateIntercityRate ?? 1500000)}
+            disabled={disabled}
+          />
+        </label>
+      </div>
+      {isCreate && (
+        <div className="coordinate-fields">
+          <label>
+            Mật khẩu khởi tạo (tùy chọn)
+            <input
+              name="password"
+              type="text"
+              autoComplete="off"
+              minLength={6}
+              maxLength={100}
+              placeholder="Mặc định: GoRent@1234"
+              disabled={disabled}
+            />
+          </label>
+          <label>
+            Trạng thái duyệt
+            <select name="verificationStatus" defaultValue="APPROVED" disabled={disabled}>
+              <option value="APPROVED">Đã duyệt</option>
+              <option value="PENDING">Chờ duyệt</option>
+            </select>
+          </label>
+        </div>
+      )}
+      <label className="check-label">
+        <input
+          name="supportsPrivateDriver"
+          type="checkbox"
+          defaultChecked={driver?.supportsPrivateDriver ?? true}
+          disabled={disabled}
+        />
+        <span>Nhận dịch vụ Tài xế riêng lái xe khách hàng</span>
+      </label>
+      <label>
+        Giới thiệu ngắn
+        <textarea
+          name="bio"
+          rows={2}
+          defaultValue={driver?.bio ?? ""}
+          placeholder="Kinh nghiệm phục vụ khách VIP, tuyến đường quen thuộc..."
+          disabled={disabled}
+        />
+      </label>
+    </>
+  );
+}
+
 function RecordsView({
   section,
   canManageDrivers,
@@ -1669,7 +2296,10 @@ function RecordsView({
   const [status, setStatus] = useState("");
   const [page, setPage] = useState(1);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [addingDriver, setAddingDriver] = useState(false);
+  const [addingUser, setAddingUser] = useState(false);
   const [selected, setSelected] = useState<Driver | (User & { status: string }) | null>(null);
   const [rejectDriverId, setRejectDriverId] = useState<string | null>(null);
   const resource = useResource<
@@ -1679,6 +2309,7 @@ function RecordsView({
   async function action(path: string, body: unknown = {}, method = "POST") {
     setBusy(true);
     setError("");
+    setNotice("");
     try {
       await mutate(path, body, method);
       setSelected(null);
@@ -1690,20 +2321,141 @@ function RecordsView({
     }
   }
 
+  async function saveDriverProfile(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!selected || section !== "drivers") return;
+    const driver = selected as Driver;
+    const f = new FormData(e.currentTarget);
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const updated = await mutate<Driver>(`/admin/drivers/${driver.id}`, readDriverFormPayload(f), "PATCH");
+      setSelected(updated);
+      setNotice(`Đã cập nhật thông tin tài xế ${updated.user.fullName}.`);
+      await resource.reload();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createDriverProfile(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const password = String(f.get("password") || "").trim();
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const created = await mutate<Driver>("/admin/drivers", {
+        ...readDriverFormPayload(f),
+        ...(password ? { password } : {}),
+        verificationStatus: String(f.get("verificationStatus") || "APPROVED") as "PENDING" | "APPROVED"
+      });
+      setAddingDriver(false);
+      setPage(1);
+      setNotice(`Đã thêm tài xế ${created.user.fullName}.`);
+      await resource.reload();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createUserAccount(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const created = await mutate<User>("/admin/users", {
+        username: String(f.get("username")).trim(),
+        fullName: String(f.get("fullName")).trim(),
+        phone: String(f.get("phone")).trim(),
+        email: String(f.get("email") || "").trim() || null,
+        password: String(f.get("password")),
+        roleName: String(f.get("roleName") || "CUSTOMER") as "CUSTOMER" | "ADMIN"
+      });
+      setAddingUser(false);
+      setPage(1);
+      setNotice(`Đã tạo tài khoản ${created.username ?? created.phone} (${created.fullName}).`);
+      await resource.reload();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section className="data-panel">
-      <div className="filter-bar">
-        {section !== "payments" && (
-          <div className="search-control">
-            <Search size={16} />
-            <input
-              placeholder="Tìm tên hoặc SĐT..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
+      {section === "users" && (
+        <div className="data-panel-heading">
+          <div>
+            <h2>Quản lý Tài khoản Người dùng &amp; Admin</h2>
+            <p className="muted-copy">
+              Quản lý tài khoản đăng nhập (username / SĐT) cho Khách hàng và Quản trị viên.
+            </p>
           </div>
-        )}
-        <select className="select-control" value={status} onChange={(e) => setStatus(e.target.value)}>
+          {canManageUsers && (
+            <button
+              type="button"
+              className="primary-button compact"
+              onClick={() => {
+                setError("");
+                setNotice("");
+                setAddingUser(true);
+              }}
+            >
+              <Plus size={15} /> Tạo tài khoản
+            </button>
+          )}
+        </div>
+      )}
+      {section === "drivers" && (
+        <div className="data-panel-heading">
+          <div>
+            <h2>Quản lý Hồ sơ Tài xế</h2>
+            <p className="muted-copy">
+              Tiếp nhận, phê duyệt và quản lý đội ngũ tài xế công ty hoặc tài xế riêng.
+            </p>
+          </div>
+          {canManageDrivers && (
+            <button
+              type="button"
+              className="primary-button compact"
+              onClick={() => {
+                setError("");
+                setNotice("");
+                setAddingDriver(true);
+              }}
+            >
+              <Plus size={15} /> Thêm tài xế
+            </button>
+          )}
+        </div>
+      )}
+      <div className="filter-bar">
+        <SearchControl
+          value={search}
+          onChange={(next) => {
+            setSearch(next);
+            setPage(1);
+          }}
+          placeholder={section === "payments" ? "Tìm khách hàng, SĐT hoặc mã đơn..." : "Tìm tên hoặc SĐT..."}
+        />
+        <select
+          className="select-control"
+          value={status}
+          onChange={(e) => {
+            setStatus(e.target.value);
+            setPage(1);
+          }}
+        >
           <option value="">Tất cả trạng thái</option>
           {(section === "drivers"
             ? ["PENDING", "APPROVED", "REJECTED"]
@@ -1716,10 +2468,17 @@ function RecordsView({
             </option>
           ))}
         </select>
-        <button className="icon-button" aria-label="Làm mới" onClick={() => void resource.reload()}>
+        <button
+          type="button"
+          className="icon-button"
+          title="Làm mới"
+          aria-label="Làm mới"
+          onClick={() => void resource.reload()}
+        >
           <RefreshCw size={16} />
         </button>
       </div>
+      {notice && <p className="inline-success">{notice}</p>}
       <Feedback error={error || resource.error} loading={resource.loading} />
       <div className="table-scroll">
         <table className="data-table live-records">
@@ -1749,11 +2508,18 @@ function RecordsView({
                     </td>
                     <td>
                       <button
+                        type="button"
                         className="icon-button"
-                        aria-label="Xem hồ sơ tài xế"
-                        onClick={() => setSelected(d)}
+                        title="Sửa thông tin tài xế"
+                        aria-label="Sửa thông tin tài xế"
+                        data-tooltip="Sửa thông tin tài xế"
+                        onClick={() => {
+                          setError("");
+                          setNotice("");
+                          setSelected(d);
+                        }}
                       >
-                        <Eye size={17} />
+                        <Pencil size={16} />
                       </button>
                     </td>
                   </tr>
@@ -1765,6 +2531,13 @@ function RecordsView({
                   <tr key={u.id}>
                     <td>
                       <strong>{u.fullName}</strong>
+                      <small className="record-id">
+                        {u.username ? (
+                          <span className="mono">@{u.username}</span>
+                        ) : (
+                          <span>Chưa đặt username</span>
+                        )}
+                      </small>
                     </td>
                     <td className="mono">{u.phone}</td>
                     <td>
@@ -1773,8 +2546,11 @@ function RecordsView({
                     <td>
                       {canManageUsers && (
                         <button
+                          type="button"
                           className="icon-button"
+                          title={u.status === "LOCKED" ? "Mở khóa tài khoản" : "Khóa tài khoản"}
                           aria-label={u.status === "LOCKED" ? "Mở khóa tài khoản" : "Khóa tài khoản"}
+                          data-tooltip={u.status === "LOCKED" ? "Mở khóa tài khoản" : "Khóa tài khoản"}
                           onClick={() => setSelected(u)}
                         >
                           {u.status === "LOCKED" ? <Unlock size={16} /> : <Lock size={16} />}
@@ -1802,6 +2578,11 @@ function RecordsView({
                 </tr>
               );
             })}
+            {resource.data && resource.data.items.length === 0 && (
+              <tr className="empty-table-row">
+                <td colSpan={4}>Không tìm thấy dữ liệu phù hợp.</td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
@@ -1811,23 +2592,67 @@ function RecordsView({
           title={section === "drivers" ? "Hồ sơ tài xế" : "Quản lý trạng thái tài khoản"}
           close={() => setSelected(null)}
         >
-          {section === "drivers" && canManageDrivers ? (
-            <div className="dual-actions">
-              <button
-                className="primary-button"
-                disabled={busy}
-                onClick={() => void action(`/admin/drivers/${(selected as Driver).id}/approve`)}
-              >
-                Duyệt tài xế
-              </button>
-              <button
-                className="secondary-button danger-text"
-                disabled={busy}
-                onClick={() => setRejectDriverId((selected as Driver).id)}
-              >
-                Từ chối
-              </button>
-            </div>
+          {section === "drivers" ? (
+            (() => {
+              const driver = selected as Driver;
+              return (
+                <div style={{ display: "grid", gap: 12 }}>
+                  <div className="history-list">
+                    <div className="history-row">
+                      <div className="history-row-top">
+                        <strong>{driver.user.fullName}</strong>
+                        <div className="dual-actions">
+                          <Badge status={driver.verificationStatus} />
+                          <Badge status={driver.onlineStatus} />
+                        </div>
+                      </div>
+                      <span>
+                        SĐT: <span className="mono">{driver.user.phone}</span> · ★{" "}
+                        {Number(driver.ratingAvg ?? 5).toFixed(1)} · {driver.totalRentals} chuyến
+                      </span>
+                    </div>
+                  </div>
+                  <form
+                    key={driver.id}
+                    autoComplete="off"
+                    className="live-form"
+                    style={{ gap: 10 }}
+                    onSubmit={saveDriverProfile}
+                  >
+                    <DriverFormFields driver={driver} disabled={!canManageDrivers || busy} />
+                    {notice && <p className="inline-success">{notice}</p>}
+                    <Feedback error={error} />
+                    {canManageDrivers && (
+                      <div className="dual-actions">
+                        <button type="submit" className="primary-button" disabled={busy}>
+                          Lưu thông tin tài xế
+                        </button>
+                        {driver.verificationStatus !== "APPROVED" && (
+                          <button
+                            type="button"
+                            className="secondary-button"
+                            disabled={busy}
+                            onClick={() => void action(`/admin/drivers/${driver.id}/approve`)}
+                          >
+                            Duyệt tài xế
+                          </button>
+                        )}
+                        {driver.verificationStatus !== "REJECTED" && (
+                          <button
+                            type="button"
+                            className="danger-button"
+                            disabled={busy}
+                            onClick={() => setRejectDriverId(driver.id)}
+                          >
+                            {driver.verificationStatus === "APPROVED" ? "Thu hồi / Từ chối" : "Từ chối"}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </form>
+                </div>
+              );
+            })()
           ) : section === "users" && canManageUsers ? (
             <div className="dual-actions">
               <button
@@ -1852,6 +2677,99 @@ function RecordsView({
           ) : null}
         </Modal>
       )}
+      {addingUser && section === "users" && (
+        <Modal title="Tạo tài khoản (Khách hàng / Admin)" close={() => setAddingUser(false)}>
+          <form
+            key="create-user-form"
+            autoComplete="off"
+            className="live-form"
+            style={{ gap: 10 }}
+            onSubmit={createUserAccount}
+          >
+            <div className="coordinate-fields">
+              <label>
+                Tên tài khoản (username)
+                <input
+                  name="username"
+                  required
+                  minLength={3}
+                  maxLength={60}
+                  pattern="[a-zA-Z0-9._-]+"
+                  placeholder="vd: admin_hcm hoặc khach01"
+                />
+              </label>
+              <label>
+                Loại tài khoản
+                <select name="roleName" defaultValue="CUSTOMER">
+                  <option value="CUSTOMER">Khách hàng</option>
+                  <option value="ADMIN">Quản trị viên (Admin)</option>
+                </select>
+              </label>
+            </div>
+            <div className="coordinate-fields">
+              <label>
+                Họ và tên
+                <input name="fullName" required minLength={2} placeholder="Nguyễn Văn A" />
+              </label>
+              <label>
+                Số điện thoại
+                <input name="phone" required minLength={9} maxLength={15} placeholder="0901234567" />
+              </label>
+            </div>
+            <div className="coordinate-fields">
+              <label>
+                Email (tùy chọn)
+                <input name="email" type="email" placeholder="user@gorent.local" />
+              </label>
+              <label>
+                Mật khẩu đăng nhập
+                <input name="password" type="password" required minLength={6} placeholder="••••••" />
+              </label>
+            </div>
+            <Feedback error={error} />
+            <div className="dual-actions">
+              <button type="submit" className="primary-button" disabled={busy}>
+                Tạo tài khoản
+              </button>
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={busy}
+                onClick={() => setAddingUser(false)}
+              >
+                Hủy bỏ
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+      {addingDriver && section === "drivers" && (
+        <Modal title="Thêm tài xế mới" close={() => setAddingDriver(false)}>
+          <form
+            key="create-driver-form"
+            autoComplete="off"
+            className="live-form"
+            style={{ gap: 10 }}
+            onSubmit={createDriverProfile}
+          >
+            <DriverFormFields disabled={busy} isCreate />
+            <Feedback error={error} />
+            <div className="dual-actions">
+              <button type="submit" className="primary-button" disabled={busy}>
+                Tạo hồ sơ tài xế
+              </button>
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={busy}
+                onClick={() => setAddingDriver(false)}
+              >
+                Hủy bỏ
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
       {rejectDriverId && (
         <ConfirmReasonModal
           title="Từ chối hồ sơ tài xế"
@@ -1871,10 +2789,10 @@ function RecordsView({
 }
 
 function SafetyQueue() {
-  const resource =
-    useResource<
-      Page<{ id: string; status: string; message?: string; createdAt: string; user: { fullName: string } }>
-    >("/safety/sos?limit=50");
+  const [page, setPage] = useState(1);
+  const resource = useResource<
+    Page<{ id: string; status: string; message?: string; createdAt: string; user: { fullName: string } }>
+  >(`/safety/sos?page=${page}&limit=10`);
   const [error, setError] = useState("");
   async function update(id: string, status: string) {
     try {
@@ -1935,16 +2853,23 @@ function SafetyQueue() {
                 </td>
               </tr>
             ))}
+            {!resource.data?.items.length && !resource.loading && (
+              <tr className="empty-table-row">
+                <td colSpan={5}>Chưa có cảnh báo SOS nào.</td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
+      <Pager page={page} total={resource.data?.total ?? 0} itemLabel="cảnh báo" change={setPage} />
     </section>
   );
 }
 
 function SupportQueue() {
+  const [page, setPage] = useState(1);
   const resource = useResource<Page<{ id: string; ticketNo: string; subject: string; status: string }>>(
-    "/admin/support/tickets?limit=50"
+    `/admin/support/tickets?page=${page}&limit=10`
   );
   const [error, setError] = useState("");
   async function closeTicket(id: string) {
@@ -1991,22 +2916,29 @@ function SupportQueue() {
                 </td>
               </tr>
             ))}
+            {!resource.data?.items.length && !resource.loading && (
+              <tr className="empty-table-row">
+                <td colSpan={4}>Chưa có ticket hỗ trợ nào.</td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
+      <Pager page={page} total={resource.data?.total ?? 0} itemLabel="ticket" change={setPage} />
     </section>
   );
 }
 
 function WithdrawalView() {
+  const [search, setSearch] = useState("");
   const [status, setStatus] = useState("PENDING");
   const [page, setPage] = useState(1);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [rejectItem, setRejectItem] = useState<Withdrawal | null>(null);
-  const resource = useResource<Page<Withdrawal>>(
-    `/admin/withdrawals?${new URLSearchParams({ status, page: String(page), limit: "10" })}`
-  );
+  const params = new URLSearchParams({ status, page: String(page), limit: "10" });
+  if (search.trim()) params.set("search", search.trim());
+  const resource = useResource<Page<Withdrawal>>(`/admin/withdrawals?${params}`);
   async function review(item: Withdrawal, approve: boolean, reason?: string) {
     setBusy(true);
     setError("");
@@ -2025,7 +2957,22 @@ function WithdrawalView() {
   return (
     <section className="data-panel">
       <div className="filter-bar">
-        <select className="select-control" value={status} onChange={(e) => setStatus(e.target.value)}>
+        <SearchControl
+          value={search}
+          onChange={(next) => {
+            setSearch(next);
+            setPage(1);
+          }}
+          placeholder="Tìm chủ xe, tài xế, SĐT hoặc số TK..."
+        />
+        <select
+          className="select-control"
+          value={status}
+          onChange={(e) => {
+            setStatus(e.target.value);
+            setPage(1);
+          }}
+        >
           <option value="">Tất cả</option>
           <option value="PENDING">Chờ duyệt</option>
           <option value="APPROVED">Đã duyệt</option>
@@ -2085,6 +3032,11 @@ function WithdrawalView() {
                 </td>
               </tr>
             ))}
+            {resource.data && resource.data.items.length === 0 && (
+              <tr className="empty-table-row">
+                <td colSpan={5}>Không tìm thấy dữ liệu phù hợp.</td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
@@ -2108,14 +3060,15 @@ function WithdrawalView() {
 }
 
 function RefundView() {
+  const [search, setSearch] = useState("");
   const [status, setStatus] = useState("PENDING");
   const [page, setPage] = useState(1);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [rejectItem, setRejectItem] = useState<RefundRequest | null>(null);
-  const resource = useResource<Page<RefundRequest>>(
-    `/admin/refunds?${new URLSearchParams({ status, page: String(page), limit: "10" })}`
-  );
+  const params = new URLSearchParams({ status, page: String(page), limit: "10" });
+  if (search.trim()) params.set("search", search.trim());
+  const resource = useResource<Page<RefundRequest>>(`/admin/refunds?${params}`);
   async function review(item: RefundRequest, approve: boolean, reason?: string) {
     setBusy(true);
     setError("");
@@ -2131,7 +3084,22 @@ function RefundView() {
   return (
     <section className="data-panel">
       <div className="filter-bar">
-        <select className="select-control" value={status} onChange={(e) => setStatus(e.target.value)}>
+        <SearchControl
+          value={search}
+          onChange={(next) => {
+            setSearch(next);
+            setPage(1);
+          }}
+          placeholder="Tìm khách hàng, SĐT hoặc mã đơn..."
+        />
+        <select
+          className="select-control"
+          value={status}
+          onChange={(e) => {
+            setStatus(e.target.value);
+            setPage(1);
+          }}
+        >
           <option value="">Tất cả</option>
           <option value="PENDING">Chờ duyệt</option>
           <option value="APPROVED">Đã duyệt</option>
@@ -2188,6 +3156,11 @@ function RefundView() {
                 </td>
               </tr>
             ))}
+            {resource.data && resource.data.items.length === 0 && (
+              <tr className="empty-table-row">
+                <td colSpan={5}>Không tìm thấy dữ liệu phù hợp.</td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
@@ -2516,8 +3489,15 @@ function SurchargeView({ canManageRules }: { canManageRules: boolean }) {
 
 function PromotionsView() {
   const resource = useResource<Promotion[]>("/admin/promotions");
+  const [search, setSearch] = useState("");
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
+
+  const query = normalizeSearch(search);
+  const promotionList = Array.isArray(resource.data) ? resource.data : [];
+  const filteredPromotions = promotionList.filter(
+    (p) => !query || normalizeSearch(p.code).includes(query) || normalizeSearch(p.name).includes(query)
+  );
 
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -2557,6 +3537,19 @@ function PromotionsView() {
           <Plus size={15} /> Tạo mã khuyến mãi
         </button>
       </div>
+      <div className="filter-bar">
+        <SearchControl value={search} onChange={setSearch} placeholder="Tìm mã hoặc tên khuyến mãi..." />
+        <button
+          type="button"
+          className="icon-button"
+          title="Làm mới"
+          aria-label="Làm mới"
+          data-tooltip="Làm mới"
+          onClick={() => void resource.reload()}
+        >
+          <RefreshCw size={16} />
+        </button>
+      </div>
       <Feedback error={error || resource.error} loading={resource.loading} />
       <div className="table-scroll">
         <table className="data-table">
@@ -2570,7 +3563,7 @@ function PromotionsView() {
             </tr>
           </thead>
           <tbody>
-            {resource.data?.map((p) => (
+            {filteredPromotions.map((p) => (
               <tr key={p.id}>
                 <td>
                   <strong className="mono">{p.code}</strong>
@@ -2587,6 +3580,11 @@ function PromotionsView() {
                 </td>
               </tr>
             ))}
+            {resource.data && filteredPromotions.length === 0 && (
+              <tr className="empty-table-row">
+                <td colSpan={5}>Không tìm thấy chương trình khuyến mãi phù hợp.</td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>

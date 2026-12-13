@@ -13,7 +13,7 @@ import {
 import * as driverAssets from "../drivers/driver-assets.service";
 import { reviewCustomerDocumentSchema } from "../kyc/kyc.schemas";
 import * as kycService from "../kyc/kyc.service";
-import { createVehicleSchema, updateVehicleSchema } from "../owners/owner.schemas";
+import { updateVehicleSchema } from "../owners/owner.schemas";
 import * as paymentController from "../payments/payment.controller";
 import {
   reconciliationListSchema,
@@ -48,7 +48,13 @@ import * as accessService from "./access.service";
 import * as controller from "./admin.controller";
 import {
   assignDriverSchema,
+  createAdminVehicleSchema,
+  createDriverAdminSchema,
+  createFuelPriceSchema,
   createOperatingExpenseSchema,
+  createOwnerAdminSchema,
+  createSupplyEntrySchema,
+  createUserAdminSchema,
   createVehicleTypeSchema,
   expenseListQuerySchema,
   financeReportSchema,
@@ -56,6 +62,11 @@ import {
   listQuerySchema,
   rejectReasonSchema,
   resolveDisputeSchema,
+  supplyListQuerySchema,
+  updateDriverAdminSchema,
+  updateFuelPriceSchema,
+  updateOwnerAdminSchema,
+  updateSupplyEntrySchema,
   updateUserStatusSchema,
   updateVehicleTypeSchema
 } from "./admin.schemas";
@@ -64,17 +75,19 @@ export const adminRouter = Router();
 
 adminRouter.use(requireAuth);
 
-adminRouter.get(
-  "/dashboard",
-  authorizePermission("dashboard.view", ROLES.ADMIN, ROLES.OPERATOR),
-  controller.dashboard
-);
+adminRouter.get("/dashboard", authorizePermission("dashboard.view", ROLES.ADMIN), controller.dashboard);
 
 adminRouter.get(
   "/users",
-  authorizePermission("users.view", ROLES.ADMIN, ROLES.SUPPORT),
+  authorizePermission("users.view", ROLES.ADMIN),
   validate({ query: listQuerySchema }),
   controller.listUsers
+);
+adminRouter.post(
+  "/users",
+  authorizePermission("users.manage", ROLES.ADMIN),
+  validate({ body: createUserAdminSchema }),
+  controller.createUser
 );
 adminRouter.patch(
   "/users/:id/status",
@@ -116,16 +129,22 @@ adminRouter.put(
 );
 adminRouter.get(
   "/audit-logs",
-  authorizePermission("audit.view", ROLES.ADMIN, ROLES.SUPPORT),
+  authorizePermission("audit.view", ROLES.ADMIN),
   validate({ query: auditListSchema }),
   asyncHandler(async (req, res) => res.json(ok(await accessService.listAuditLogs(req.query as never))))
 );
 
 adminRouter.get(
   "/owners",
-  authorizePermission("owners.view", ROLES.ADMIN, ROLES.OPERATOR),
+  authorizePermission("owners.view", ROLES.ADMIN),
   validate({ query: listQuerySchema }),
   controller.listOwners
+);
+adminRouter.post(
+  "/owners",
+  authorizePermission("owners.review", ROLES.ADMIN),
+  validate({ body: createOwnerAdminSchema }),
+  controller.createOwner
 );
 adminRouter.post(
   "/owners/:id/approve",
@@ -139,18 +158,36 @@ adminRouter.post(
   validate({ params: idParamSchema, body: rejectReasonSchema }),
   controller.rejectOwner
 );
+adminRouter.patch(
+  "/owners/:id",
+  authorizePermission("owners.review", ROLES.ADMIN),
+  validate({ params: idParamSchema, body: updateOwnerAdminSchema }),
+  controller.updateOwner
+);
 
 adminRouter.get(
   "/drivers",
-  authorizePermission("drivers.view", ROLES.ADMIN, ROLES.OPERATOR),
+  authorizePermission("drivers.view", ROLES.ADMIN),
   validate({ query: listQuerySchema }),
   controller.listDrivers
 );
+adminRouter.post(
+  "/drivers",
+  authorizePermission("drivers.review", ROLES.ADMIN),
+  validate({ body: createDriverAdminSchema }),
+  controller.createDriver
+);
 adminRouter.get(
   "/drivers/:id",
-  authorizePermission("drivers.view", ROLES.ADMIN, ROLES.OPERATOR),
+  authorizePermission("drivers.view", ROLES.ADMIN),
   validate({ params: idParamSchema }),
   controller.getDriver
+);
+adminRouter.patch(
+  "/drivers/:id",
+  authorizePermission("drivers.review", ROLES.ADMIN),
+  validate({ params: idParamSchema, body: updateDriverAdminSchema }),
+  controller.updateDriver
 );
 adminRouter.post(
   "/drivers/:id/approve",
@@ -167,13 +204,13 @@ adminRouter.post(
 
 adminRouter.get(
   "/kyc",
-  authorizePermission("kyc.view", ROLES.ADMIN, ROLES.OPERATOR, ROLES.SUPPORT),
+  authorizePermission("kyc.view", ROLES.ADMIN),
   validate({ query: assetListSchema }),
   asyncHandler(async (req, res) => res.json(ok(await kycService.listAllCustomerKyc(req.query as never))))
 );
 adminRouter.get(
   "/kyc/:id/download-url",
-  authorizePermission("kyc.view", ROLES.ADMIN, ROLES.OPERATOR, ROLES.SUPPORT),
+  authorizePermission("kyc.view", ROLES.ADMIN),
   validate({ params: assetIdSchema }),
   asyncHandler(async (req, res) =>
     res.json(
@@ -183,7 +220,7 @@ adminRouter.get(
 );
 adminRouter.patch(
   "/kyc/:id/review",
-  authorizePermission("kyc.review", ROLES.ADMIN, ROLES.OPERATOR, ROLES.SUPPORT),
+  authorizePermission("kyc.review", ROLES.ADMIN),
   validate({ params: assetIdSchema, body: reviewCustomerDocumentSchema }),
   asyncHandler(async (req, res) =>
     res.json(ok(await kycService.reviewCustomerKyc(req.params.id as string, req.auth!.userId, req.body)))
@@ -192,7 +229,7 @@ adminRouter.patch(
 
 adminRouter.get(
   "/driver-documents",
-  authorizePermission("documents.view", ROLES.ADMIN, ROLES.OPERATOR),
+  authorizePermission("documents.view", ROLES.ADMIN),
   validate({ query: assetListSchema }),
   asyncHandler(async (req, res) =>
     res.json(ok(await driverAssets.listAllAssets("documents", req.query as never)))
@@ -200,7 +237,7 @@ adminRouter.get(
 );
 adminRouter.get(
   "/driver-documents/:id/download-url",
-  authorizePermission("documents.view", ROLES.ADMIN, ROLES.OPERATOR),
+  authorizePermission("documents.view", ROLES.ADMIN),
   validate({ params: assetIdSchema }),
   asyncHandler(async (req, res) =>
     res.json(ok(await driverAssets.documentDownload(req.auth!.userId, req.params.id as string, true)))
@@ -217,7 +254,7 @@ adminRouter.patch(
 
 adminRouter.get(
   "/vehicle-types",
-  authorizePermission("vehicles.view", ROLES.ADMIN, ROLES.OPERATOR),
+  authorizePermission("vehicles.view", ROLES.ADMIN),
   controller.listVehicleTypes
 );
 adminRouter.post(
@@ -235,7 +272,7 @@ adminRouter.patch(
 
 adminRouter.get(
   "/vehicles",
-  authorizePermission("vehicles.view", ROLES.ADMIN, ROLES.OPERATOR),
+  authorizePermission("vehicles.view", ROLES.ADMIN),
   validate({ query: assetListSchema }),
   asyncHandler(async (req, res) =>
     res.json(ok(await driverAssets.listAllAssets("vehicles", req.query as never)))
@@ -244,7 +281,7 @@ adminRouter.get(
 adminRouter.post(
   "/vehicles",
   authorizePermission("vehicles.review", ROLES.ADMIN),
-  validate({ body: createVehicleSchema }),
+  validate({ body: createAdminVehicleSchema }),
   controller.createPlatformVehicle
 );
 adminRouter.patch(
@@ -255,7 +292,7 @@ adminRouter.patch(
 );
 adminRouter.patch(
   "/vehicles/:id/review",
-  authorizePermission("vehicles.review", ROLES.ADMIN, ROLES.OPERATOR),
+  authorizePermission("vehicles.review", ROLES.ADMIN),
   validate({ params: assetIdSchema, body: reviewVehicleSchema }),
   asyncHandler(async (req, res) =>
     res.json(ok(await driverAssets.reviewVehicle(req.params.id as string, req.body.status)))
@@ -263,7 +300,7 @@ adminRouter.patch(
 );
 adminRouter.get(
   "/vehicle-documents",
-  authorizePermission("documents.view", ROLES.ADMIN, ROLES.OPERATOR),
+  authorizePermission("documents.view", ROLES.ADMIN),
   validate({ query: assetListSchema }),
   asyncHandler(async (req, res) =>
     res.json(ok(await driverAssets.listAllAssets("vehicle-documents", req.query as never)))
@@ -271,7 +308,7 @@ adminRouter.get(
 );
 adminRouter.patch(
   "/vehicle-documents/:id/review",
-  authorizePermission("documents.review", ROLES.ADMIN, ROLES.OPERATOR),
+  authorizePermission("documents.review", ROLES.ADMIN),
   validate({ params: assetIdSchema, body: reviewDocumentSchema }),
   asyncHandler(async (req, res) =>
     res.json(
@@ -282,43 +319,43 @@ adminRouter.patch(
 
 adminRouter.get(
   "/rentals",
-  authorizePermission("rentals.view", ROLES.ADMIN, ROLES.OPERATOR, ROLES.SUPPORT),
+  authorizePermission("rentals.view", ROLES.ADMIN),
   validate({ query: listQuerySchema }),
   controller.listRentals
 );
 adminRouter.get(
   "/rentals/:id",
-  authorizePermission("rentals.view", ROLES.ADMIN, ROLES.OPERATOR, ROLES.SUPPORT),
+  authorizePermission("rentals.view", ROLES.ADMIN),
   validate({ params: idParamSchema }),
   controller.getRental
 );
 adminRouter.post(
   "/rentals/:id/assign-driver",
-  authorizePermission("rentals.manage", ROLES.ADMIN, ROLES.OPERATOR),
+  authorizePermission("rentals.manage", ROLES.ADMIN),
   validate({ params: idParamSchema, body: assignDriverSchema }),
   controller.assignDriver
 );
 adminRouter.post(
   "/rentals/:id/check-in",
-  authorizePermission("rentals.manage", ROLES.ADMIN, ROLES.OPERATOR),
+  authorizePermission("rentals.manage", ROLES.ADMIN),
   validate({ params: idParamSchema, body: checkInPayloadSchema }),
   controller.checkInRental
 );
 adminRouter.post(
   "/rentals/:id/check-out",
-  authorizePermission("rentals.manage", ROLES.ADMIN, ROLES.OPERATOR),
+  authorizePermission("rentals.manage", ROLES.ADMIN),
   validate({ params: idParamSchema, body: checkOutPayloadSchema }),
   controller.checkOutRental
 );
 adminRouter.post(
   "/rentals/:id/resolve-dispute",
-  authorizePermission("rentals.manage", ROLES.ADMIN, ROLES.OPERATOR),
+  authorizePermission("rentals.manage", ROLES.ADMIN),
   validate({ params: idParamSchema, body: resolveDisputeSchema }),
   controller.resolveDispute
 );
 adminRouter.post(
   "/rentals/:id/cancel",
-  authorizePermission("rentals.manage", ROLES.ADMIN, ROLES.OPERATOR),
+  authorizePermission("rentals.manage", ROLES.ADMIN),
   validate({ params: idParamSchema, body: rejectReasonSchema }),
   controller.cancelRental
 );
@@ -344,25 +381,25 @@ adminRouter.delete(
 
 adminRouter.get(
   "/support/tickets",
-  authorizePermission("support.manage", ROLES.ADMIN, ROLES.SUPPORT),
+  authorizePermission("support.manage", ROLES.ADMIN),
   validate({ query: ticketListSchema }),
   supportController.listAll
 );
 adminRouter.get(
   "/support/tickets/:id",
-  authorizePermission("support.manage", ROLES.ADMIN, ROLES.SUPPORT),
+  authorizePermission("support.manage", ROLES.ADMIN),
   validate({ params: ticketParamSchema }),
   supportController.detail
 );
 adminRouter.patch(
   "/support/tickets/:id",
-  authorizePermission("support.manage", ROLES.ADMIN, ROLES.SUPPORT),
+  authorizePermission("support.manage", ROLES.ADMIN),
   validate({ params: ticketParamSchema, body: updateTicketSchema }),
   supportController.update
 );
 adminRouter.post(
   "/support/tickets/:id/messages",
-  authorizePermission("support.manage", ROLES.ADMIN, ROLES.SUPPORT),
+  authorizePermission("support.manage", ROLES.ADMIN),
   validate({ params: ticketParamSchema, body: ticketMessageSchema }),
   supportController.message
 );
@@ -463,4 +500,47 @@ adminRouter.patch(
   authorizePermission("pricing.manage", ROLES.ADMIN),
   validate({ params: promotionParamSchema, body: updatePromotionSchema }),
   promotionController.updatePromotion
+);
+
+adminRouter.get(
+  "/fuel-prices",
+  authorizePermission("pricing.manage", ROLES.ADMIN),
+  controller.listFuelPrices
+);
+adminRouter.post(
+  "/fuel-prices",
+  authorizePermission("pricing.manage", ROLES.ADMIN),
+  validate({ body: createFuelPriceSchema }),
+  controller.createFuelPrice
+);
+adminRouter.patch(
+  "/fuel-prices/:id",
+  authorizePermission("pricing.manage", ROLES.ADMIN),
+  validate({ params: idParamSchema, body: updateFuelPriceSchema }),
+  controller.updateFuelPrice
+);
+
+adminRouter.get(
+  "/supplies",
+  authorizePermission("expenses.manage", ROLES.ADMIN),
+  validate({ query: supplyListQuerySchema }),
+  controller.listSupplyEntries
+);
+adminRouter.post(
+  "/supplies",
+  authorizePermission("expenses.manage", ROLES.ADMIN),
+  validate({ body: createSupplyEntrySchema }),
+  controller.createSupplyEntry
+);
+adminRouter.patch(
+  "/supplies/:id",
+  authorizePermission("expenses.manage", ROLES.ADMIN),
+  validate({ params: idParamSchema, body: updateSupplyEntrySchema }),
+  controller.updateSupplyEntry
+);
+adminRouter.delete(
+  "/supplies/:id",
+  authorizePermission("expenses.manage", ROLES.ADMIN),
+  validate({ params: idParamSchema }),
+  controller.deleteSupplyEntry
 );

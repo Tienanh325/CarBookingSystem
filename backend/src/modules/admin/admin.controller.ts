@@ -4,6 +4,7 @@ import { created, ok } from "../../utils/response";
 import * as rentalService from "../rentals/rental.service";
 import * as service from "./admin.service";
 import { financeCsvReport } from "./finance-report.service";
+import * as fuelSuppliesService from "./fuel-supplies.service";
 
 export const dashboard = asyncHandler(async (_req: Request, res: Response) => {
   res.json(ok(await service.dashboard()));
@@ -11,6 +12,12 @@ export const dashboard = asyncHandler(async (_req: Request, res: Response) => {
 
 export const listUsers = asyncHandler(async (req: Request, res: Response) => {
   res.json(ok(await service.listUsers(req.query as never)));
+});
+
+export const createUser = asyncHandler(async (req: Request, res: Response) => {
+  res
+    .status(201)
+    .json(created(await service.createUserByAdmin(req.body, req.auth!.userId), "Tao tai khoan thanh cong"));
 });
 
 export const updateUserStatus = asyncHandler(async (req: Request, res: Response) => {
@@ -41,12 +48,42 @@ export const rejectOwner = asyncHandler(async (req: Request, res: Response) => {
   );
 });
 
+export const updateOwner = asyncHandler(async (req: Request, res: Response) => {
+  res.json(
+    ok(
+      await service.updateOwner(req.params.id as string, req.body, req.auth!.userId),
+      "Cap nhat ho so chu xe"
+    )
+  );
+});
+
+export const createOwner = asyncHandler(async (req: Request, res: Response) => {
+  res
+    .status(201)
+    .json(created(await service.createOwner(req.body, req.auth!.userId), "Tao ho so chu xe thanh cong"));
+});
+
 export const listDrivers = asyncHandler(async (req: Request, res: Response) => {
   res.json(ok(await service.listDrivers(req.query as never)));
 });
 
+export const createDriver = asyncHandler(async (req: Request, res: Response) => {
+  res
+    .status(201)
+    .json(created(await service.createDriver(req.body, req.auth!.userId), "Tao ho so tai xe thanh cong"));
+});
+
 export const getDriver = asyncHandler(async (req: Request, res: Response) => {
   res.json(ok(await service.getDriver(req.params.id as string)));
+});
+
+export const updateDriver = asyncHandler(async (req: Request, res: Response) => {
+  res.json(
+    ok(
+      await service.updateDriver(req.params.id as string, req.body, req.auth!.userId),
+      "Cap nhat ho so tai xe thanh cong"
+    )
+  );
 });
 
 export const approveDriver = asyncHandler(async (req: Request, res: Response) => {
@@ -190,4 +227,61 @@ export const financeCsvReportDownload = asyncHandler(async (req: Request, res: R
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", `attachment; filename="${report.filename}"`);
   res.send(report.csv);
+});
+
+export const listFuelPrices = asyncHandler(async (_req: Request, res: Response) => {
+  res.json(ok(await fuelSuppliesService.listFuelPrices()));
+});
+
+export const createFuelPrice = asyncHandler(async (req: Request, res: Response) => {
+  res
+    .status(201)
+    .json(
+      created(
+        await fuelSuppliesService.createFuelPrice(req.body, req.auth!.userId),
+        "Tao bang gia nhien lieu thanh cong"
+      )
+    );
+});
+
+export const updateFuelPrice = asyncHandler(async (req: Request, res: Response) => {
+  res.json(
+    ok(
+      await fuelSuppliesService.updateFuelPrice(req.params.id as string, req.body, req.auth!.userId),
+      "Cap nhat gia nhien lieu thanh cong"
+    )
+  );
+});
+
+export const listSupplyEntries = asyncHandler(async (req: Request, res: Response) => {
+  res.json(ok(await fuelSuppliesService.listSupplyEntries(req.query as never)));
+});
+
+export const createSupplyEntry = asyncHandler(async (req: Request, res: Response) => {
+  res
+    .status(201)
+    .json(
+      created(
+        await fuelSuppliesService.createSupplyEntry(req.body, req.auth!.userId),
+        "Nhap nguyen/nhien lieu thanh cong"
+      )
+    );
+});
+
+export const updateSupplyEntry = asyncHandler(async (req: Request, res: Response) => {
+  res.json(
+    ok(
+      await fuelSuppliesService.updateSupplyEntry(req.params.id as string, req.body, req.auth!.userId),
+      "Cap nhat phieu nhap thanh cong"
+    )
+  );
+});
+
+export const deleteSupplyEntry = asyncHandler(async (req: Request, res: Response) => {
+  res.json(
+    ok(
+      await fuelSuppliesService.deleteSupplyEntry(req.params.id as string, req.auth!.userId),
+      "Xoa phieu nhap thanh cong"
+    )
+  );
 });
