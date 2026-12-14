@@ -5,6 +5,7 @@ import { ApiError } from "../../utils/api-error";
 import { calculateTwoPointDeliveryDistanceKm } from "../../utils/geo";
 import { validatePromotionForFare } from "../promotions/promotion.service";
 import { calculateDurationCharge, calculateRentalQuoteTotals, calculateSurcharges } from "./pricing.utils";
+import { snapshotSurchargeRules } from "./extension-pricing";
 
 export async function loadActiveTaxConfig(
   at = new Date(),
@@ -95,9 +96,7 @@ async function estimatePrivateDriverQuote(
     db.surchargeRule.findMany({
       where: {
         isActive: true,
-        vehicleTypeId: null,
-        activeFrom: { lte: input.returnAt },
-        AND: [{ OR: [{ activeTo: null }, { activeTo: { gte: input.pickupAt } }] }]
+        vehicleTypeId: null
       }
     }),
     db.pricingContext.findUnique({ where: { id: "GLOBAL" } }),
@@ -106,7 +105,7 @@ async function estimatePrivateDriverQuote(
 
   const surcharge = calculateSurcharges(
     driverBreakdown.amount,
-    surchargeRules.map((item) => ({
+    surchargeRules.filter((r) => r.activeFrom < input.returnAt && (!r.activeTo || r.activeTo > input.pickupAt)).map((item) => ({
       ...item,
       multiplier: Number(item.multiplier),
       fixedAmount: Number(item.fixedAmount)
@@ -167,6 +166,8 @@ async function estimatePrivateDriverQuote(
     ...totals,
     weatherCondition: pricingContext?.weatherCondition ?? "NORMAL",
     pricingSnapshot: {
+      extensionSurchargeRules: snapshotSurchargeRules(surchargeRules.map((r) => ({ ...r, multiplier: Number(r.multiplier), fixedAmount: Number(r.fixedAmount) }))),
+      weatherCondition: pricingContext?.weatherCondition ?? "NORMAL",
       hourlyRate: 0,
       dailyRate: 0,
       driverHourlyRate: pkg === "INTERCITY" ? Math.round(intercityRate / 8) : hourlyRate,
@@ -236,8 +237,7 @@ export async function estimateRentalQuote(
         )
       : { ...baseBreakdown, amount: 0 };
 
-  const originPoint = input.deliveryOriginPoint ??
-    (input.deliveryOriginAddress ? { address: input.deliveryOriginAddress } : undefined) ?? {
+  const originPoint = {
       address: vehicle.pickupAddress,
       lat: Number(vehicle.pickupLat),
       lng: Number(vehicle.pickupLng)
@@ -256,9 +256,7 @@ export async function estimateRentalQuote(
     db.surchargeRule.findMany({
       where: {
         isActive: true,
-        OR: [{ vehicleTypeId: null }, { vehicleTypeId: vehicle.vehicleTypeId }],
-        activeFrom: { lte: input.returnAt },
-        AND: [{ OR: [{ activeTo: null }, { activeTo: { gte: input.pickupAt } }] }]
+        OR: [{ vehicleTypeId: null }, { vehicleTypeId: vehicle.vehicleTypeId }]
       }
     }),
     db.pricingContext.findUnique({ where: { id: "GLOBAL" } }),
@@ -267,7 +265,7 @@ export async function estimateRentalQuote(
 
   const surcharge = calculateSurcharges(
     baseBreakdown.amount,
-    surchargeRules.map((item) => ({
+    surchargeRules.filter((r) => r.activeFrom < input.returnAt && (!r.activeTo || r.activeTo > input.pickupAt)).map((item) => ({
       ...item,
       multiplier: Number(item.multiplier),
       fixedAmount: Number(item.fixedAmount)
@@ -341,10 +339,15 @@ export async function estimateRentalQuote(
     ...totals,
     weatherCondition: pricingContext?.weatherCondition ?? "NORMAL",
     pricingSnapshot: {
+      deliveryDistanceKm,
+      deliveryDistanceMethod: "HAVERSINE_ESTIMATE_1_2",
+      deliveryOrigin: originPoint,
+      extensionSurchargeRules: snapshotSurchargeRules(surchargeRules.map((r) => ({ ...r, multiplier: Number(r.multiplier), fixedAmount: Number(r.fixedAmount) }))),
+      weatherCondition: pricingContext?.weatherCondition ?? "NORMAL",
       hourlyRate: Number(vehicle.hourlyRate),
       dailyRate: Number(vehicle.dailyRate),
-      driverHourlyRate: Number(vehicle.driverHourlyRate),
-      driverDailyRate: Number(vehicle.driverDailyRate),
+      driverHourlyRate: effectiveDriverHourlyRate,
+      driverDailyRate: effectiveDriverDailyRate,
       dailyKmLimit: vehicle.dailyKmLimit,
       overageFeePerKm: Number(vehicle.overageFeePerKm),
       lateFeePerHour: Number(vehicle.lateFeePerHour),

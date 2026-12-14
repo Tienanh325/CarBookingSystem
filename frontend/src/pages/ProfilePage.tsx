@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Feedback } from "../components/LiveUI";
 import { PortalUserMenu } from "../components/PortalUserMenu";
 import { SiteFooter } from "../components/SiteFooter";
@@ -20,6 +20,7 @@ function initials(name?: string | null): string {
 }
 
 export function ProfilePage() {
+  const navigate = useNavigate();
   const { auth } = useLive();
   const profile = useResource<UserProfileDetails>("/auth/me");
 
@@ -203,7 +204,8 @@ export function ProfilePage() {
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
-      setNotice("Đã đổi mật khẩu thành công.");
+      saveSession(null);
+      navigate("/login?passwordChanged=1", { replace: true });
     } catch (err) {
       setError((err as Error).message);
     } finally {

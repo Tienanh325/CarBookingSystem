@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/prisma";
 import { storageReference } from "../../integrations/object-storage.service";
 import { emitAdmin, notifyRental } from "../../realtime/socket";
@@ -6,6 +7,12 @@ import { ApiError } from "../../utils/api-error";
 import { resolvePointFromAddress } from "../../utils/geo";
 import { activeRentalLockWhere } from "../vehicles/vehicle.service";
 import { settleCancelledRentalPayment } from "../wallets/wallet.service";
+import { verifyCustomerSelfDriveKyc } from "../kyc/kyc.service";
+import {
+  applyRentalExtensionTx,
+  assertDriverAvailableTx,
+  assertVehicleAvailableTx
+} from "../rentals/rental.service";
 
 async function ownerProfile(userId: string) {
   const owner = await prisma.ownerProfile.findUnique({
@@ -203,20 +210,34 @@ export async function createBlock(
   const owner = await ownerProfile(userId);
   const vehicle = await prisma.vehicle.findFirst({ where: { id: vehicleId, ownerId: owner.id } });
   if (!vehicle) throw new ApiError(404, "VEHICLE_NOT_FOUND", "Khong tim thay xe");
-  const conflict = await prisma.rentalBooking.findFirst({
-    where: {
-      vehicleId,
-      ...activeRentalLockWhere(),
-      pickupAt: { lt: input.endAt },
-      returnAt: { gt: input.startAt }
-    }
-  });
-  if (conflict) {
-    throw new ApiError(409, "BLOCK_CONFLICTS_WITH_BOOKING", `Trung lich don thue ${conflict.bookingCode}`);
-  }
-  return prisma.vehicleAvailabilityBlock.create({
-    data: { vehicleId, createdById: userId, ...input }
-  });
+  return prisma.$transaction(
+    async (tx) => {
+      const lockedVehicle = await tx.vehicle.update({
+        where: { id: vehicleId },
+        data: { updatedAt: new Date() }
+      });
+      const bufferMs = lockedVehicle.bufferMinutes * 60_000;
+      const conflict = await tx.rentalBooking.findFirst({
+        where: {
+          vehicleId,
+          ...activeRentalLockWhere(),
+          pickupAt: { lt: new Date(input.endAt.getTime() + bufferMs) },
+          returnAt: { gt: new Date(input.startAt.getTime() - bufferMs) }
+        }
+      });
+      if (conflict) {
+        throw new ApiError(
+          409,
+          "BLOCK_CONFLICTS_WITH_BOOKING",
+          `Trung lich don thue ${conflict.bookingCode}`
+        );
+      }
+      return tx.vehicleAvailabilityBlock.create({
+        data: { vehicleId, createdById: userId, ...input }
+      });
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted }
+  );
 }
 
 export async function deleteBlock(userId: string, vehicleId: string, blockId: string) {
@@ -298,43 +319,83 @@ export async function reviewExtension(
   input: { approve: boolean; note?: string }
 ) {
   const owner = await ownerProfile(userId);
-  const extension = await prisma.rentalExtension.findUnique({
-    where: { id: extensionId },
-    include: { rental: true }
-  });
-  if (!extension || extension.rental.ownerId !== owner.id) {
-    throw new ApiError(404, "EXTENSION_NOT_FOUND", "Khong tim thay yeu cau gia han");
-  }
-  if (extension.status !== "PENDING") {
-    throw new ApiError(409, "EXTENSION_ALREADY_REVIEWED", "Yeu cau gia han da duoc xu ly");
-  }
-
-  const updated = await prisma.$transaction(async (tx) => {
-    const ext = await tx.rentalExtension.update({
-      where: { id: extensionId },
-      data: {
-        status: input.approve ? "APPROVED" : "REJECTED",
-        reviewedById: userId,
-        note: input.note ?? extension.note
+  const updated = await prisma.$transaction(
+    async (tx) => {
+      const extension = await tx.rentalExtension.findUnique({
+        where: { id: extensionId },
+        include: { rental: { select: { ownerId: true } } }
+      });
+      if (!extension || extension.rental.ownerId !== owner.id) {
+        throw new ApiError(404, "EXTENSION_NOT_FOUND", "Khong tim thay yeu cau gia han");
       }
-    });
-    if (input.approve) {
-      await tx.rentalBooking.update({
-        where: { id: extension.rentalId },
+      // Claim the pending decision atomically. Any later failure rolls this back.
+      const claimed = await tx.rentalExtension.updateMany({
+        where: { id: extensionId, status: "PENDING" },
         data: {
-          returnAt: extension.newReturnAt,
-          baseRentalFee: { increment: Number(extension.additionalBaseFee) },
-          surchargeAmount: { increment: Number(extension.surchargeAmount) },
-          driverFee: { increment: Number(extension.driverFee) },
-          vatAmount: { increment: Number(extension.vatAmount) },
-          estimatedRentalTotal: { increment: Number(extension.totalAmount) },
-          status: extension.rental.status === "OVERDUE" ? "IN_RENTAL" : extension.rental.status
+          status: input.approve ? "APPROVED" : "REJECTED",
+          reviewedById: userId,
+          note: input.note ?? extension.note
         }
       });
-    }
-    return ext;
-  });
+      if (!claimed.count) {
+        throw new ApiError(409, "EXTENSION_ALREADY_REVIEWED", "Yeu cau gia han da duoc xu ly");
+      }
+      if (input.approve) {
+        await tx.rentalBooking.updateMany({
+          where: { id: extension.rentalId, ownerId: owner.id },
+          data: { updatedAt: new Date() }
+        });
+        const rental = await tx.rentalBooking.findUniqueOrThrow({
+          where: { id: extension.rentalId },
+          include: { vehicle: { include: { vehicleType: true } } }
+        });
+        if (!["IN_RENTAL", "OVERDUE"].includes(rental.status)) {
+          throw new ApiError(409, "EXTENSION_INVALID_STATUS", "Chi co the gia han khi dang thue xe");
+        }
+        if (
+          rental.returnAt.getTime() !== extension.previousReturnAt.getTime() ||
+          extension.newReturnAt <= rental.returnAt
+        ) {
+          throw new ApiError(
+            409,
+            "EXTENSION_STALE",
+            "Don thue da thay doi. Vui long gui yeu cau gia han moi"
+          );
+        }
+        if (rental.rentalMode === "SELF_DRIVE" && rental.vehicle) {
+          await verifyCustomerSelfDriveKyc(
+            rental.customerId,
+            rental.vehicle.vehicleType.requiredLicenseClass,
+            extension.newReturnAt,
+            tx
+          );
+        }
+        if (rental.vehicleId && rental.vehicle) {
+          await assertVehicleAvailableTx(
+            tx,
+            rental.vehicleId,
+            rental.returnAt,
+            extension.newReturnAt,
+            rental.vehicle.bufferMinutes,
+            rental.id
+          );
+        }
+        if (rental.driverId) {
+          await assertDriverAvailableTx(
+            tx,
+            rental.driverId,
+            rental.returnAt,
+            extension.newReturnAt,
+            rental.id
+          );
+        }
+        await applyRentalExtensionTx(tx, rental, extension, userId);
+      }
+      return tx.rentalExtension.findUniqueOrThrow({ where: { id: extensionId } });
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted }
+  );
 
-  await notifyRental(extension.rentalId, "rental.status.changed");
+  await notifyRental(updated.rentalId, "rental.status.changed");
   return updated;
 }

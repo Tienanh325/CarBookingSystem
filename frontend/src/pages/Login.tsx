@@ -20,7 +20,7 @@ export function LoginPage() {
   const [loginPassword, setLoginPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState(search.get("passwordChanged") === "1" ? "Đã đổi mật khẩu và đăng xuất tất cả phiên. Vui lòng đăng nhập lại." : "");
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
 

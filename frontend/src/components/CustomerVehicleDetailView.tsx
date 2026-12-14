@@ -137,8 +137,6 @@ export function CustomerVehicleDetailView({
   endAt,
   onChangeStartAt,
   onChangeEndAt,
-  deliveryOriginPoint,
-  onChangeDeliveryOriginPoint,
   deliveryPoint,
   onChangeDeliveryPoint,
   promotionCode,
@@ -1060,39 +1058,8 @@ export function CustomerVehicleDetailView({
 
               {pickupMethod === "DELIVERY" && (
                 <div className="pt-2 space-y-3 rounded-xl bg-surface-container-low p-3 border border-outline-variant/30">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-label-sm text-xs font-bold uppercase tracking-wider text-on-surface">
-                      Tính phí giao xe theo km (2 vị trí)
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onChangeDeliveryOriginPoint({
-                          address: detail.pickupAddress,
-                          lat: Number(detail.pickupLat),
-                          lng: Number(detail.pickupLng)
-                        })
-                      }
-                      className="text-[11px] font-semibold text-secondary hover:underline cursor-pointer"
-                    >
-                      Mặc định bãi xe
-                    </button>
-                  </div>
-
-                  <AddressInput
-                    label="1. Vị trí lấy xe để giao cho khách"
-                    value={
-                      deliveryOriginPoint ?? {
-                        address: detail.pickupAddress,
-                        lat: Number(detail.pickupLat),
-                        lng: Number(detail.pickupLng)
-                      }
-                    }
-                    onChange={(pt) => onChangeDeliveryOriginPoint(pt)}
-                    placeholder="Nhập địa chỉ bãi xe / điểm xuất phát..."
-                    allowCoordinates
-                    required
-                  />
+                  <p className="text-xs">?i?m xu?t ph?t: {detail.pickupAddress}</p>
+                  <p className="text-xs text-on-surface-variant">Kho?ng c?ch ??c t?nh t? v? tr? b?i xe, ch?a ph?i tuy?n ???ng th?c t?. Nh?p t?a ?? n?u ??a ch? ch?a x?c ??nh ???c.</p>
 
                   <AddressInput
                     label="2. Vị trí giao xe cho khách"

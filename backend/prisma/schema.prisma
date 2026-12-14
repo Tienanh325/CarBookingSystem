@@ -883,6 +883,7 @@ model RentalExtraCharge {
 }
 
 model RentalExtension {
+  pricingSnapshot   Json?           @map("pricing_snapshot")
   id                String          @id @default(uuid()) @db.Char(36)
   rentalId          String          @map("rental_id") @db.Char(36)
   previousReturnAt  DateTime        @map("previous_return_at")

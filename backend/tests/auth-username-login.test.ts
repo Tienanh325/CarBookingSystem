@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { prismaMock } = vi.hoisted(() => ({
   prismaMock: {
-    user: { findFirst: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
+    user: { findFirst: vi.fn(), findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
+    $transaction: vi.fn(),
     authSession: { deleteMany: vi.fn(), create: vi.fn() }
   }
 }));
@@ -16,6 +17,8 @@ import { login } from "../src/modules/auth/auth.service";
 describe("username & portal authentication", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    prismaMock.$transaction.mockImplementation(async (callback) => callback(prismaMock));
+    prismaMock.user.updateMany.mockResolvedValue({ count: 1 });
   });
 
   it("accepts username/identifier/phone and portal in loginSchema", () => {

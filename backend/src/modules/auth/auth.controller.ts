@@ -58,5 +58,6 @@ export const updateMe = asyncHandler(async (req: Request, res: Response) => {
 
 export const changePassword = asyncHandler(async (req: Request, res: Response) => {
   const result = await authService.changePassword(req.auth!.userId, req.body);
-  res.json(ok(result, "Doi mat khau thanh cong"));
+  result.sessionIds.forEach(revokeSockets);
+  res.json(ok({ changed: true }, "Doi mat khau thanh cong. Vui long dang nhap lai"));
 });

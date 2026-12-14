@@ -1,3 +1,4 @@
+import { ApiError } from "./api-error";
 const EARTH_RADIUS_KM = 6371;
 
 function toRadians(value: number) {
@@ -95,55 +96,43 @@ export function resolvePointFromAddress(
   if (!normalized) return { ...fallback, matched: false };
 
   for (const place of KNOWN_PLACES) {
-    if (place.keywords.some((kw) => normalized.includes(kw))) {
+    if (place.keywords.some((kw) => (` ${normalized} `).includes(` ${kw} `))) {
       return { lat: place.lat, lng: place.lng, matched: true };
     }
   }
   return { ...fallback, matched: false };
 }
 
-function deterministicIntraAreaDistanceKm(a: string, b: string) {
-  let hash = 0;
-  const combined = `${a}|${b}`;
-  for (let i = 0; i < combined.length; i += 1) {
-    hash = (hash * 31 + combined.charCodeAt(i)) % 1000;
+function deliveryPoint(point: { address: string; lat?: number; lng?: number }) {
+  if (point.lat !== undefined || point.lng !== undefined) {
+    if (typeof point.lat !== "number" || typeof point.lng !== "number" ||
+        !Number.isFinite(point.lat) || !Number.isFinite(point.lng) ||
+        Math.abs(point.lat) > 90 || Math.abs(point.lng) > 180) {
+      throw new ApiError(422, "DELIVERY_COORDINATES_INVALID", "Vui long nhap day du toa do hop le");
+    }
+    return { lat: point.lat, lng: point.lng, precise: true };
   }
-  return Number((2 + (hash % 41) / 10).toFixed(2));
+  const resolved = resolvePointFromAddress(point.address);
+  if (!resolved.matched) throw new ApiError(422, "DELIVERY_LOCATION_UNRESOLVED", "Chua xac dinh duoc dia chi giao xe. Vui long nhap toa do");
+  return { ...resolved, precise: false };
 }
 
 export function calculateTwoPointDeliveryDistanceKm(
   origin: { address: string; lat?: number; lng?: number },
   destination: { address: string; lat?: number; lng?: number }
 ): number {
-  const normOrigin = normalizeVietnameseText(origin.address);
-  const normDest = normalizeVietnameseText(destination.address);
-
-  const originHasCoords =
-    typeof origin.lat === "number" &&
-    Number.isFinite(origin.lat) &&
-    typeof origin.lng === "number" &&
-    Number.isFinite(origin.lng);
-  const destHasCoords =
-    typeof destination.lat === "number" &&
-    Number.isFinite(destination.lat) &&
-    typeof destination.lng === "number" &&
-    Number.isFinite(destination.lng);
-
-  const resolvedOrigin = originHasCoords
-    ? { lat: origin.lat!, lng: origin.lng!, matched: true }
-    : resolvePointFromAddress(origin.address);
-  const resolvedDest = destHasCoords
-    ? { lat: destination.lat!, lng: destination.lng!, matched: true }
-    : resolvePointFromAddress(destination.address, resolvedOrigin);
+  const resolvedOrigin = deliveryPoint(origin);
+  const resolvedDest = deliveryPoint(destination);
 
   const sameCoords =
     Math.abs(resolvedOrigin.lat - resolvedDest.lat) < 0.0001 &&
     Math.abs(resolvedOrigin.lng - resolvedDest.lng) < 0.0001;
 
   if (sameCoords) {
-    if (!normOrigin || !normDest || normOrigin === normDest) return 0;
-    return deterministicIntraAreaDistanceKm(normOrigin, normDest);
+    if (resolvedOrigin.precise && resolvedDest.precise) return 0;
+    throw new ApiError(422, "DELIVERY_LOCATION_AMBIGUOUS", "Hai dia chi cung khu vuc. Vui long nhap toa do de tinh phi giao xe");
   }
 
-  return Math.max(0.5, Number((haversineDistanceKm(resolvedOrigin, resolvedDest) * 1.2).toFixed(2)));
+  // An explicit estimate, not a measured road route. Never invent distance from address text.
+  return Number((haversineDistanceKm(resolvedOrigin, resolvedDest) * 1.2).toFixed(2));
 }
