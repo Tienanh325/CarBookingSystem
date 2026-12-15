@@ -3,6 +3,16 @@ import { asyncHandler } from "../../utils/async-handler";
 import { created, ok } from "../../utils/response";
 import * as service from "./wallet.service";
 
+export const customerHistory = asyncHandler(async (req: Request, res: Response) => {
+  res.json(ok(await service.walletHistory(req.auth!.userId, "CUSTOMER", req.query as never)));
+});
+export const ownerHistory = asyncHandler(async (req: Request, res: Response) => {
+  res.json(ok(await service.walletHistory(req.auth!.userId, "OWNER", req.query as never)));
+});
+export const driverHistory = asyncHandler(async (req: Request, res: Response) => {
+  res.json(ok(await service.walletHistory(req.auth!.userId, "DRIVER", req.query as never)));
+});
+
 export const getCustomerWallet = asyncHandler(async (req: Request, res: Response) => {
   res.json(ok(await service.getCustomerWallet(req.auth!.userId)));
 });

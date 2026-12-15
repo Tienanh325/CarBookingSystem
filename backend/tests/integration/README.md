@@ -25,3 +25,5 @@ The suite sends simultaneous requests through the real business services and MyS
 - Concurrent bookings on different vehicles cannot exceed global or per-customer promotion limits.
 
 CI runs this suite after migrations and seed, in addition to the unit tests and frontend E2E tests.
+
+Phase 2 coverage also verifies frozen extension prices after live rates change, read-only extension quotes and customer ownership, persisted calculation snapshots, depot-based delivery fees, and password changes invalidating every access/refresh session and prior password-reset token. Unit tests cover rounding, tax inclusion, legacy price snapshots, location ambiguity, and socket revocation. The portal smoke suite includes browser logout and login with the new password.

@@ -407,6 +407,20 @@ async function ownerFilterFor(userId: string, roles: RoleName[], scope?: RentalS
   return { customerId: userId };
 }
 
+export async function rentalHistory(userId: string, roles: RoleName[], query: { page: number; limit: number; as?: RentalScope }) {
+  const where = await ownerFilterFor(userId, roles, query.as);
+  return prisma.$transaction(async (tx) => {
+    const total = await tx.rentalBooking.count({ where });
+    const page = Math.min(query.page, Math.max(1, Math.ceil(total / query.limit)));
+    const items = await tx.rentalBooking.findMany({
+      where,
+      include: { vehicle: { include: { vehicleType: true, images: { take: 1, orderBy: { sortOrder: "asc" } } } } },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: (page - 1) * query.limit, take: query.limit
+    });
+    return { items, total, page, limit: query.limit };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+}
+
 export async function listRentals(userId: string, roles: RoleName[], scope?: RentalScope) {
   const where = await ownerFilterFor(userId, roles, scope);
   const items = await prisma.rentalBooking.findMany({
@@ -1185,6 +1199,27 @@ export async function applyRentalExtensionTx(
   });
 }
 
+export async function quoteExtension(rentalId: string, customerId: string, newReturnAt: Date) {
+  const rental = await prisma.rentalBooking.findFirst({ where: { id: rentalId, customerId } });
+  if (!rental) throw new ApiError(404, "RENTAL_NOT_FOUND", "Khong tim thay don thue");
+  if (!["IN_RENTAL", "OVERDUE"].includes(rental.status)) {
+    throw new ApiError(409, "EXTENSION_INVALID_STATUS", "Chi co the gia han khi dang thue xe");
+  }
+  if (newReturnAt <= rental.returnAt)
+    throw new ApiError(422, "EXTENSION_TIME_INVALID", "Thoi gian gia han phai sau thoi gian tra cu");
+  return {
+    rentalId,
+    newReturnAt,
+    ...calculateExtensionPrice({
+      pricingSnapshot: rental.pricingSnapshot,
+      taxSnapshot: rental.taxSnapshot,
+      rentalMode: rental.rentalMode,
+      previousReturnAt: rental.returnAt,
+      newReturnAt
+    })
+  };
+}
+
 export async function requestExtension(
   rentalId: string,
   customerId: string,
@@ -1243,8 +1278,11 @@ export async function requestExtension(
       }
 
       const price = calculateExtensionPrice({
-        pricingSnapshot: rental.pricingSnapshot, taxSnapshot: rental.taxSnapshot,
-        rentalMode: rental.rentalMode, previousReturnAt: rental.returnAt, newReturnAt: input.newReturnAt
+        pricingSnapshot: rental.pricingSnapshot,
+        taxSnapshot: rental.taxSnapshot,
+        rentalMode: rental.rentalMode,
+        previousReturnAt: rental.returnAt,
+        newReturnAt: input.newReturnAt
       });
 
       const autoApprove = !rental.vehicle || rental.vehicle.ownershipType === "PLATFORM";

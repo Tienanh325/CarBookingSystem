@@ -7,6 +7,42 @@ const returnAt = new Date(Date.now() + 2 * 86_400_000).toISOString();
 const vehicleId = "11111111-1111-4111-8111-111111111111";
 
 describe("Direct address rental schemas and 2-point km delivery calculation", () => {
+  it.each([10, 11, 12])("does not confuse district %s with district 1", (district) => {
+    const point = resolvePointFromAddress(`Quận ${district}, TP.HCM`);
+    expect(point.matched).toBe(true);
+    expect(point).not.toEqual(resolvePointFromAddress("Quận 1, TP.HCM"));
+    expect(point).toEqual(resolvePointFromAddress(`Q${district}, TP.HCM`));
+  });
+  it("rejects unknown, ambiguous and incomplete locations instead of generating distance", () => {
+    expect(() =>
+      calculateTwoPointDeliveryDistanceKm({ address: "unknown street" }, { address: "unknown destination" })
+    ).toThrow(/Chua xac dinh/);
+    expect(() =>
+      calculateTwoPointDeliveryDistanceKm({ address: "1 ABC Quận 7" }, { address: "2 XYZ Quận 7" })
+    ).toThrow(/cung khu vuc/);
+    for (const coordinates of [
+      { lat: 10 },
+      { lat: NaN, lng: 106 },
+      { lat: 91, lng: 106 },
+      { lat: 10, lng: 181 }
+    ]) {
+      expect(() =>
+        calculateTwoPointDeliveryDistanceKm(
+          { address: "A", ...coordinates },
+          { address: "B", lat: 10, lng: 106 }
+        )
+      ).toThrow(/toa do hop le/);
+    }
+  });
+  it("is symmetric, ignores address spelling with coordinates, and returns zero only for co-located coordinates", () => {
+    const a = { address: "A", lat: 10.7769, lng: 106.7009 };
+    const b = { address: "B", lat: 10.734, lng: 106.7218 };
+    expect(calculateTwoPointDeliveryDistanceKm(a, b)).toBe(calculateTwoPointDeliveryDistanceKm(b, a));
+    expect(calculateTwoPointDeliveryDistanceKm(a, b)).toBe(
+      calculateTwoPointDeliveryDistanceKm({ ...a, address: "changed" }, b)
+    );
+    expect(calculateTwoPointDeliveryDistanceKm(a, { ...a, address: "other label" })).toBe(0);
+  });
   it("accepts estimateRentalSchema with deliveryOriginPoint and deliveryPoint without coordinates", () => {
     const parsed = estimateRentalSchema.safeParse({
       vehicleId,

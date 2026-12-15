@@ -1506,6 +1506,35 @@ paths:
           $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/Unprocessable"
+  /api/rentals/{id}/extension-quote:
+    get:
+      tags: [Rentals]
+      operationId: getRentalExtensionQuote
+      summary: Quote an additional rental period using booking prices
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: newReturnAt
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/ApiErrorResponse"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
   /api/rentals/{id}/extensions:
     post:
       tags:

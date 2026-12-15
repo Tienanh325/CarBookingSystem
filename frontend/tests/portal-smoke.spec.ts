@@ -3,6 +3,30 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
 const apiUrl = "http://127.0.0.1:4000/api";
 const password = "Playwright@123";
 
+test("password change signs out the browser and all old sessions", async ({ page, request }) => {
+  const phone = `09${Date.now().toString().slice(-8)}`;
+  const auth = await ensureUser(request, phone, "Password change test");
+  await login(page, phone);
+  await expect(page).toHaveURL(/\/customer/);
+  await page.goto("/profile");
+  await page.getByLabel("Mật khẩu hiện tại", { exact: true }).fill(password);
+  await page.getByLabel("Mật khẩu mới", { exact: true }).fill("Changed@12345");
+  await page.getByLabel("Xác nhận mật khẩu mới", { exact: true }).fill("Changed@12345");
+  await page.getByRole("button", { name: "Đổi mật khẩu", exact: true }).click();
+  await expect(page).toHaveURL(/\/login\?passwordChanged=1/);
+  await expect(
+    page.getByText("Đã đổi mật khẩu và đăng xuất tất cả phiên. Vui lòng đăng nhập lại.")
+  ).toBeVisible();
+  expect((await request.get(`${apiUrl}/auth/me`, { headers: headers(auth) })).status()).toBe(401);
+  expect(
+    (
+      await request.post(`${apiUrl}/auth/refresh-token`, { data: { refreshToken: auth.tokens.refreshToken } })
+    ).status()
+  ).toBe(401);
+  await login(page, phone, "Changed@12345");
+  await expect(page).toHaveURL(/\/customer/);
+});
+
 type AuthResult = {
   user: { id: string; roles: string[] };
   tokens: { accessToken: string; refreshToken: string };
@@ -150,9 +174,9 @@ test("customer searches available vehicles, sees quote + deposit breakdown, priv
 
   // Test Private Driver booking tab (Thuê tài xế riêng - DRIVER_ONLY)
   await page.locator("header button:visible").filter({ hasText: "Tài xế riêng" }).first().click();
-  await expect(
-    page.getByRole("heading", { name: /Đặt Tài Xế Riêng Cầm Lái Xe Của Bạn/ })
-  ).toBeVisible({ timeout: 8_000 });
+  await expect(page.getByRole("heading", { name: /Đặt Tài Xế Riêng Cầm Lái Xe Của Bạn/ })).toBeVisible({
+    timeout: 8_000
+  });
   await expect(page.getByRole("button", { name: /Xác Nhận Đặt Tài Xế Riêng/ })).toBeVisible({
     timeout: 8_000
   });

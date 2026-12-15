@@ -14,6 +14,7 @@ import {
   submitCheckIn
 } from "../../src/modules/rentals/rental.service";
 import { rentalStartPin } from "../../src/modules/rentals/rental-pin";
+import { estimateRentalQuote } from "../../src/modules/pricing/pricing.service";
 import { createBlock, reviewExtension } from "../../src/modules/owners/owner.service";
 import type { RoleName } from "../../src/utils/roles";
 
@@ -121,7 +122,14 @@ async function createRentalFixture(input: {
       pickupAt,
       returnAt,
       baseRentalFee: total,
-      pricingSnapshot: { hourlyRate: 120000, dailyRate: 800000, driverHourlyRate: 50000, driverDailyRate: 350000, extensionSurchargeRules: [], weatherCondition: "NORMAL" },
+      pricingSnapshot: {
+        hourlyRate: 120000,
+        dailyRate: 800000,
+        driverHourlyRate: 50000,
+        driverDailyRate: 350000,
+        extensionSurchargeRules: [],
+        weatherCondition: "NORMAL"
+      },
       taxSnapshot: { vatRate: 0.1, taxInclusive: true },
       estimatedRentalTotal: total,
       finalTotal: input.status === "COMPLETED" ? total : null,
@@ -607,6 +615,116 @@ integrationDescribe("GoRent critical API, unified 3-in-1 rental, and financial f
       );
     }
 
+    it("keeps booking prices and frozen surcharges after live rates change, and stores extension calculation", async () => {
+      const { rental, newReturnAt } = await fixture(false, true);
+      const vehicle = await prisma.vehicle.findUniqueOrThrow({ where: { id: partnerVehicleId } });
+      const rule = await prisma.surchargeRule.create({
+        data: {
+          name: `${runId} frozen`,
+          vehicleTypeId,
+          type: "CUSTOM",
+          multiplier: 1,
+          fixedAmount: 1000,
+          activeFrom: new Date(rental.pickupAt.getTime() - 86400000),
+          activeTo: new Date(newReturnAt.getTime() + 86400000)
+        }
+      });
+      const quote = await estimateRentalQuote({
+        vehicleId: partnerVehicleId,
+        rentalMode: "WITH_DRIVER",
+        pickupMethod: "SELF_PICKUP",
+        pickupAt: rental.pickupAt,
+        returnAt: rental.returnAt
+      });
+      await prisma.rentalBooking.update({
+        where: { id: rental.id },
+        data: { pricingSnapshot: quote.pricingSnapshot, taxSnapshot: quote.taxSnapshot }
+      });
+      try {
+        await prisma.vehicle.update({
+          where: { id: partnerVehicleId },
+          data: { hourlyRate: 999999, dailyRate: 9999999, driverHourlyRate: 999999, driverDailyRate: 9999999 }
+        });
+        await prisma.surchargeRule.update({
+          where: { id: rule.id },
+          data: { fixedAmount: 999999, isActive: false }
+        });
+        const quoted = await request(app)
+          .get(`/api/rentals/${rental.id}/extension-quote`)
+          .query({ newReturnAt: newReturnAt.toISOString() })
+          .set(auth(actors.CUSTOMER));
+        expect(quoted.status, JSON.stringify(quoted.body)).toBe(200);
+        expect(
+          (
+            await request(app)
+              .get(`/api/rentals/${rental.id}/extension-quote`)
+              .query({ newReturnAt: newReturnAt.toISOString() })
+              .set(auth(secondCustomer))
+          ).status
+        ).toBe(404);
+        expect(await prisma.rentalExtension.count({ where: { rentalId: rental.id } })).toBe(0);
+        const submitted = await request(app)
+          .post(`/api/rentals/${rental.id}/extensions`)
+          .set(auth(actors.CUSTOMER))
+          .send({ newReturnAt: newReturnAt.toISOString() });
+        expect(submitted.status, JSON.stringify(submitted.body)).toBe(201);
+        const extension = await prisma.rentalExtension.findUniqueOrThrow({
+          where: { id: submitted.body.data.id }
+        });
+        expect(Number(extension.totalAmount)).toBe(quoted.body.data.totalAmount);
+        expect(Number(extension.additionalBaseFee)).toBe(Number(vehicle.hourlyRate) * 6);
+        expect(Number(extension.driverFee)).toBe(Number(vehicle.driverHourlyRate) * 6);
+        expect(extension.pricingSnapshot).toMatchObject({
+          policy: "BOOKING_RATES_ADDITIONAL_PERIOD_V1",
+          hourlyRate: Number(vehicle.hourlyRate),
+          vatRate: quote.taxSnapshot.vatRate,
+          surchargeBreakdown: expect.arrayContaining([
+            expect.objectContaining({ ruleId: rule.id, amount: 1000 })
+          ])
+        });
+        await reviewExtension(actors.OWNER.id, extension.id, { approve: true });
+        const updated = await prisma.rentalBooking.findUniqueOrThrow({ where: { id: rental.id } });
+        expect(Number(updated.estimatedRentalTotal)).toBe(
+          Number(rental.estimatedRentalTotal) + Number(extension.totalAmount)
+        );
+        expect(Number(updated.subtotalBeforeTax)).toBe(
+          Number(rental.subtotalBeforeTax) + Number(extension.totalAmount) - Number(extension.vatAmount)
+        );
+      } finally {
+        await prisma.vehicle.update({
+          where: { id: vehicle.id },
+          data: {
+            hourlyRate: vehicle.hourlyRate,
+            dailyRate: vehicle.dailyRate,
+            driverHourlyRate: vehicle.driverHourlyRate,
+            driverDailyRate: vehicle.driverDailyRate
+          }
+        });
+        await prisma.surchargeRule.delete({ where: { id: rule.id } });
+      }
+    });
+
+    it("uses the stored depot for delivery fees and rejects unresolved destinations", async () => {
+      const { rental } = await fixture();
+      const input = {
+        vehicleId: partnerVehicleId,
+        rentalMode: "SELF_DRIVE" as const,
+        pickupMethod: "DELIVERY" as const,
+        pickupAt: rental.pickupAt,
+        returnAt: rental.returnAt,
+        deliveryPoint: { address: "Destination", lat: 10.734, lng: 106.7218 }
+      };
+      const quote = await estimateRentalQuote(input);
+      const forged = await estimateRentalQuote({ ...input, deliveryOriginPoint: input.deliveryPoint });
+      expect(forged.deliveryDistanceKm).toBe(quote.deliveryDistanceKm);
+      expect(forged.deliveryFee).toBe(quote.deliveryFee);
+      expect(quote.deliveryDistanceKm).toBeGreaterThan(0);
+      expect(quote.pricingSnapshot).toMatchObject({ deliveryDistanceMethod: "HAVERSINE_ESTIMATE_1_2" });
+      await expect(
+        estimateRentalQuote({ ...input, deliveryPoint: { address: "Unknown location" } })
+      ).rejects.toMatchObject({ code: "DELIVERY_LOCATION_UNRESOLVED" });
+    });
+
     it("reuses concurrent pending requests and charges exactly once for concurrent owner approvals", async () => {
       const { rental, newReturnAt } = await fixture();
       const requests = await Promise.all([
@@ -731,7 +849,11 @@ integrationDescribe("GoRent critical API, unified 3-in-1 rental, and financial f
       ).rejects.toMatchObject({ code: "EXTENSION_PENDING" });
       const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...legacyData } = extension;
       const legacy = await prisma.rentalExtension.create({
-        data: { ...legacyData, newReturnAt: new Date(newReturnAt.getTime() + 3_600_000) }
+        data: {
+          ...legacyData,
+          pricingSnapshot: extension.pricingSnapshot ?? undefined,
+          newReturnAt: new Date(newReturnAt.getTime() + 3_600_000)
+        }
       });
       await reviewExtension(actors.OWNER.id, extension.id, { approve: true });
       await expect(reviewExtension(actors.OWNER.id, legacy.id, { approve: true })).rejects.toMatchObject({
@@ -881,6 +1003,57 @@ integrationDescribe("GoRent critical API, unified 3-in-1 rental, and financial f
         expect(await prisma.rentalBooking.count({ where: { promotionId: promotion.id } })).toBe(1);
       }
     );
+  });
+
+  it("revokes every access/refresh session and reset token after password change, without affecting another user", async () => {
+    const actor = await createUser("CUSTOMER", 80, await bcrypt.hash(password, 4), true);
+    const first = await request(app).post("/api/auth/login").send({ phone: actor.phone, password });
+    const second = await request(app).post("/api/auth/login").send({ phone: actor.phone, password });
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    const tokens = [first.body.data.tokens, second.body.data.tokens];
+    const header = { Authorization: `Bearer ${tokens[0].accessToken}` };
+    const wrong = await request(app)
+      .post("/api/auth/change-password")
+      .set(header)
+      .send({ currentPassword: "Wrong@123", newPassword: "NewPassword@123" });
+    expect(wrong.status).toBe(401);
+    expect(await prisma.authSession.count({ where: { userId: actor.id } })).toBe(2);
+    const forgot = await request(app).post("/api/auth/forgot-password").send({ identifier: actor.phone });
+    const changed = await request(app)
+      .post("/api/auth/change-password")
+      .set(header)
+      .send({ currentPassword: password, newPassword: "NewPassword@123" });
+    expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+    expect(changed.body.data).toEqual({ changed: true });
+    expect(await prisma.authSession.count({ where: { userId: actor.id } })).toBe(0);
+    for (const token of tokens) {
+      expect(
+        (
+          await request(app)
+            .get("/api/auth/me")
+            .set({ Authorization: `Bearer ${token.accessToken}` })
+        ).status
+      ).toBe(401);
+      expect(
+        (await request(app).post("/api/auth/refresh-token").send({ refreshToken: token.refreshToken })).status
+      ).toBe(401);
+    }
+    expect(
+      (
+        await request(app)
+          .post("/api/auth/reset-password")
+          .send({ token: forgot.body.data.resetToken, password: "Another@123" })
+      ).status
+    ).toBe(422);
+    expect((await request(app).post("/api/auth/login").send({ phone: actor.phone, password })).status).toBe(
+      401
+    );
+    expect(
+      (await request(app).post("/api/auth/login").send({ phone: actor.phone, password: "NewPassword@123" }))
+        .status
+    ).toBe(200);
+    expect((await request(app).get("/api/auth/me").set(auth(actors.CUSTOMER))).status).toBe(200);
   });
 
   it("enforces ADMIN, OWNER, DRIVER and CUSTOMER boundaries", async () => {

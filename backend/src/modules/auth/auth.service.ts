@@ -43,22 +43,30 @@ async function issue(userId: string, expectedPasswordHash?: string) {
   const user = await publicUser(userId);
   const id = randomUUID();
   const refreshToken = id + "." + randomBytes(32).toString("hex");
-  await prisma.$transaction(async (tx) => {
-  const current = await tx.user.updateMany({
-    where: { id: userId, status: "ACTIVE", ...(expectedPasswordHash ? { passwordHash: expectedPasswordHash } : {}) },
-    data: { lastLoginAt: new Date() }
-  });
-  if (!current.count) throw new ApiError(401, "AUTH_INVALID_CREDENTIALS", "Tai khoan hoac mat khau da thay doi");
-  await tx.authSession.deleteMany({ where: { userId, expiresAt: { lt: new Date() } } });
-  await tx.authSession.create({
-    data: {
-      id,
-      userId,
-      refreshHash: hash(refreshToken),
-      expiresAt: new Date(Date.now() + durationMs(env.jwtRefreshExpiresIn, 7 * 86400000))
-    }
-  });
-  });
+  await prisma.$transaction(
+    async (tx) => {
+      const current = await tx.user.updateMany({
+        where: {
+          id: userId,
+          status: "ACTIVE",
+          ...(expectedPasswordHash ? { passwordHash: expectedPasswordHash } : {})
+        },
+        data: { lastLoginAt: new Date() }
+      });
+      if (!current.count)
+        throw new ApiError(401, "AUTH_INVALID_CREDENTIALS", "Tai khoan hoac mat khau da thay doi");
+      await tx.authSession.deleteMany({ where: { userId, expiresAt: { lt: new Date() } } });
+      await tx.authSession.create({
+        data: {
+          id,
+          userId,
+          refreshHash: hash(refreshToken),
+          expiresAt: new Date(Date.now() + durationMs(env.jwtRefreshExpiresIn, 7 * 86400000))
+        }
+      });
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted }
+  );
   return {
     user,
     tokens: {
@@ -339,7 +347,8 @@ export async function changePassword(
       where: { id: userId, status: "ACTIVE", passwordHash: user.passwordHash },
       data: { passwordHash }
     });
-    if (!changed.count) throw new ApiError(409, "PASSWORD_CHANGED", "Mat khau da thay doi. Vui long dang nhap lai");
+    if (!changed.count)
+      throw new ApiError(409, "PASSWORD_CHANGED", "Mat khau da thay doi. Vui long dang nhap lai");
     const sessions = await tx.authSession.findMany({ where: { userId }, select: { id: true } });
     await tx.authSession.deleteMany({ where: { userId } });
     await tx.passwordResetToken.deleteMany({ where: { userId } });

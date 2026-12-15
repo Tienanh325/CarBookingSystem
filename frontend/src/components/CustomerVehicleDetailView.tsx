@@ -1059,7 +1059,10 @@ export function CustomerVehicleDetailView({
               {pickupMethod === "DELIVERY" && (
                 <div className="pt-2 space-y-3 rounded-xl bg-surface-container-low p-3 border border-outline-variant/30">
                   <p className="text-xs">?i?m xu?t ph?t: {detail.pickupAddress}</p>
-                  <p className="text-xs text-on-surface-variant">Kho?ng c?ch ??c t?nh t? v? tr? b?i xe, ch?a ph?i tuy?n ???ng th?c t?. Nh?p t?a ?? n?u ??a ch? ch?a x?c ??nh ???c.</p>
+                  <p className="text-xs text-on-surface-variant">
+                    Kho?ng c?ch ??c t?nh t? v? tr? b?i xe, ch?a ph?i tuy?n ???ng th?c t?. Nh?p t?a ?? n?u ??a
+                    ch? ch?a x?c ??nh ???c.
+                  </p>
 
                   <AddressInput
                     label="2. Vị trí giao xe cho khách"

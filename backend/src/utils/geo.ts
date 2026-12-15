@@ -96,7 +96,7 @@ export function resolvePointFromAddress(
   if (!normalized) return { ...fallback, matched: false };
 
   for (const place of KNOWN_PLACES) {
-    if (place.keywords.some((kw) => (` ${normalized} `).includes(` ${kw} `))) {
+    if (place.keywords.some((kw) => ` ${normalized} `.includes(` ${kw} `))) {
       return { lat: place.lat, lng: place.lng, matched: true };
     }
   }
@@ -105,15 +105,25 @@ export function resolvePointFromAddress(
 
 function deliveryPoint(point: { address: string; lat?: number; lng?: number }) {
   if (point.lat !== undefined || point.lng !== undefined) {
-    if (typeof point.lat !== "number" || typeof point.lng !== "number" ||
-        !Number.isFinite(point.lat) || !Number.isFinite(point.lng) ||
-        Math.abs(point.lat) > 90 || Math.abs(point.lng) > 180) {
+    if (
+      typeof point.lat !== "number" ||
+      typeof point.lng !== "number" ||
+      !Number.isFinite(point.lat) ||
+      !Number.isFinite(point.lng) ||
+      Math.abs(point.lat) > 90 ||
+      Math.abs(point.lng) > 180
+    ) {
       throw new ApiError(422, "DELIVERY_COORDINATES_INVALID", "Vui long nhap day du toa do hop le");
     }
     return { lat: point.lat, lng: point.lng, precise: true };
   }
   const resolved = resolvePointFromAddress(point.address);
-  if (!resolved.matched) throw new ApiError(422, "DELIVERY_LOCATION_UNRESOLVED", "Chua xac dinh duoc dia chi giao xe. Vui long nhap toa do");
+  if (!resolved.matched)
+    throw new ApiError(
+      422,
+      "DELIVERY_LOCATION_UNRESOLVED",
+      "Chua xac dinh duoc dia chi giao xe. Vui long nhap toa do"
+    );
   return { ...resolved, precise: false };
 }
 
@@ -124,13 +134,15 @@ export function calculateTwoPointDeliveryDistanceKm(
   const resolvedOrigin = deliveryPoint(origin);
   const resolvedDest = deliveryPoint(destination);
 
-  const sameCoords =
-    Math.abs(resolvedOrigin.lat - resolvedDest.lat) < 0.0001 &&
-    Math.abs(resolvedOrigin.lng - resolvedDest.lng) < 0.0001;
+  const sameCoords = resolvedOrigin.lat === resolvedDest.lat && resolvedOrigin.lng === resolvedDest.lng;
 
   if (sameCoords) {
     if (resolvedOrigin.precise && resolvedDest.precise) return 0;
-    throw new ApiError(422, "DELIVERY_LOCATION_AMBIGUOUS", "Hai dia chi cung khu vuc. Vui long nhap toa do de tinh phi giao xe");
+    throw new ApiError(
+      422,
+      "DELIVERY_LOCATION_AMBIGUOUS",
+      "Hai dia chi cung khu vuc. Vui long nhap toa do de tinh phi giao xe"
+    );
   }
 
   // An explicit estimate, not a measured road route. Never invent distance from address text.

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { paginationSchema } from "../../utils/pagination";
 
 const pointSchema = z.object({
   address: z.string().trim().min(3).max(191),
@@ -93,6 +94,9 @@ export const rentalIdParamSchema = z.object({
 });
 
 export const listRentalsQuerySchema = z.object({
+  as: z.enum(["customer", "owner", "driver"]).optional()
+});
+export const rentalHistoryQuerySchema = paginationSchema.extend({
   as: z.enum(["customer", "owner", "driver"]).optional()
 });
 

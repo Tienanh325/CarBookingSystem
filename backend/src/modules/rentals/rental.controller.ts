@@ -17,6 +17,9 @@ export const createRental = asyncHandler(async (req: Request, res: Response) => 
 export const listRentals = asyncHandler(async (req: Request, res: Response) => {
   res.json(ok(await service.listRentals(req.auth!.userId, req.auth!.roles, req.query.as as never)));
 });
+export const rentalHistory = asyncHandler(async (req: Request, res: Response) => {
+  res.json(ok(await service.rentalHistory(req.auth!.userId, req.auth!.roles, req.query as never)));
+});
 
 export const getRental = asyncHandler(async (req: Request, res: Response) => {
   res.json(ok(await service.getRentalById(req.params.id as string, req.auth!.userId, req.auth!.roles)));
@@ -27,6 +30,18 @@ export const confirmCheckIn = asyncHandler(async (req: Request, res: Response) =
     ok(
       await service.customerConfirmCheckIn(req.params.id as string, req.auth!.userId, req.body?.pin),
       "Xac nhan nhan xe thanh cong"
+    )
+  );
+});
+
+export const quoteExtension = asyncHandler(async (req: Request, res: Response) => {
+  res.json(
+    ok(
+      await service.quoteExtension(
+        req.params.id as string,
+        req.auth!.userId,
+        req.query.newReturnAt as unknown as Date
+      )
     )
   );
 });

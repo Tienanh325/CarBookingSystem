@@ -105,11 +105,13 @@ async function estimatePrivateDriverQuote(
 
   const surcharge = calculateSurcharges(
     driverBreakdown.amount,
-    surchargeRules.filter((r) => r.activeFrom < input.returnAt && (!r.activeTo || r.activeTo > input.pickupAt)).map((item) => ({
-      ...item,
-      multiplier: Number(item.multiplier),
-      fixedAmount: Number(item.fixedAmount)
-    })),
+    surchargeRules
+      .filter((r) => r.activeFrom < input.returnAt && (!r.activeTo || r.activeTo > input.pickupAt))
+      .map((item) => ({
+        ...item,
+        multiplier: Number(item.multiplier),
+        fixedAmount: Number(item.fixedAmount)
+      })),
     {
       at: input.pickupAt,
       endAt: input.returnAt,
@@ -166,7 +168,13 @@ async function estimatePrivateDriverQuote(
     ...totals,
     weatherCondition: pricingContext?.weatherCondition ?? "NORMAL",
     pricingSnapshot: {
-      extensionSurchargeRules: snapshotSurchargeRules(surchargeRules.map((r) => ({ ...r, multiplier: Number(r.multiplier), fixedAmount: Number(r.fixedAmount) }))),
+      extensionSurchargeRules: snapshotSurchargeRules(
+        surchargeRules.map((r) => ({
+          ...r,
+          multiplier: Number(r.multiplier),
+          fixedAmount: Number(r.fixedAmount)
+        }))
+      ),
       weatherCondition: pricingContext?.weatherCondition ?? "NORMAL",
       hourlyRate: 0,
       dailyRate: 0,
@@ -238,10 +246,10 @@ export async function estimateRentalQuote(
       : { ...baseBreakdown, amount: 0 };
 
   const originPoint = {
-      address: vehicle.pickupAddress,
-      lat: Number(vehicle.pickupLat),
-      lng: Number(vehicle.pickupLng)
-    };
+    address: vehicle.pickupAddress,
+    lat: Number(vehicle.pickupLat),
+    lng: Number(vehicle.pickupLng)
+  };
   const destinationPoint =
     input.deliveryPoint ?? (input.deliveryAddress ? { address: input.deliveryAddress } : undefined);
 
@@ -265,11 +273,13 @@ export async function estimateRentalQuote(
 
   const surcharge = calculateSurcharges(
     baseBreakdown.amount,
-    surchargeRules.filter((r) => r.activeFrom < input.returnAt && (!r.activeTo || r.activeTo > input.pickupAt)).map((item) => ({
-      ...item,
-      multiplier: Number(item.multiplier),
-      fixedAmount: Number(item.fixedAmount)
-    })),
+    surchargeRules
+      .filter((r) => r.activeFrom < input.returnAt && (!r.activeTo || r.activeTo > input.pickupAt))
+      .map((item) => ({
+        ...item,
+        multiplier: Number(item.multiplier),
+        fixedAmount: Number(item.fixedAmount)
+      })),
     {
       at: input.pickupAt,
       endAt: input.returnAt,
@@ -342,7 +352,13 @@ export async function estimateRentalQuote(
       deliveryDistanceKm,
       deliveryDistanceMethod: "HAVERSINE_ESTIMATE_1_2",
       deliveryOrigin: originPoint,
-      extensionSurchargeRules: snapshotSurchargeRules(surchargeRules.map((r) => ({ ...r, multiplier: Number(r.multiplier), fixedAmount: Number(r.fixedAmount) }))),
+      extensionSurchargeRules: snapshotSurchargeRules(
+        surchargeRules.map((r) => ({
+          ...r,
+          multiplier: Number(r.multiplier),
+          fixedAmount: Number(r.fixedAmount)
+        }))
+      ),
       weatherCondition: pricingContext?.weatherCondition ?? "NORMAL",
       hourlyRate: Number(vehicle.hourlyRate),
       dailyRate: Number(vehicle.dailyRate),

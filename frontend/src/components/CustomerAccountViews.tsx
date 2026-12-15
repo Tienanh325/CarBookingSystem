@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { apiRequest, mutate } from "../services/api";
-import { useLive } from "../services/live";
+import { useLive, useResource } from "../services/live";
 import { resolveVehicleImage } from "../services/vehicleMedia";
 import {
   date,
@@ -101,6 +101,25 @@ export function CustomerRentalsTab({
   const [payMethodTab, setPayMethodTab] = useState<"VIETQR" | "WALLET" | "CARD">("VIETQR");
   const [extendDays, setExtendDays] = useState<1 | 2 | 3>(1);
   const [showExtendModal, setShowExtendModal] = useState(false);
+  const extensionBooking = activeDetail ?? rentals.find((r) => r.id === selectedId) ?? rentals[0];
+  const extensionReturnAt = extensionBooking
+    ? new Date(new Date(extensionBooking.returnAt).getTime() + extendDays * 86_400_000).toISOString()
+    : "";
+  const extensionQuote = useResource<{
+    rentalId: string;
+    newReturnAt: string;
+    totalAmount: number;
+    vatAmount: number;
+  }>(
+    showExtendModal && extensionBooking
+      ? `/rentals/${extensionBooking.id}/extension-quote?newReturnAt=${encodeURIComponent(extensionReturnAt)}`
+      : null
+  );
+  const extensionQuoteReady =
+    !extensionQuote.loading &&
+    !extensionQuote.error &&
+    extensionQuote.data?.rentalId === extensionBooking?.id &&
+    extensionQuote.data?.newReturnAt === extensionReturnAt;
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [showLegalModal, setShowLegalModal] = useState<"CONTRACT" | "VAT" | null>(null);
   const [toast, setToast] = useState("");
@@ -166,7 +185,6 @@ export function CustomerRentalsTab({
     : booking.customerVehicleInfo
       ? `${booking.customerVehicleInfo.modelName} (Xe của bạn)`
       : "Dịch vụ Tài xế riêng Prestige";
-  const dailyRateUnit = Number(booking.vehicle?.dailyRate || 2_450_000);
 
   return (
     <div className="flex flex-col w-full bg-surface">
@@ -966,7 +984,8 @@ export function CustomerRentalsTab({
               </button>
             </div>
             <p className="font-body-sm text-body-sm text-on-surface-variant">
-              Xe {vehicleName} hiện đang trống lịch tiếp nối. Chọn số ngày muốn kéo dài:
+              Chọn số ngày muốn kéo dài. Giá giữ theo đơn ban đầu; lịch xe và hồ sơ sẽ được kiểm tra khi gửi
+              và duyệt yêu cầu.
             </p>
             <div className="grid grid-cols-3 gap-2">
               {([1, 2, 3] as const).map((days) => (
@@ -981,13 +1000,15 @@ export function CustomerRentalsTab({
                   }`}
                 >
                   +{days} Ngày
-                  <br />
-                  <span className="text-label-sm font-normal text-on-surface-variant">
-                    +{Math.round((dailyRateUnit * days) / 1000).toLocaleString("vi-VN")}k
-                  </span>
                 </button>
               ))}
             </div>
+            <p className="text-sm" role="status">
+              {extensionQuote.error ||
+                (extensionQuoteReady
+                  ? `Phí gia hạn: ${money(extensionQuote.data!.totalAmount)} (đã gồm thuế ${money(extensionQuote.data!.vatAmount)}).`
+                  : "Đang tính phí gia hạn...")}
+            </p>
             <div className="flex items-center gap-3 pt-2">
               <button
                 type="button"
@@ -998,13 +1019,13 @@ export function CustomerRentalsTab({
               </button>
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || !extensionQuoteReady}
                 onClick={() => {
                   const newReturnAt = new Date(
                     new Date(booking.returnAt).getTime() + extendDays * 86_400_000
                   ).toISOString();
                   void onAction(
-                    `/rentals/${booking.id}/extend`,
+                    `/rentals/${booking.id}/extensions`,
                     { newReturnAt, note: `Gia hạn thêm ${extendDays} ngày` },
                     `Đã gửi yêu cầu gia hạn thêm ${extendDays} ngày!`
                   );

@@ -1,6 +1,6 @@
 # Tiến độ khắc phục sau rà soát
 
-Cập nhật: 14/12/2026.
+Cập nhật: 15/12/2026.
 
 ## Phần 1 — Lỗi ưu tiên cao
 
@@ -20,9 +20,23 @@ Kiểm thử dùng MySQL riêng đã migrate và seed; không nâng cấp schema
 
 ## Phần 2 — Tính nhất quán và bảo mật
 
-- [ ] Chốt chính sách giá gia hạn và lưu snapshot nhất quán.
-- [ ] Thu hồi phiên cũ khi đổi mật khẩu; thay refresh token và phát hiện tái sử dụng.
-- [ ] Sửa so khớp địa danh và thay khoảng cách giả lập bằng cách tính có căn cứ.
+- [x] Chốt chính sách giá gia hạn và lưu snapshot nhất quán; thêm báo giá trước khi gửi yêu cầu.
+- [x] Thu hồi toàn bộ phiên khi đổi mật khẩu, vô hiệu mã đặt lại mật khẩu cũ và ngắt socket; chặn đăng nhập bằng mật khẩu cũ đang xử lý đồng thời.
+- [x] Sửa so khớp địa danh và thay khoảng cách giả lập bằng cách tính từ tọa độ; cố định điểm xuất phát là bãi xe.
+- [ ] Mở rộng tiếp theo: thay refresh token mỗi lần sử dụng và phát hiện tái sử dụng. Việc thu hồi refresh token khi đổi mật khẩu đã hoàn thành.
+
+### Chính sách đã triển khai
+
+- Gia hạn là một kỳ bổ sung, làm tròn lên theo giờ, tối thiểu một giờ và áp dụng giới hạn giá ngày của bảng giá ban đầu. Dùng đơn giá xe/tài xế, thuế và quy tắc phụ phí đã lưu lúc đặt; không thu lại phí giao xe, bảo hiểm, phí dịch vụ đặt xe hoặc áp lại khuyến mãi. Mỗi lần gia hạn lưu công thức, khoảng thời gian, thuế và phụ phí trong `RentalExtension.pricingSnapshot`.
+- Đơn cũ có đơn giá/thuế hợp lệ nhưng chưa lưu quy tắc phụ phí được gia hạn không cộng phụ phí mới. Đơn thiếu đơn giá hoặc thuế hợp lệ phải liên hệ hỗ trợ, không tự thay bằng giá hiện tại. Yêu cầu đã chờ duyệt vẫn giữ số tiền đã báo.
+- Khoảng cách giao xe dùng Haversine × 1,2, làm tròn 0,01 km và hiển thị là **ước tính**, chưa phải quãng đường đo từ dịch vụ định tuyến. Địa danh chỉ giúp xác định vị trí gần đúng; địa chỉ không nhận diện được hoặc hai địa chỉ cùng quy về một điểm phải nhập tọa độ. Không sinh khoảng cách từ chuỗi địa chỉ.
+- Đổi mật khẩu đăng xuất cả phiên hiện tại và mọi thiết bị khác; người dùng đăng nhập lại bằng mật khẩu mới.
+
+### Cập nhật database
+
+Migration mới: `20261214000000_extension_pricing_snapshot` bổ sung cột JSON nullable, giữ nguyên dữ liệu cũ. Khi cập nhật database triển khai, chạy `npm run prisma:deploy` và `npm run prisma:generate` trong `backend/`. Bản kiểm chứng sử dụng database test riêng.
+
+Kiểm chứng ngày 15/12/2026: 75 unit test, 23 integration test trên MySQL riêng và 1 E2E Chromium cho đổi mật khẩu đều đạt. TypeScript, lint và build của backend/frontend đạt; frontend vẫn có cảnh báo bundle lớn thuộc phần 3. Kiểm thử E2E đã phát hiện và xác nhận sửa lỗi điều hướng khi socket bị thu hồi trước phản hồi đổi mật khẩu.
 
 ## Phần 3 — Hiệu năng và khả năng bảo trì
 

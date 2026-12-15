@@ -72,6 +72,13 @@ describe("username & portal authentication", () => {
     const result = await login({ identifier: "ADMIN", password: "Admin@123456", portal: "ADMIN" });
     expect(result.user.username).toBe("admin");
     expect(result.tokens.accessToken).toBeTruthy();
+    // A password change between bcrypt comparison and session creation must stop the old login.
+    prismaMock.user.updateMany.mockResolvedValueOnce({ count: 0 });
+    prismaMock.authSession.create.mockClear();
+    await expect(
+      login({ identifier: "ADMIN", password: "Admin@123456", portal: "ADMIN" })
+    ).rejects.toMatchObject({ code: "AUTH_INVALID_CREDENTIALS" });
+    expect(prismaMock.authSession.create).not.toHaveBeenCalled();
 
     prismaMock.user.findFirst.mockResolvedValue({
       id: "user-cust",

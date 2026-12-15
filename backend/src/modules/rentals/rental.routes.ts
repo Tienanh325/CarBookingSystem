@@ -10,6 +10,7 @@ import {
   disputeRentalSchema,
   estimateRentalSchema,
   listRentalsQuerySchema,
+  rentalHistoryQuerySchema,
   rateRentalSchema,
   rentalIdParamSchema,
   requestExtensionSchema
@@ -27,7 +28,14 @@ rentalRouter.post(
   controller.createRental
 );
 rentalRouter.get("/", validate({ query: listRentalsQuerySchema }), controller.listRentals);
+rentalRouter.get("/history", validate({ query: rentalHistoryQuerySchema }), controller.rentalHistory);
 rentalRouter.get("/:id", validate({ params: rentalIdParamSchema }), controller.getRental);
+rentalRouter.get(
+  "/:id/extension-quote",
+  authorize(ROLES.CUSTOMER),
+  validate({ params: rentalIdParamSchema, query: requestExtensionSchema }),
+  controller.quoteExtension
+);
 rentalRouter.post(
   "/:id/confirm-checkin",
   authorize(ROLES.CUSTOMER),
