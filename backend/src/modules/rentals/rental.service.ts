@@ -407,18 +407,29 @@ async function ownerFilterFor(userId: string, roles: RoleName[], scope?: RentalS
   return { customerId: userId };
 }
 
-export async function rentalHistory(userId: string, roles: RoleName[], query: { page: number; limit: number; as?: RentalScope }) {
+export async function rentalHistory(
+  userId: string,
+  roles: RoleName[],
+  query: { page: number; limit: number; as?: RentalScope }
+) {
   const where = await ownerFilterFor(userId, roles, query.as);
-  return prisma.$transaction(async (tx) => {
-    const total = await tx.rentalBooking.count({ where });
-    const page = Math.min(query.page, Math.max(1, Math.ceil(total / query.limit)));
-    const items = await tx.rentalBooking.findMany({
-      where,
-      include: { vehicle: { include: { vehicleType: true, images: { take: 1, orderBy: { sortOrder: "asc" } } } } },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: (page - 1) * query.limit, take: query.limit
-    });
-    return { items, total, page, limit: query.limit };
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  return prisma.$transaction(
+    async (tx) => {
+      const total = await tx.rentalBooking.count({ where });
+      const page = Math.min(query.page, Math.max(1, Math.ceil(total / query.limit)));
+      const items = await tx.rentalBooking.findMany({
+        where,
+        include: {
+          vehicle: { include: { vehicleType: true, images: { take: 1, orderBy: { sortOrder: "asc" } } } }
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        skip: (page - 1) * query.limit,
+        take: query.limit
+      });
+      return { items, total, page, limit: query.limit };
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead }
+  );
 }
 
 export async function listRentals(userId: string, roles: RoleName[], scope?: RentalScope) {

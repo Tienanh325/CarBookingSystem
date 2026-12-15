@@ -1,13 +1,26 @@
-import { Component, type ReactNode } from "react";
+import { Component, lazy, Suspense, type ReactNode } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
-import { AdminPortal } from "./pages/AdminPortal";
-import { CustomerPortal } from "./pages/CustomerPortal";
-import { DriverPortal } from "./pages/DriverPortal";
-import { LoginPage } from "./pages/Login";
-import { OwnerPortal } from "./pages/OwnerPortal";
-import { ProfilePage } from "./pages/ProfilePage";
-import { SharedRidePage } from "./pages/SharedRidePage";
+const AdminPortal = lazy(() =>
+  import("./pages/AdminPortal").then((module) => ({ default: module.AdminPortal }))
+);
+const CustomerPortal = lazy(() =>
+  import("./pages/CustomerPortal").then((module) => ({ default: module.CustomerPortal }))
+);
+const DriverPortal = lazy(() =>
+  import("./pages/DriverPortal").then((module) => ({ default: module.DriverPortal }))
+);
+const LoginPage = lazy(() => import("./pages/Login").then((module) => ({ default: module.LoginPage })));
+const OwnerPortal = lazy(() =>
+  import("./pages/OwnerPortal").then((module) => ({ default: module.OwnerPortal }))
+);
+const ProfilePage = lazy(() =>
+  import("./pages/ProfilePage").then((module) => ({ default: module.ProfilePage }))
+);
+const SharedRidePage = lazy(() =>
+  import("./pages/SharedRidePage").then((module) => ({ default: module.SharedRidePage }))
+);
 import { useLive } from "./services/live";
+import { signInPath } from "./services/api";
 import { canAccessPath, landingPathForUser } from "./services/rbac";
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -46,7 +59,7 @@ export default function App() {
   const landing = landingPathForUser(user);
 
   function guarded(path: string, element: ReactNode) {
-    if (!user) return <Navigate to="/login" replace />;
+    if (!user) return <Navigate to={signInPath()} replace />;
     if (!canAccessPath(user, path)) return <Navigate to={landing} replace />;
     return element;
   }
@@ -54,26 +67,31 @@ export default function App() {
   return (
     <ErrorBoundary>
       <div className="min-h-screen bg-surface text-on-surface">
-        <Routes>
-          <Route path="/" element={<Navigate to={landing} replace />} />
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/share/:token" element={<SharedRidePage />} />
-          <Route
-            path="/customer"
-            element={
-              user && !canAccessPath(user, "/customer") ? (
-                <Navigate to={landing} replace />
-              ) : (
-                <CustomerPortal />
-              )
-            }
-          />
-          <Route path="/owner" element={guarded("/owner", <OwnerPortal />)} />
-          <Route path="/driver" element={guarded("/driver", <DriverPortal />)} />
-          <Route path="/admin" element={guarded("/admin", <AdminPortal />)} />
-          <Route path="/profile" element={user ? <ProfilePage /> : <Navigate to="/login" replace />} />
-          <Route path="*" element={<Navigate to={landing} replace />} />
-        </Routes>
+        <Suspense fallback={<p role="status">Đang tải màn hình…</p>}>
+          <Routes>
+            <Route path="/" element={<Navigate to={landing} replace />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/share/:token" element={<SharedRidePage />} />
+            <Route
+              path="/customer"
+              element={
+                user && !canAccessPath(user, "/customer") ? (
+                  <Navigate to={landing} replace />
+                ) : (
+                  <CustomerPortal />
+                )
+              }
+            />
+            <Route path="/owner" element={guarded("/owner", <OwnerPortal />)} />
+            <Route path="/driver" element={guarded("/driver", <DriverPortal />)} />
+            <Route path="/admin" element={guarded("/admin", <AdminPortal />)} />
+            <Route
+              path="/profile"
+              element={user ? <ProfilePage /> : <Navigate to={signInPath()} replace />}
+            />
+            <Route path="*" element={<Navigate to={landing} replace />} />
+          </Routes>
+        </Suspense>
       </div>
     </ErrorBoundary>
   );

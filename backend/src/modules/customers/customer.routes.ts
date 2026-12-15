@@ -1,3 +1,4 @@
+import { paginationSchema } from "../../utils/pagination";
 import { Router } from "express";
 import { requireAuth, authorize } from "../../middlewares/auth.middleware";
 import { validate } from "../../middlewares/validate.middleware";
@@ -27,6 +28,11 @@ customerRouter.post(
   "/me/documents/upload-url",
   validate({ body: uploadCustomerDocumentUrlSchema }),
   controller.createDocumentUploadUrl
+);
+customerRouter.get(
+  "/me/wallet/transactions",
+  validate({ query: paginationSchema }),
+  walletController.customerHistory
 );
 customerRouter.get("/me/wallet", walletController.getCustomerWallet);
 customerRouter.post(

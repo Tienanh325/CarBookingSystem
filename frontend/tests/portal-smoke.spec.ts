@@ -3,6 +3,82 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
 const apiUrl = "http://127.0.0.1:4000/api";
 const password = "Playwright@123";
 
+test("phase3 split customer screens show empty rental and wallet history", async ({ page, request }) => {
+  const phone = `09${Date.now().toString().slice(-8)}`;
+  await ensureUser(request, phone, "History pagination test");
+  await login(page, phone);
+  await page.getByRole("button", { name: /Chuyến đi của tôi/ }).click();
+  const rentals = page.getByRole("region", { name: "Lịch sử đơn thuê", exact: true });
+  await expect(rentals.getByText("Chưa có đơn thuê.")).toBeVisible();
+  await expect(rentals.getByRole("button", { name: "Sau", exact: true })).toBeDisabled();
+  await page
+    .getByRole("banner")
+    .getByRole("button", { name: /KYC & Ví/ })
+    .click();
+  const wallet = page.getByRole("region", { name: "Lịch sử giao dịch", exact: true });
+  await expect(wallet.getByText("Chưa có giao dịch.")).toBeVisible();
+  await expect(wallet.getByRole("button", { name: "Trước", exact: true })).toBeDisabled();
+});
+
+test("phase3 split admin screens remain reachable", async ({ page }) => {
+  await login(page, "0900000000", "Admin@123456");
+  await expect(page).toHaveURL(/\/admin/);
+  for (const name of [
+    "Đơn thuê xe",
+    "Chủ xe đối tác",
+    "Tài xế",
+    "Ticket hỗ trợ",
+    "Hoàn tiền & Hoàn cọc",
+    "Phụ phí lễ/cuối tuần"
+  ]) {
+    await page.getByRole("textbox", { name: "Tìm kiếm chức năng" }).fill(name);
+    await page.getByRole("button", { name, exact: true }).click();
+    await expect(page.getByRole("heading", { name, exact: true, level: 1 })).toBeVisible();
+    await expect(page.getByText("Đã xảy ra lỗi giao diện", { exact: true })).toHaveCount(0);
+    await expect(page.locator("main")).toBeVisible();
+  }
+});
+
+test("phase3 history controls request the next and previous page", async ({ page, request }) => {
+  const phone = `09${Date.now().toString().slice(-8)}`;
+  await ensureUser(request, phone, "History controls test");
+  await page.route("**/api/customers/me/wallet/transactions?*", async (route) => {
+    const current = Number(new URL(route.request().url()).searchParams.get("page"));
+    await route.fulfill({
+      json: {
+        success: true,
+        data: {
+          items: [
+            {
+              id: `tx-${current}`,
+              createdAt: "2026-12-15T00:00:00Z",
+              type: "TOP_UP",
+              amount: 10000,
+              description: `Giao dịch trang ${current}`
+            }
+          ],
+          total: 11,
+          page: current,
+          limit: 10
+        }
+      }
+    });
+  });
+  await login(page, phone);
+  await page
+    .getByRole("banner")
+    .getByRole("button", { name: /KYC & Ví/ })
+    .click();
+  const history = page.getByRole("region", { name: "Lịch sử giao dịch", exact: true });
+  await expect(history.getByText("Giao dịch trang 1", { exact: true })).toBeVisible();
+  await history.getByRole("button", { name: "Sau", exact: true }).click();
+  await expect(history.getByText("Giao dịch trang 2", { exact: true })).toBeVisible();
+  await expect(history.getByText("Giao dịch trang 1", { exact: true })).toHaveCount(0);
+  await expect(history.getByRole("button", { name: "Sau", exact: true })).toBeDisabled();
+  await history.getByRole("button", { name: "Trước", exact: true }).click();
+  await expect(history.getByText("Giao dịch trang 1", { exact: true })).toBeVisible();
+});
+
 test("password change signs out the browser and all old sessions", async ({ page, request }) => {
   const phone = `09${Date.now().toString().slice(-8)}`;
   const auth = await ensureUser(request, phone, "Password change test");

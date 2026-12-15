@@ -1,3 +1,4 @@
+import { paginationSchema } from "../../utils/pagination";
 import { Router } from "express";
 import { authorize, requireAuth } from "../../middlewares/auth.middleware";
 import { validate } from "../../middlewares/validate.middleware";
@@ -72,6 +73,11 @@ driverRouter.post(
   controller.checkOut
 );
 driverRouter.get("/me/earnings", controller.getEarnings);
+driverRouter.get(
+  "/me/wallet/transactions",
+  validate({ query: paginationSchema }),
+  walletController.driverHistory
+);
 driverRouter.get("/me/wallet", walletController.getDriverWallet);
 driverRouter.post(
   "/me/withdrawals",

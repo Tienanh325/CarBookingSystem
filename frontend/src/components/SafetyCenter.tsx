@@ -19,7 +19,7 @@ type Ticket = { id: string; ticketNo: string; subject: string; status: string; p
 type Message = { id: string; body: string; createdAt: string; sender: { id: string; fullName: string } };
 
 export function SafetyCenter() {
-  const { auth, version } = useLive();
+  const { auth } = useLive();
   const roles = auth?.user.roles ?? [];
   const scope = roles.includes("CUSTOMER")
     ? "customer"
@@ -131,7 +131,7 @@ export function SafetyCenter() {
   }
 
   return (
-    <div className="safety-center" data-version={version}>
+    <div className="safety-center">
       <button
         className="icon-button safety-trigger"
         type="button"

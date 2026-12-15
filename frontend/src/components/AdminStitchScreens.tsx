@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { apiRequest, mutate } from "../services/api";
-import { useLive, useResource } from "../services/live";
+import { useResource } from "../services/live";
 import {
   labels,
   money,
@@ -89,11 +89,14 @@ export function AdminDispatchGpsView({ canManageRentals }: { canManageRentals: b
     [allRentals]
   );
 
+  const selectedSummary =
+    allRentals.find((r) => r.id === selectedRentalId) ?? pendingDriverRentals[0] ?? activeRentals[0] ?? null;
+
+  const selectedDetail = useResource<RentalBooking>(
+    selectedSummary ? `/admin/rentals/${selectedSummary.id}` : null
+  );
   const selectedRental =
-    allRentals.find((r) => r.id === selectedRentalId) ??
-    pendingDriverRentals[0] ??
-    activeRentals[0] ??
-    null;
+    selectedDetail.data?.id === selectedSummary?.id ? selectedDetail.data : selectedSummary;
 
   useEffect(() => {
     if (!assignDriverId && allDrivers.length > 0) {
@@ -159,9 +162,7 @@ export function AdminDispatchGpsView({ canManageRentals }: { canManageRentals: b
           </div>
           <div className="flex flex-wrap items-center gap-3 text-sm text-on-surface-variant">
             <span className="flex items-center gap-1 font-semibold text-on-surface">
-              <span className="material-symbols-outlined text-[18px] text-emerald-600">
-                electric_car
-              </span>
+              <span className="material-symbols-outlined text-[18px] text-emerald-600">electric_car</span>
               Đang hoạt động: <strong className="font-mono">{activeRentals.length}</strong> /{" "}
               {allVehicles.length} phương tiện
             </span>
@@ -172,8 +173,7 @@ export function AdminDispatchGpsView({ canManageRentals }: { canManageRentals: b
             <span className="text-outline-variant">|</span>
             <span className="flex items-center gap-1">
               <span className="material-symbols-outlined text-[16px] text-outline">schedule</span>
-              Độ trễ tín hiệu GPS:{" "}
-              <span className="font-mono text-emerald-600 font-semibold">0.4s</span>
+              Độ trễ tín hiệu GPS: <span className="font-mono text-emerald-600 font-semibold">0.4s</span>
             </span>
           </div>
         </div>
@@ -181,9 +181,7 @@ export function AdminDispatchGpsView({ canManageRentals }: { canManageRentals: b
         {/* Controls & Region Picker */}
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="flex items-center gap-2 bg-surface-container-low px-3.5 py-2 rounded-xl shadow-inner">
-            <span className="material-symbols-outlined text-secondary text-[20px]">
-              location_city
-            </span>
+            <span className="material-symbols-outlined text-secondary text-[20px]">location_city</span>
             <div className="flex flex-col">
               <span className="font-label-sm text-[10px] text-on-surface-variant uppercase">
                 Khu vực điều hành
@@ -332,7 +330,9 @@ export function AdminDispatchGpsView({ canManageRentals }: { canManageRentals: b
                       key={r.id}
                       onClick={() => setSelectedRentalId(r.id)}
                       className={`cursor-pointer transition-colors ${
-                        selectedRental?.id === r.id ? "bg-secondary-fixed/20" : "hover:bg-surface-container-low"
+                        selectedRental?.id === r.id
+                          ? "bg-secondary-fixed/20"
+                          : "hover:bg-surface-container-low"
                       }`}
                     >
                       <td className="py-2.5 pr-3 font-mono font-bold text-on-surface">{r.bookingCode}</td>
@@ -340,7 +340,9 @@ export function AdminDispatchGpsView({ canManageRentals }: { canManageRentals: b
                       <td className="py-2.5 pr-3 text-on-surface-variant max-w-[220px] truncate">
                         {r.pickupAddress}
                       </td>
-                      <td className="py-2.5 pr-3 text-on-surface">{r.driver?.user?.fullName ?? "Chưa gán"}</td>
+                      <td className="py-2.5 pr-3 text-on-surface">
+                        {r.driver?.user?.fullName ?? "Chưa gán"}
+                      </td>
                       <td className="py-2.5 font-semibold text-secondary">{labels[r.status] ?? r.status}</td>
                     </tr>
                   ))}
@@ -392,15 +394,10 @@ export function AdminDispatchGpsView({ canManageRentals }: { canManageRentals: b
                   <span className="font-headline-sm text-lg font-bold text-on-surface font-mono">
                     {card.count}
                   </span>
-                  <span className="text-emerald-700 font-label-sm text-xs font-semibold">
-                    {card.status}
-                  </span>
+                  <span className="text-emerald-700 font-label-sm text-xs font-semibold">{card.status}</span>
                 </div>
                 <div className="w-full bg-surface-container-high h-1.5 rounded-full overflow-hidden mt-1">
-                  <div
-                    className={`${card.barClass} h-full rounded-full`}
-                    style={{ width: `${card.pct}%` }}
-                  />
+                  <div className={`${card.barClass} h-full rounded-full`} style={{ width: `${card.pct}%` }} />
                 </div>
               </div>
             ))}
@@ -414,9 +411,7 @@ export function AdminDispatchGpsView({ canManageRentals }: { canManageRentals: b
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <span className="w-3 h-3 rounded-full bg-error animate-ping" />
-                <span className="font-title-md font-bold text-on-surface">
-                  Cảnh Báo An Toàn Khẩn Cấp
-                </span>
+                <span className="font-title-md font-bold text-on-surface">Cảnh Báo An Toàn Khẩn Cấp</span>
               </div>
               <span className="px-2 py-0.5 rounded-full bg-error/10 text-error font-label-sm text-xs font-bold">
                 {Math.max(sosAlerts.length, 2)} CẦN XỬ LÝ
@@ -457,34 +452,25 @@ export function AdminDispatchGpsView({ canManageRentals }: { canManageRentals: b
                 <div className="text-error font-semibold flex items-center gap-1 mt-0.5">
                   <span className="material-symbols-outlined text-[15px]">fmd_bad</span>
                   <span>
-                    {sosAlerts[0]?.message ||
-                      "Phát hiện di chuyển sát ranh giới hành lang an toàn TP.HCM."}
+                    {sosAlerts[0]?.message || "Phát hiện di chuyển sát ranh giới hành lang an toàn TP.HCM."}
                   </span>
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() =>
-                    setNotice("Đã gửi lệnh giới hạn động cơ an toàn qua module IoT GPS!")
-                  }
+                  onClick={() => setNotice("Đã gửi lệnh giới hạn động cơ an toàn qua module IoT GPS!")}
                   className="py-2 px-3 rounded-lg bg-error hover:bg-error/90 text-on-error font-label-sm text-xs font-bold flex items-center justify-center gap-1 shadow-md cursor-pointer"
                 >
-                  <span className="material-symbols-outlined text-[16px]">
-                    power_settings_new
-                  </span>
+                  <span className="material-symbols-outlined text-[16px]">power_settings_new</span>
                   <span>Khóa Động Cơ GPS</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    setNotice("Đang kết nối đàm thoại khẩn cấp tới tài xế & khách hàng!")
-                  }
+                  onClick={() => setNotice("Đang kết nối đàm thoại khẩn cấp tới tài xế & khách hàng!")}
                   className="py-2 px-3 rounded-lg bg-surface-container-lowest hover:bg-surface-container-high text-on-surface font-label-sm text-xs font-bold flex items-center justify-center gap-1 shadow-sm cursor-pointer"
                 >
-                  <span className="material-symbols-outlined text-[16px] text-emerald-600">
-                    call
-                  </span>
+                  <span className="material-symbols-outlined text-[16px] text-emerald-600">call</span>
                   <span>Gọi Tài Xế/Khách</span>
                 </button>
               </div>
@@ -512,14 +498,10 @@ export function AdminDispatchGpsView({ canManageRentals }: { canManageRentals: b
               </div>
               <button
                 type="button"
-                onClick={() =>
-                  setNotice("Đã gửi tín hiệu cảnh báo rung taplo & âm thanh buồng lái!")
-                }
+                onClick={() => setNotice("Đã gửi tín hiệu cảnh báo rung taplo & âm thanh buồng lái!")}
                 className="w-full py-2 px-3 rounded-lg bg-surface-container-lowest hover:bg-surface-container-high text-on-secondary-container font-label-sm text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
               >
-                <span className="material-symbols-outlined text-[16px] text-secondary">
-                  vibration
-                </span>
+                <span className="material-symbols-outlined text-[16px] text-secondary">vibration</span>
                 <span>Gửi Cảnh Báo Rung Taplo &amp; Bíp Khoang Lái</span>
               </button>
             </div>
@@ -556,12 +538,8 @@ export function AdminDispatchGpsView({ canManageRentals }: { canManageRentals: b
                 >
                   <div className="min-w-0">
                     <span className="font-mono font-bold text-secondary">#{r.bookingCode}</span>{" "}
-                    <span className="font-semibold text-on-surface truncate">
-                      {rentalVehicleTitle(r)}
-                    </span>
-                    <div className="text-[11px] text-on-surface-variant truncate">
-                      {r.pickupAddress}
-                    </div>
+                    <span className="font-semibold text-on-surface truncate">{rentalVehicleTitle(r)}</span>
+                    <div className="text-[11px] text-on-surface-variant truncate">{r.pickupAddress}</div>
                   </div>
                   <span className="px-2 py-0.5 rounded bg-surface-container-lowest text-[10px] font-bold shrink-0">
                     {labels[r.status] ?? r.status}
@@ -588,9 +566,7 @@ export function AdminDispatchGpsView({ canManageRentals }: { canManageRentals: b
                       {initialsFromText(dr.user.fullName)}
                     </div>
                     <div className="min-w-0">
-                      <div className="font-label-md text-xs font-bold truncate">
-                        {dr.user.fullName}
-                      </div>
+                      <div className="font-label-md text-xs font-bold truncate">{dr.user.fullName}</div>
                       <div className="text-[11px] opacity-80 truncate">
                         {dr.onlineStatus} • {Number(dr.ratingAvg).toFixed(1)}★
                       </div>
@@ -705,7 +681,6 @@ export function AdminDispatchGpsView({ canManageRentals }: { canManageRentals: b
 }
 
 export function AdminDisputeArbitrationView({ canManageRentals }: { canManageRentals: boolean }) {
-  const { version } = useLive();
   const listRes = useResource<Page<RentalBooking>>("/admin/rentals?status=DISPUTED&limit=20");
   const [selectedId, setSelectedId] = useState("");
   const [detail, setDetail] = useState<RentalBooking | null>(null);
@@ -734,7 +709,7 @@ export function AdminDisputeArbitrationView({ canManageRentals }: { canManageRen
         setDecisions(init);
       })
       .catch((err) => setError((err as Error).message));
-  }, [cases, selectedId, version]);
+  }, [cases, selectedId]);
 
   async function resolveCase() {
     if (!detail) return;
@@ -797,8 +772,7 @@ export function AdminDisputeArbitrationView({ canManageRentals }: { canManageRen
           </h2>
           {detail && (
             <span className="font-body-md text-sm text-on-surface-variant">
-              (Đơn thuê #{detail.bookingCode} • {rentalVehicleTitle(detail)}{" "}
-              {rentalVehiclePlate(detail)})
+              (Đơn thuê #{detail.bookingCode} • {rentalVehicleTitle(detail)} {rentalVehiclePlate(detail)})
             </span>
           )}
         </div>
@@ -865,8 +839,7 @@ export function AdminDisputeArbitrationView({ canManageRentals }: { canManageRen
                     </span>
                   </div>
                   <span className="font-body-sm text-body-sm text-on-surface-variant">
-                    Đối chiếu quang sai 6 góc ảnh Check-in vs Check-out kết hợp dữ liệu Telematics
-                    IoT
+                    Đối chiếu quang sai 6 góc ảnh Check-in vs Check-out kết hợp dữ liệu Telematics IoT
                   </span>
                 </div>
               </div>
@@ -876,9 +849,7 @@ export function AdminDisputeArbitrationView({ canManageRentals }: { canManageRen
                   <span className="font-label-sm text-xs text-on-surface-variant uppercase">
                     Xác suất phát sinh trong chuyến
                   </span>
-                  <span className="font-title-lg text-base font-bold text-error">
-                    78.4% (Độ tin cậy cao)
-                  </span>
+                  <span className="font-title-lg text-base font-bold text-error">78.4% (Độ tin cậy cao)</span>
                 </div>
                 <div className="w-12 h-12 flex items-center justify-center relative shrink-0">
                   <svg className="w-12 h-12 -rotate-90" viewBox="0 0 36 36">
@@ -899,9 +870,7 @@ export function AdminDisputeArbitrationView({ canManageRentals }: { canManageRen
                       strokeWidth="3.5"
                     />
                   </svg>
-                  <span className="absolute font-label-sm text-xs font-bold text-on-surface">
-                    78%
-                  </span>
+                  <span className="absolute font-label-sm text-xs font-bold text-on-surface">78%</span>
                 </div>
               </div>
             </div>
@@ -914,34 +883,28 @@ export function AdminDisputeArbitrationView({ canManageRentals }: { canManageRen
                   <span className="font-label-md text-xs font-bold">Độ phản chiếu quang học</span>
                 </div>
                 <p className="font-body-sm text-xs text-on-surface-variant">
-                  Đối chiếu ảnh Check-in và Check-out cho thấy dấu hiệu thay đổi bề mặt khu vực
-                  nghi vấn cần phân định mức miễn thường bảo hiểm.
+                  Đối chiếu ảnh Check-in và Check-out cho thấy dấu hiệu thay đổi bề mặt khu vực nghi vấn cần
+                  phân định mức miễn thường bảo hiểm.
                 </p>
               </div>
               <div className="p-4 rounded-xl bg-surface-container-low flex flex-col gap-1.5">
                 <div className="flex items-center gap-1.5 text-on-surface">
-                  <span className="material-symbols-outlined text-[18px] text-secondary">
-                    pin_drop
-                  </span>
-                  <span className="font-label-md text-xs font-bold">
-                    Dữ liệu GPS &amp; Cảm biến va chạm
-                  </span>
+                  <span className="material-symbols-outlined text-[18px] text-secondary">pin_drop</span>
+                  <span className="font-label-md text-xs font-bold">Dữ liệu GPS &amp; Cảm biến va chạm</span>
                 </div>
                 <p className="font-body-sm text-xs text-on-surface-variant">
-                  Lộ trình {detail.pickupAddress} → {detail.returnAddress}. Trạng thái cảm biến G
-                  và quãng đường ODO đã đồng bộ.
+                  Lộ trình {detail.pickupAddress} → {detail.returnAddress}. Trạng thái cảm biến G và quãng
+                  đường ODO đã đồng bộ.
                 </p>
               </div>
               <div className="p-4 rounded-xl bg-surface-container-low flex flex-col gap-1.5">
                 <div className="flex items-center gap-1.5 text-on-surface">
-                  <span className="material-symbols-outlined text-[18px] text-secondary">
-                    verified
-                  </span>
+                  <span className="material-symbols-outlined text-[18px] text-secondary">verified</span>
                   <span className="font-label-md text-xs font-bold">Khuyến nghị từ sàn</span>
                 </div>
                 <p className="font-body-sm text-xs text-on-surface-variant">
-                  Áp dụng điều khoản bảo hiểm thân vỏ MIC đồng chi trả cho các khoản hư hại có chứng
-                  cứ rõ ràng, miễn trừ phần thiếu căn cứ.
+                  Áp dụng điều khoản bảo hiểm thân vỏ MIC đồng chi trả cho các khoản hư hại có chứng cứ rõ
+                  ràng, miễn trừ phần thiếu căn cứ.
                 </p>
               </div>
             </div>
@@ -962,9 +925,7 @@ export function AdminDisputeArbitrationView({ canManageRentals }: { canManageRen
                     <div className="flex flex-col">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-title-md text-title-md text-on-surface font-bold">
-                          {detail.owner?.businessName ||
-                            detail.owner?.user?.fullName ||
-                            "Chủ Xe Đối Tác"}
+                          {detail.owner?.businessName || detail.owner?.user?.fullName || "Chủ Xe Đối Tác"}
                         </span>
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-label-sm uppercase bg-secondary-container text-on-secondary-container font-bold">
                           Chủ đội xe VIP
@@ -990,9 +951,8 @@ export function AdminDisputeArbitrationView({ canManageRentals }: { canManageRen
                     Lời khai xác thực từ Chủ xe:
                   </span>
                   <div className="p-4 rounded-xl bg-surface-container-low text-on-surface font-body-md text-sm italic leading-relaxed">
-                    “Khi bàn giao xe tình trạng hoàn toàn nguyên vẹn. Lúc Check-out phát hiện phát
-                    sinh khoản chi phí cần khấu trừ từ cọc để khắc phục và tất toán theo đúng quy
-                    định.”
+                    “Khi bàn giao xe tình trạng hoàn toàn nguyên vẹn. Lúc Check-out phát hiện phát sinh khoản
+                    chi phí cần khấu trừ từ cọc để khắc phục và tất toán theo đúng quy định.”
                   </div>
                 </div>
 
@@ -1027,9 +987,7 @@ export function AdminDisputeArbitrationView({ canManageRentals }: { canManageRen
                       <span className="material-symbols-outlined text-[18px] text-on-surface-variant">
                         description
                       </span>
-                      <span className="truncate">
-                        Bien_ban_kiem_tra_{detail.bookingCode}.pdf
-                      </span>
+                      <span className="truncate">Bien_ban_kiem_tra_{detail.bookingCode}.pdf</span>
                     </div>
                     <span className="font-bold text-secondary shrink-0">Hợp lệ</span>
                   </div>
@@ -1126,9 +1084,9 @@ export function AdminDisputeArbitrationView({ canManageRentals }: { canManageRen
                     Ý kiến phản hồi &amp; Khiếu nại ngược:
                   </span>
                   <div className="p-4 rounded-xl bg-surface-container-low text-on-surface font-body-md text-sm italic leading-relaxed">
-                    “Tôi đã tuân thủ hợp đồng và giữ gìn xe cẩn thận trong suốt hành trình. Đề nghị
-                    Hội đồng trọng tài GoRent căn cứ dữ liệu ảnh Check-in và cảm biến GPS để đánh
-                    giá khách quan mức khấu trừ.”
+                    “Tôi đã tuân thủ hợp đồng và giữ gìn xe cẩn thận trong suốt hành trình. Đề nghị Hội đồng
+                    trọng tài GoRent căn cứ dữ liệu ảnh Check-in và cảm biến GPS để đánh giá khách quan mức
+                    khấu trừ.”
                   </div>
                 </div>
 
@@ -1137,9 +1095,7 @@ export function AdminDisputeArbitrationView({ canManageRentals }: { canManageRen
                     <span className="font-label-sm text-xs uppercase text-on-surface-variant font-bold tracking-wider">
                       Chứng cứ lúc nhận xe (Check-in):
                     </span>
-                    <span className="font-body-sm text-xs text-secondary font-medium">
-                      App GoRent Client
-                    </span>
+                    <span className="font-body-sm text-xs text-secondary font-medium">App GoRent Client</span>
                   </div>
                   <div className="grid grid-cols-2 gap-2 mb-2">
                     {DISPUTE_CUSTOMER_EVIDENCE.map((ev) => (
@@ -1209,8 +1165,7 @@ export function AdminDisputeArbitrationView({ canManageRentals }: { canManageRen
                     Khung Quyết Định Trọng Tài Của Admin (Kế toán &amp; Pháp lý)
                   </h2>
                   <span className="font-body-sm text-xs text-on-surface-variant">
-                    Căn cứ quy chế giải quyết tranh chấp GoRent v3.2 và Hợp đồng điện tử bảo chứng ví
-                    Escrow
+                    Căn cứ quy chế giải quyết tranh chấp GoRent v3.2 và Hợp đồng điện tử bảo chứng ví Escrow
                   </span>
                 </div>
               </div>
@@ -1229,9 +1184,7 @@ export function AdminDisputeArbitrationView({ canManageRentals }: { canManageRen
                 </span>
                 <div className="rounded-xl bg-surface-container-low p-4 flex flex-col gap-3">
                   <div className="flex items-center justify-between text-sm">
-                    <span className="text-on-surface">
-                      1. Tổng tiền cọc đang khóa an toàn trong Escrow:
-                    </span>
+                    <span className="text-on-surface">1. Tổng tiền cọc đang khóa an toàn trong Escrow:</span>
                     <span className="font-headline-sm text-lg font-bold text-on-surface">
                       {money(depositTotal)}
                     </span>
@@ -1243,9 +1196,7 @@ export function AdminDisputeArbitrationView({ canManageRentals }: { canManageRen
                       <div key={c.id} className="flex items-center justify-between text-xs">
                         <span className="text-on-surface-variant">{c.description}</span>
                         <span
-                          className={`font-bold ${
-                            isConfirmed ? "text-error" : "text-outline line-through"
-                          }`}
+                          className={`font-bold ${isConfirmed ? "text-error" : "text-outline line-through"}`}
                         >
                           {isConfirmed ? `- ${money(c.amount)}` : "0 đ (Miễn trừ)"}
                         </span>
@@ -1261,9 +1212,7 @@ export function AdminDisputeArbitrationView({ canManageRentals }: { canManageRen
                       <span className="font-headline-sm text-lg font-bold text-on-surface">
                         {money(confirmedTotal)}
                       </span>
-                      <span className="text-[11px] text-on-surface-variant">
-                        Tổng khoản đã xác thực
-                      </span>
+                      <span className="text-[11px] text-on-surface-variant">Tổng khoản đã xác thực</span>
                     </div>
                     <div className="p-3 rounded-lg bg-secondary-container/40 flex flex-col">
                       <span className="font-label-sm text-xs text-on-secondary-container uppercase">
@@ -1302,8 +1251,7 @@ export function AdminDisputeArbitrationView({ canManageRentals }: { canManageRen
                   <div className="flex items-center justify-between">
                     <span className="text-on-surface-variant">Cổng thanh toán thụ hưởng:</span>
                     <span className="text-secondary font-bold flex items-center gap-1">
-                      <span className="material-symbols-outlined text-[16px]">bolt</span> VietQR
-                      247 Instant
+                      <span className="material-symbols-outlined text-[16px]">bolt</span> VietQR 247 Instant
                     </span>
                   </div>
                 </div>
@@ -1321,9 +1269,7 @@ export function AdminDisputeArbitrationView({ canManageRentals }: { canManageRen
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
-                        setNotice("Đã gửi yêu cầu giám định hiện trường tới tổ kỹ thuật!")
-                      }
+                      onClick={() => setNotice("Đã gửi yêu cầu giám định hiện trường tới tổ kỹ thuật!")}
                       className="w-full sm:w-auto py-3.5 px-4 rounded-xl bg-surface-container text-on-surface font-label-md text-xs font-bold hover:bg-surface-container-high transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <span className="material-symbols-outlined text-[18px]">person_search</span>
@@ -1349,22 +1295,17 @@ export function AdminDisputeArbitrationView({ canManageRentals }: { canManageRen
                 Đã Ban Hành Phán Quyết Thành Công!
               </h3>
               <p className="font-body-sm text-sm text-on-surface-variant mt-1">
-                Hệ thống Escrow GoRent đã hoàn tất giải tỏa và chuyển lệnh thanh toán VietQR tự
-                động.
+                Hệ thống Escrow GoRent đã hoàn tất giải tỏa và chuyển lệnh thanh toán VietQR tự động.
               </p>
             </div>
             <div className="w-full p-4 rounded-xl bg-surface-container-low flex flex-col gap-2 text-left text-xs">
               <div className="flex justify-between">
                 <span className="text-on-surface-variant">Hoàn trả khách thuê:</span>
-                <span className="font-bold text-secondary">
-                  {money(refundToCustomer)} [ĐÃ CHUYỂN]
-                </span>
+                <span className="font-bold text-secondary">{money(refundToCustomer)} [ĐÃ CHUYỂN]</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-on-surface-variant">Chi trả Chủ xe:</span>
-                <span className="font-bold text-on-surface">
-                  {money(confirmedTotal)} [ĐÃ CHUYỂN]
-                </span>
+                <span className="font-bold text-on-surface">{money(confirmedTotal)} [ĐÃ CHUYỂN]</span>
               </div>
             </div>
             <button

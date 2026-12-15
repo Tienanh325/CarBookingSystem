@@ -16,23 +16,44 @@ import { writeFinancialAudit } from "./finance-audit";
 
 type Db = Prisma.TransactionClient;
 
-export async function walletHistory(userId: string, kind: "CUSTOMER" | "OWNER" | "DRIVER", query: { page: number; limit: number }) {
-  return prisma.$transaction(async (tx) => {
-    const wallet = kind === "CUSTOMER"
-      ? await tx.customerWallet.findUnique({ where: { userId } })
-      : kind === "OWNER"
-        ? await tx.ownerWallet.findFirst({ where: { owner: { userId } } })
-        : await tx.driverWallet.findFirst({ where: { driver: { userId } } });
-    if (!wallet) return { items: [], total: 0, page: 1, limit: query.limit };
-    const where = { walletId: wallet.id };
-    const total = kind === "CUSTOMER" ? await tx.customerWalletTransaction.count({ where })
-      : kind === "OWNER" ? await tx.ownerWalletTransaction.count({ where }) : await tx.walletTransaction.count({ where });
-    const page = Math.min(query.page, Math.max(1, Math.ceil(total / query.limit)));
-    const args = { where, orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }], skip: (page - 1) * query.limit, take: query.limit };
-    const items = kind === "CUSTOMER" ? await tx.customerWalletTransaction.findMany(args)
-      : kind === "OWNER" ? await tx.ownerWalletTransaction.findMany(args) : await tx.walletTransaction.findMany(args);
-    return { items, total, page, limit: query.limit };
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+export async function walletHistory(
+  userId: string,
+  kind: "CUSTOMER" | "OWNER" | "DRIVER",
+  query: { page: number; limit: number }
+) {
+  return prisma.$transaction(
+    async (tx) => {
+      const wallet =
+        kind === "CUSTOMER"
+          ? await tx.customerWallet.findUnique({ where: { userId } })
+          : kind === "OWNER"
+            ? await tx.ownerWallet.findFirst({ where: { owner: { userId } } })
+            : await tx.driverWallet.findFirst({ where: { driver: { userId } } });
+      if (!wallet) return { items: [], total: 0, page: 1, limit: query.limit };
+      const where = { walletId: wallet.id };
+      const total =
+        kind === "CUSTOMER"
+          ? await tx.customerWalletTransaction.count({ where })
+          : kind === "OWNER"
+            ? await tx.ownerWalletTransaction.count({ where })
+            : await tx.walletTransaction.count({ where });
+      const page = Math.min(query.page, Math.max(1, Math.ceil(total / query.limit)));
+      const args = {
+        where,
+        orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }],
+        skip: (page - 1) * query.limit,
+        take: query.limit
+      };
+      const items =
+        kind === "CUSTOMER"
+          ? await tx.customerWalletTransaction.findMany(args)
+          : kind === "OWNER"
+            ? await tx.ownerWalletTransaction.findMany(args)
+            : await tx.walletTransaction.findMany(args);
+      return { items, total, page, limit: query.limit };
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead }
+  );
 }
 
 function capturedAmount(payment: Payment) {
@@ -158,7 +179,7 @@ export async function getCustomerWallet(userId: string) {
     prisma.customerWalletTransaction.findMany({
       where: { walletId: wallet.id },
       orderBy: { createdAt: "desc" },
-      take: 100
+      take: 10
     }),
     prisma.walletTopUp.findMany({
       where: { customerId: userId, status: "PENDING", expiresAt: { gt: new Date() } },
@@ -936,7 +957,7 @@ export async function getOwnerWallet(userId: string) {
     prisma.ownerWalletTransaction.findMany({
       where: { walletId: wallet.id },
       orderBy: { createdAt: "desc" },
-      take: 100
+      take: 10
     }),
     prisma.withdrawalRequest.findMany({
       where: { ownerId: owner.id },
@@ -987,7 +1008,7 @@ export async function getDriverWallet(userId: string) {
     prisma.walletTransaction.findMany({
       where: { walletId: wallet.id },
       orderBy: { createdAt: "desc" },
-      take: 100
+      take: 10
     }),
     prisma.withdrawalRequest.findMany({
       where: { driverId: driver.id },

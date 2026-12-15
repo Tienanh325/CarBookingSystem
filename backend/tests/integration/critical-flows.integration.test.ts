@@ -615,6 +615,120 @@ integrationDescribe("GoRent critical API, unified 3-in-1 rental, and financial f
       );
     }
 
+    it("paginates over 100 rentals with stable ordering and actor isolation", async () => {
+      const first = await createRentalFixture({
+        customerId: actors.CUSTOMER.id,
+        vehicleId: partnerVehicleId,
+        ownerId: ownerProfileId,
+        driverId: driverProfileId,
+        status: "COMPLETED"
+      });
+      const template = await prisma.rentalBooking.findUniqueOrThrow({ where: { id: first.id } });
+      const rows = Array.from({ length: 104 }, () => ({
+        ...template,
+        customerVehicleInfo: undefined,
+        driverPreferences: undefined,
+        surchargeBreakdown: undefined,
+        pricingSnapshot: undefined,
+        taxSnapshot: undefined,
+        fareBreakdown: undefined,
+        id: randomUUID(),
+        bookingCode: "IT-" + randomUUID().slice(0, 28),
+        createdAt: new Date("2020-01-01")
+      }));
+      tracked.rentalIds.push(...rows.map((row) => row.id));
+      await prisma.rentalBooking.createMany({ data: rows });
+      for (const role of ["CUSTOMER", "OWNER", "DRIVER"] as const) {
+        const path = `/api/rentals/history?as=${role.toLowerCase()}&limit=100`;
+        const result = await request(app).get(path).set(auth(actors[role]));
+        expect(result.status, JSON.stringify(result.body)).toBe(200);
+        expect(result.body.data.total).toBeGreaterThanOrEqual(105);
+        expect(result.body.data.items).toHaveLength(100);
+        const next = await request(app)
+          .get(path + "&page=2")
+          .set(auth(actors[role]));
+        const ids = new Set(result.body.data.items.map((row: { id: string }) => row.id));
+        expect(next.body.data.items.length).toBeGreaterThan(0);
+        expect(next.body.data.items.every((row: { id: string }) => !ids.has(row.id))).toBe(true);
+        const again = await request(app)
+          .get(path + "&page=2")
+          .set(auth(actors[role]));
+        expect(again.body.data.items.map((row: { id: string }) => row.id)).toEqual(
+          next.body.data.items.map((row: { id: string }) => row.id)
+        );
+        const last = await request(app)
+          .get(path + "&page=999")
+          .set(auth(actors[role]));
+        expect(last.body.data.page).toBe(Math.ceil(result.body.data.total / 100));
+      }
+      const other = await request(app).get("/api/rentals/history?as=customer").set(auth(secondCustomer));
+      expect(
+        other.body.data.items.every((row: { customerId: string }) => row.customerId === secondCustomer.id)
+      ).toBe(true);
+      expect((await request(app).get("/api/rentals/history?as=owner").set(auth(secondCustomer))).status).toBe(
+        403
+      );
+      expect((await request(app).get("/api/rentals/history?page=0").set(auth(actors.CUSTOMER))).status).toBe(
+        422
+      );
+    });
+
+    it("paginates all wallet ledgers without exposing another account", async () => {
+      const customer = await prisma.customerWallet.findUniqueOrThrow({
+        where: { userId: actors.CUSTOMER.id }
+      });
+      const owner = await prisma.ownerWallet.findUniqueOrThrow({ where: { ownerId: ownerProfileId } });
+      const driver = await prisma.driverWallet.findUniqueOrThrow({ where: { driverId: driverProfileId } });
+      const rows = (walletId: string) =>
+        Array.from({ length: 105 }, () => ({
+          walletId,
+          type: "ADJUSTMENT" as const,
+          amount: 0,
+          description: runId,
+          createdAt: new Date("2020-01-01")
+        }));
+      await prisma.customerWalletTransaction.createMany({ data: rows(customer.id) });
+      await prisma.ownerWalletTransaction.createMany({ data: rows(owner.id) });
+      await prisma.walletTransaction.createMany({ data: rows(driver.id) });
+      for (const [role, walletId] of [
+        ["CUSTOMER", customer.id],
+        ["OWNER", owner.id],
+        ["DRIVER", driver.id]
+      ] as const) {
+        const path = `/api/${role.toLowerCase()}s/me/wallet/transactions`;
+        const first = await request(app)
+          .get(path + "?limit=100")
+          .set(auth(actors[role]));
+        expect(first.status, JSON.stringify(first.body)).toBe(200);
+        expect(first.body.data.items).toHaveLength(100);
+        const second = await request(app)
+          .get(path + "?limit=100&page=2")
+          .set(auth(actors[role]));
+        const ids = new Set(first.body.data.items.map((row: { id: string }) => row.id));
+        expect(second.body.data.items.length).toBeGreaterThan(0);
+        expect(
+          second.body.data.items.every(
+            (row: { id: string; walletId: string }) => !ids.has(row.id) && row.walletId === walletId
+          )
+        ).toBe(true);
+        expect(
+          (
+            await request(app)
+              .get(path + "?limit=101")
+              .set(auth(actors[role]))
+          ).status
+        ).toBe(422);
+        expect((await request(app).get(path)).status).toBe(401);
+      }
+      const other = await request(app)
+        .get("/api/customers/me/wallet/transactions?walletId=" + customer.id)
+        .set(auth(secondCustomer));
+      expect(other.status).toBe(200);
+      expect(other.body.data.items.every((row: { walletId: string }) => row.walletId !== customer.id)).toBe(
+        true
+      );
+    });
+
     it("keeps booking prices and frozen surcharges after live rates change, and stores extension calculation", async () => {
       const { rental, newReturnAt } = await fixture(false, true);
       const vehicle = await prisma.vehicle.findUniqueOrThrow({ where: { id: partnerVehicleId } });

@@ -8,7 +8,14 @@ export function session(): AuthResult | null {
     return null;
   }
 }
-export function saveSession(value: AuthResult | null) {
+export function signInPath() {
+  return sessionStorage.getItem("gorent.signoutReason") === "passwordChanged"
+    ? "/login?passwordChanged=1"
+    : "/login";
+}
+export function saveSession(value: AuthResult | null, reason?: "passwordChanged") {
+  if (value) sessionStorage.removeItem("gorent.signoutReason");
+  else if (reason) sessionStorage.setItem("gorent.signoutReason", reason);
   if (value) sessionStorage.setItem(KEY, JSON.stringify(value));
   else sessionStorage.removeItem(KEY);
   window.dispatchEvent(new Event("session.changed"));

@@ -1,3 +1,4 @@
+import { RentalHistory, WalletHistory } from "../components/HistoryPanels";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { AddressInput } from "../components/AddressInput";
@@ -1536,6 +1537,8 @@ export function CustomerPortal() {
             busy={busy}
           />
         )}
+        {tab === "rentals" && <RentalHistory scope="customer" onSelect={setSelectedRentalId} />}
+        {tab === "kyc" && <WalletHistory scope="customer" />}
       </main>
 
       <SiteFooter

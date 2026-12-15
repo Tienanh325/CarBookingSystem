@@ -1,3 +1,4 @@
+import { RentalHistory, WalletHistory } from "../components/HistoryPanels";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ConfirmReasonModal, Feedback, Modal, RentalDetails } from "../components/LiveUI";
 import { PortalUserMenu } from "../components/PortalUserMenu";
@@ -1356,6 +1357,8 @@ export function OwnerPortal() {
               </div>
             </div>
           )}
+          {tab === "rentals" && <RentalHistory scope="owner" />}
+          {tab === "wallet" && <WalletHistory scope="owner" />}
         </main>
       </div>
 

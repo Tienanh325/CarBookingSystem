@@ -203,9 +203,9 @@ export function ProfilePage() {
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
-      saveSession(null);
+      saveSession(null, "passwordChanged");
       // Socket revocation can unmount this page before the HTTP response arrives.
-      // A document navigation also clears all in-memory data from the old session.
+      // A full navigation clears in-memory state; route guards preserve the sign-out reason.
       window.location.replace("/login?passwordChanged=1");
     } catch (err) {
       setError((err as Error).message);

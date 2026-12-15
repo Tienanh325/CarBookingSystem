@@ -40,9 +40,20 @@ Kiểm chứng ngày 15/12/2026: 75 unit test, 23 integration test trên MySQL r
 
 ## Phần 3 — Hiệu năng và khả năng bảo trì
 
-- [ ] Tách cập nhật GPS khỏi tải lại toàn bộ dữ liệu realtime.
-- [ ] Phân trang lịch sử đơn và giao dịch.
-- [ ] Tách các màn hình frontend lớn theo chức năng.
+- [x] Tách cập nhật GPS khỏi tải lại toàn bộ dữ liệu realtime.
+- [x] Phân trang lịch sử đơn và giao dịch.
+- [x] Tách các màn hình frontend lớn theo chức năng.
+
+### Thay đổi phần 3
+
+- Realtime đăng ký theo tài nguyên: GPS cập nhật trực tiếp vị trí của chuyến đang mở, bỏ qua tọa độ cũ; chat, thông báo, ví và đơn chỉ cập nhật các tài nguyên liên quan. Gom sự kiện trong 250 ms; hủy request cũ và timer khi đổi trang hoặc rời màn hình. Chi tiết chuyến và chat dùng chung đăng ký room, tự đăng ký lại sau reconnect.
+- Khi mất socket, kiểm tra lại mỗi 60 giây; khi đang kết nối, đối chiếu bổ sung mỗi 5 phút để bao phủ thay đổi quản trị chưa phát sự kiện riêng. Không còn tải lại toàn bộ mỗi 30 giây. Sự kiện quản trị `data.changed` vẫn cập nhật các tài nguyên `/admin/` đang mở.
+- API mới: `GET /rentals/history?as=customer|owner|driver&page=1&limit=10` và `GET /customers|owners|drivers/me/wallet/transactions`. Mỗi trang trả `{items,total,page,limit}`, giới hạn tối đa 100, sắp xếp `createdAt DESC, id DESC`, đếm và đọc trong cùng snapshot. Trang vượt cuối được đưa về trang cuối. Quyền truy cập lấy từ người đăng nhập, không lấy walletId từ client.
+- Ba cổng có bảng lịch sử và điều khiển Trước/Sau. API ví tổng quan chỉ kèm 10 giao dịch gần nhất; toàn bộ lịch sử xem qua API phân trang. API danh sách vận hành cũ được giữ tương thích. Phân trang offset có thể dịch vị trí bản ghi nếu dữ liệu mới được thêm giữa hai lần chuyển trang.
+- Tách quản trị thành 7 module chức năng trong `frontend/src/components/admin/`; tách chuyến đi và KYC vào `components/customer/`; dùng chung `HistoryPanels`. Tải các trang theo yêu cầu với `React.lazy`/`Suspense`. Gói JS khởi động khoảng 313 KB (gzip khoảng 100 KB), không còn cảnh báo chunk trên 500 KB trong build đã kiểm tra.
+- Kiểm thử: 82 unit backend; 25 integration trên MySQL riêng (gồm hơn 100 đơn/giao dịch, trang cuối, thứ tự ổn định và cách ly tài khoản); 5 kiểm thử logic realtime và 4 E2E desktop Chromium cho lịch sử, màn hình tách và đổi mật khẩu. Toàn bộ đã đạt. Chưa chạy bộ giao diện mobile cho phần 3.
+
+Chạy lại: `npm test` và `npm run test:integration` trong backend (cấu hình database test theo README); trong frontend chạy `npx playwright test --grep "phase3|resource-specific|password change" --project desktop-chromium`. Phần 3 không bổ sung migration.
 
 ## Phần 4 — Phát triển nghiệp vụ
 

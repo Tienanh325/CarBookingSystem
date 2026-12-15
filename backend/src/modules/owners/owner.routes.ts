@@ -1,3 +1,4 @@
+import { paginationSchema } from "../../utils/pagination";
 import { Router } from "express";
 import { authorize, requireAuth } from "../../middlewares/auth.middleware";
 import { validate } from "../../middlewares/validate.middleware";
@@ -79,6 +80,11 @@ ownerRouter.post(
   controller.checkOut
 );
 
+ownerRouter.get(
+  "/me/wallet/transactions",
+  validate({ query: paginationSchema }),
+  walletController.ownerHistory
+);
 ownerRouter.get("/me/wallet", walletController.getOwnerWallet);
 ownerRouter.post(
   "/me/withdrawals",

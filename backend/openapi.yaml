@@ -4182,6 +4182,149 @@ paths:
           $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/Unprocessable"
+  /api/rentals/history:
+    get:
+      tags: [Rentals]
+      operationId: getRentalHistory
+      summary: Paginated history scoped to the authenticated user
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, maximum: 1000000, default: 1 }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - in: query
+          name: as
+          schema: { type: string, enum: [customer, owner, driver] }
+      responses:
+        "200":
+          description: History page; pages beyond the end are clamped to the final page
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    required: [items, total, page, limit]
+                    properties:
+                      items: { type: array, items: { type: object } }
+                      total: { type: integer }
+                      page: { type: integer }
+                      limit: { type: integer }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /api/customers/me/wallet/transactions:
+    get:
+      tags: [Customers]
+      operationId: getCustomerWalletHistory
+      summary: Paginated history scoped to the authenticated user
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, maximum: 1000000, default: 1 }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: History page; pages beyond the end are clamped to the final page
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    required: [items, total, page, limit]
+                    properties:
+                      items: { type: array, items: { type: object } }
+                      total: { type: integer }
+                      page: { type: integer }
+                      limit: { type: integer }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /api/owners/me/wallet/transactions:
+    get:
+      tags: [Owners]
+      operationId: getOwnerWalletHistory
+      summary: Paginated history scoped to the authenticated user
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, maximum: 1000000, default: 1 }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: History page; pages beyond the end are clamped to the final page
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    required: [items, total, page, limit]
+                    properties:
+                      items: { type: array, items: { type: object } }
+                      total: { type: integer }
+                      page: { type: integer }
+                      limit: { type: integer }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /api/drivers/me/wallet/transactions:
+    get:
+      tags: [Drivers]
+      operationId: getDriverWalletHistory
+      summary: Paginated history scoped to the authenticated user
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, maximum: 1000000, default: 1 }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: History page; pages beyond the end are clamped to the final page
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    required: [items, total, page, limit]
+                    properties:
+                      items: { type: array, items: { type: object } }
+                      total: { type: integer }
+                      page: { type: integer }
+                      limit: { type: integer }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
 components:
   securitySchemes:
     bearerAuth:
