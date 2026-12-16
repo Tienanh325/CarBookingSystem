@@ -9,6 +9,7 @@ const configured = Boolean(
 const client = configured
   ? new S3Client({
       endpoint: env.objectStorageEndpoint,
+      requestChecksumCalculation: "WHEN_REQUIRED",
       region: env.objectStorageRegion,
       forcePathStyle: env.objectStorageForcePathStyle,
       credentials: {
@@ -27,13 +28,15 @@ function storage() {
   return client;
 }
 
-export async function signedUploadUrl(key: string, contentType: string, _contentLength: number) {
+export async function signedUploadUrl(key: string, contentType: string, contentLength: number) {
   return getSignedUrl(
     storage(),
     new PutObjectCommand({
       Bucket: env.objectStorageBucket,
       Key: key,
-      ContentType: contentType
+      IfNoneMatch: "*",
+      ContentType: contentType,
+      ContentLength: contentLength
     }),
     { expiresIn: 15 * 60 }
   );
@@ -43,6 +46,28 @@ export async function signedDownloadUrl(key: string) {
   return getSignedUrl(storage(), new GetObjectCommand({ Bucket: env.objectStorageBucket, Key: key }), {
     expiresIn: 5 * 60
   });
+}
+
+export async function verifyUploadedDocument(doc: {
+  objectKey: string | null;
+  fileSize: number | null;
+  mimeType: string | null;
+}) {
+  if (!doc.objectKey) return;
+  const response = await fetch(await signedDownloadUrl(doc.objectKey), {
+    redirect: "error",
+    signal: AbortSignal.timeout(10000)
+  });
+  await response.body?.cancel();
+  if (
+    !response.ok ||
+    !doc.fileSize ||
+    Number(response.headers.get("content-length")) !== doc.fileSize ||
+    !doc.mimeType ||
+    response.headers.get("content-type")?.split(";")[0] !== doc.mimeType
+  ) {
+    throw new ApiError(409, "DOCUMENT_UPLOAD_INVALID", "Tệp chưa tải lên hoặc sai dung lượng, định dạng");
+  }
 }
 
 export function storageReference(key: string) {

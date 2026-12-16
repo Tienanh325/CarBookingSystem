@@ -3,6 +3,8 @@ import { authorize, requireAuth } from "../../middlewares/auth.middleware";
 import { validate } from "../../middlewares/validate.middleware";
 import { ROLES } from "../../utils/roles";
 import * as controller from "./rental.controller";
+import * as documents from "./rental-documents.controller";
+import * as operations from "./rental-operations.controller";
 import {
   cancelRentalSchema,
   confirmCheckInSchema,
@@ -30,6 +32,25 @@ rentalRouter.post(
 rentalRouter.get("/", validate({ query: listRentalsQuerySchema }), controller.listRentals);
 rentalRouter.get("/history", validate({ query: rentalHistoryQuerySchema }), controller.rentalHistory);
 rentalRouter.get("/:id", validate({ params: rentalIdParamSchema }), controller.getRental);
+rentalRouter.get("/:id/operations", validate({ params: rentalIdParamSchema }), operations.list);
+rentalRouter.post(
+  "/:id/operations/:operationId/respond",
+  authorize(ROLES.CUSTOMER),
+  validate({ params: operations.operationParams, body: operations.responseSchema }),
+  operations.respond
+);
+rentalRouter.get("/:id/documents", validate({ params: rentalIdParamSchema }), documents.documents);
+rentalRouter.get(
+  "/:id/documents/export",
+  validate({ params: rentalIdParamSchema, query: documents.exportSchema }),
+  documents.exportDocuments
+);
+rentalRouter.post("/:id/contract", validate({ params: rentalIdParamSchema }), documents.issue);
+rentalRouter.post(
+  "/:id/contract/acknowledge",
+  validate({ params: rentalIdParamSchema, body: documents.acknowledgeSchema }),
+  documents.acknowledge
+);
 rentalRouter.get(
   "/:id/extension-quote",
   authorize(ROLES.CUSTOMER),

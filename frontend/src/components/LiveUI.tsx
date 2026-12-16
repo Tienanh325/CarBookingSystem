@@ -1,3 +1,4 @@
+import { RentalDocuments } from "./RentalDocuments";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AlertCircle, Check, FileText, KeyRound, MapPin, Search, ShieldCheck, User, X } from "lucide-react";
 import {
@@ -150,6 +151,7 @@ export function RentalDetails({ rental }: { rental: RentalBooking }) {
 
   return (
     <div className="ride-details">
+      <RentalDocuments key={rental.id} rentalId={rental.id} />
       <div
         style={{
           display: "flex",

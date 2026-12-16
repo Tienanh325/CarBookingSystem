@@ -1,3 +1,5 @@
+import { RentalOperations } from "../RentalOperations";
+import { RentalDocuments } from "../RentalDocuments";
 import { useEffect, useState } from "react";
 
 import { useResource } from "../../services/live";
@@ -105,7 +107,6 @@ export function CustomerRentalsTab({
     extensionQuote.data?.rentalId === extensionBooking?.id &&
     extensionQuote.data?.newReturnAt === extensionReturnAt;
   const [showCancelModal, setShowCancelModal] = useState(false);
-  const [showLegalModal, setShowLegalModal] = useState<"CONTRACT" | "VAT" | null>(null);
   const [toast, setToast] = useState("");
   const [sosModal, setSosModal] = useState(false);
   const [sosNote, setSosNote] = useState("Cần hỗ trợ cứu hộ kỹ thuật khẩn cấp tại vị trí hiện tại.");
@@ -431,69 +432,8 @@ export function CustomerRentalsTab({
               </div>
             </div>
 
-            {/* Electronic Contract & Legal Documents */}
-            <div className="bg-surface-container-lowest rounded-xl p-6 shadow-md">
-              <div className="flex items-center justify-between mb-4">
-                <div>
-                  <h3 className="font-title-lg text-title-lg text-on-surface font-bold">
-                    Hồ sơ pháp lý &amp; Hợp đồng
-                  </h3>
-                  <p className="font-body-sm text-body-sm text-on-surface-variant">
-                    Hợp đồng điện tử ký số VNPT-CA có giá trị pháp lý tương đương văn bản công chứng
-                  </p>
-                </div>
-                <span className="material-symbols-outlined text-[24px] text-secondary">
-                  assignment_turned_in
-                </span>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowLegalModal("CONTRACT")}
-                  className="flex items-center justify-between p-3.5 rounded-xl bg-surface-container hover:bg-surface-container-high transition-colors text-left group cursor-pointer"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-lg bg-surface-container-highest flex items-center justify-center text-primary group-hover:scale-105 transition-transform">
-                      <span className="material-symbols-outlined text-[22px]">description</span>
-                    </div>
-                    <div>
-                      <span className="block font-title-md text-title-md text-on-surface font-medium">
-                        Hợp đồng điện tử
-                      </span>
-                      <span className="font-label-sm text-label-sm text-on-surface-variant">
-                        PDF • Đã ký số bảo mật
-                      </span>
-                    </div>
-                  </div>
-                  <span className="material-symbols-outlined text-on-surface-variant group-hover:text-primary text-[20px]">
-                    download
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setShowLegalModal("VAT")}
-                  className="flex items-center justify-between p-3.5 rounded-xl bg-surface-container hover:bg-surface-container-high transition-colors text-left group cursor-pointer"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-lg bg-surface-container-highest flex items-center justify-center text-primary group-hover:scale-105 transition-transform">
-                      <span className="material-symbols-outlined text-[22px]">receipt_long</span>
-                    </div>
-                    <div>
-                      <span className="block font-title-md text-title-md text-on-surface font-medium">
-                        Hóa đơn VAT điện tử
-                      </span>
-                      <span className="font-label-sm text-label-sm text-on-surface-variant">
-                        {booking.invoice?.invoiceNumber || "XML & PDF hóa đơn đỏ"}
-                      </span>
-                    </div>
-                  </div>
-                  <span className="material-symbols-outlined text-on-surface-variant group-hover:text-primary text-[20px]">
-                    visibility
-                  </span>
-                </button>
-              </div>
-            </div>
+            <RentalOperations key={`operations-${booking.id}`} rentalId={booking.id} />
+            <RentalDocuments key={booking.id} rentalId={booking.id} />
 
             {/* Vehicle Handover Inspection Protocol (Check-in / Check-out Tab) */}
             <div className="bg-surface-container-lowest rounded-xl p-6 shadow-md space-y-5">
@@ -1119,58 +1059,6 @@ export function CustomerRentalsTab({
                 className="flex-1 py-2.5 rounded-xl bg-error text-on-error font-bold text-sm cursor-pointer"
               >
                 Phát tín hiệu SOS ngay
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Legal Contract / VAT Invoice Modal */}
-      {showLegalModal && (
-        <div className="fixed inset-0 z-50 bg-primary/40 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-surface-container-lowest rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="font-title-lg font-bold text-on-surface">
-                {showLegalModal === "CONTRACT"
-                  ? `Hợp đồng điện tử — #${booking.bookingCode}`
-                  : `Hóa đơn VAT điện tử — ${booking.invoice?.invoiceNumber || booking.bookingCode}`}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowLegalModal(null)}
-                className="w-8 h-8 rounded-full bg-surface-container flex items-center justify-center cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-[18px]">close</span>
-              </button>
-            </div>
-            <div className="p-4 rounded-xl bg-surface-container-low space-y-2 text-xs text-on-surface">
-              <p>
-                <strong>Bên cho thuê:</strong> Công ty Cổ phần GoRent Mobility Việt Nam (MST: 0318294022)
-              </p>
-              <p>
-                <strong>Khách thuê:</strong> {booking.customer.fullName} ({booking.customer.phone})
-              </p>
-              <p>
-                <strong>Phương tiện:</strong> {vehicleName}
-              </p>
-              <p>
-                <strong>Tổng giá trị hợp đồng:</strong> {money(booking.invoice?.total ?? totalTransfer)} (đã
-                gồm VAT {Number(booking.vatRate || 8)}%)
-              </p>
-              <p>
-                <strong>Chữ ký số VNPT-CA:</strong> Hợp lệ &amp; Đã lưu trữ toàn vẹn
-              </p>
-            </div>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  pushToast("Đã tải bản PDF ký số!");
-                  setShowLegalModal(null);
-                }}
-                className="px-4 py-2 rounded-xl bg-primary text-secondary-fixed font-bold text-xs cursor-pointer"
-              >
-                Tải bản PDF ký số
               </button>
             </div>
           </div>

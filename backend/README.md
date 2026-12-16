@@ -142,7 +142,7 @@ npm run build
 npm run verify:live
 ```
 
-`verify:live` yeu cau server dang chay. Script kiem tra register, RBAC, duyet tai xe, dat/nhan/hoan thanh chuyen, payment, rating, dashboard, Socket.IO va logout; du lieu tam duoc xoa sau khi chay.
+`verify:live` cần máy chủ thử và script cùng trỏ tới MySQL kiểm thử. Luồng tạo dữ liệu tạm, kiểm tra đặt xe, Socket.IO, IPN ký cục bộ, quyết toán và đối chiếu báo cáo JSON/CSV theo xe. Chạy `npm run verify:integrations` để kiểm tra các kết nối đã cấu hình ở chế độ chỉ đọc. Xem [hướng dẫn và giới hạn kiểm chứng](../docs/14_HIEU_QUA_XE_VA_TICH_HOP.md).
 
 ## Realtime va bao mat
 

@@ -4,6 +4,7 @@ import bcrypt from "bcryptjs";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../../src/app";
+import { env } from "../../src/config/env";
 import { prisma } from "../../src/config/prisma";
 import { createNotification } from "../../src/modules/notifications/notification.service";
 import { signVietQrWebhook } from "../../src/modules/payments/payment.service";
@@ -17,6 +18,8 @@ import { rentalStartPin } from "../../src/modules/rentals/rental-pin";
 import { estimateRentalQuote } from "../../src/modules/pricing/pricing.service";
 import { createBlock, reviewExtension } from "../../src/modules/owners/owner.service";
 import type { RoleName } from "../../src/utils/roles";
+import { processOperationDeadlines } from "../../src/modules/rentals/rental-operations.service";
+import { holdCustomerWallet } from "../../src/modules/wallets/wallet.service";
 
 const databaseConfigured = Boolean(process.env.DATABASE_URL?.trim());
 const integrationDescribe = databaseConfigured ? describe.sequential : describe.skip;
@@ -562,6 +565,861 @@ integrationDescribe("GoRent critical API, unified 3-in-1 rental, and financial f
     }
   });
 
+  describe("integration configuration", () => {
+    it("exposes only public push settings and scopes unsubscribe to the owner", async () => {
+      const base = "/api/notifications/push";
+      const path = base + "/subscriptions";
+      const customer = auth(actors.CUSTOMER);
+      const config = await request(app)
+        .get(base + "/config")
+        .set(customer)
+        .expect(200);
+      expect(config.body.data).toEqual({
+        enabled: Boolean(process.env.WEB_PUSH_PUBLIC_KEY),
+        publicKey: process.env.WEB_PUSH_PUBLIC_KEY || null
+      });
+      const endpoint = "https://push.example.invalid/" + randomUUID();
+      const body = { endpoint, keys: { p256dh: randomUUID(), auth: randomUUID() } };
+      await request(app).post(path).send(body).expect(401);
+      if (!config.body.data.enabled) {
+        await request(app).post(path).set(customer).send(body).expect(503);
+        return;
+      }
+      try {
+        for (let i = 0; i < 2; i++) await request(app).post(path).set(customer).send(body).expect(200);
+        const other = await request(app).delete(path).set(auth(actors.ADMIN)).send({ endpoint }).expect(200);
+        expect(other.body.data.removed).toBe(0);
+        const own = await request(app).delete(path).set(customer).send({ endpoint }).expect(200);
+        expect(own.body.data.removed).toBe(1);
+      } finally {
+        await prisma.pushSubscription.deleteMany({ where: { endpoint } });
+      }
+    });
+
+    it.skipIf(process.env.TEST_LOCAL_INTEGRATIONS !== "1")(
+      "requires an uploaded file for KYC approval",
+      async () => {
+        const { DeleteObjectCommand, S3Client } = await import("@aws-sdk/client-s3");
+        expect(new URL(env.objectStorageEndpoint!).hostname).toBe("127.0.0.1");
+        const storage = new S3Client({
+          endpoint: env.objectStorageEndpoint,
+          region: env.objectStorageRegion,
+          forcePathStyle: env.objectStorageForcePathStyle,
+          credentials: {
+            accessKeyId: env.objectStorageAccessKey!,
+            secretAccessKey: env.objectStorageSecretKey!
+          }
+        });
+        const file = Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+          "base64"
+        );
+        const result = await request(app)
+          .post("/api/customers/me/documents/upload-url")
+          .set(auth(actors.CUSTOMER))
+          .send({
+            type: "IDENTITY",
+            documentNumber: "TEST44",
+            fileName: "test.png",
+            mimeType: "image/png",
+            fileSize: file.length
+          })
+          .expect(201);
+        const { document, uploadUrl } = result.body.data;
+        const path = "/api/admin/kyc/" + document.id;
+        const approve = () =>
+          request(app)
+            .patch(path + "/review")
+            .set(auth(actors.ADMIN))
+            .send({ status: "APPROVED" });
+        try {
+          await approve().expect(409);
+          const put = await fetch(uploadUrl, {
+            method: "PUT",
+            body: file,
+            headers: { "Content-Type": "image/png", "If-None-Match": "*", Origin: "http://127.0.0.1:5173" }
+          });
+          expect(put.ok).toBe(true);
+          expect(put.headers.get("access-control-allow-origin")).toBe("http://127.0.0.1:5173");
+          await approve().expect(200);
+          await request(app)
+            .get(path + "/download-url")
+            .set(auth(actors.CUSTOMER))
+            .expect(403);
+          const download = await request(app)
+            .get(path + "/download-url")
+            .set(auth(actors.ADMIN))
+            .expect(200);
+          expect(Buffer.from(await (await fetch(download.body.data.url)).arrayBuffer())).toEqual(file);
+        } finally {
+          await storage.send(
+            new DeleteObjectCommand({ Bucket: env.objectStorageBucket, Key: document.objectKey })
+          );
+          storage.destroy();
+          await prisma.customerDocument.delete({ where: { id: document.id } });
+        }
+      }
+    );
+  });
+
+  describe("vehicle performance", () => {
+    const url = "/api/admin/reports/vehicles";
+    const query = { period: "day", date: "2033-02-01" };
+    it("protects both formats and validates calendar dates", async () => {
+      expect((await request(app).get(url).query(query)).status).toBe(401);
+      for (const format of ["json", "csv"])
+        expect(
+          (
+            await request(app)
+              .get(url)
+              .query({ ...query, format })
+              .set(auth(actors.CUSTOMER))
+          ).status
+        ).toBe(403);
+      expect(
+        (
+          await request(app)
+            .get(url)
+            .query({ ...query, date: "2033-02-29" })
+            .set(auth(actors.ADMIN))
+        ).status
+      ).toBe(422);
+    });
+    it("matches Vietnam midnight, excludes incomplete trips and aggregates independent ledgers once", async () => {
+      const start = new Date("2033-02-01T00:00:00+07:00");
+      const vehicle = await prisma.vehicle.findUniqueOrThrow({ where: { id: platformVehicleId } });
+      const rental = await createRentalFixture({
+        customerId: actors.CUSTOMER.id,
+        vehicleId: vehicle.id,
+        status: "COMPLETED"
+      });
+      await prisma.rentalBooking.update({
+        where: { id: rental.id },
+        data: {
+          completedAt: start,
+          platformNetRevenue: 100000,
+          promoPlatformCost: 10000,
+          depositHeldAmount: 500000
+        }
+      });
+      for (const status of ["COMPLETED", "CONFIRMED"] as const) {
+        const other = await createRentalFixture({
+          customerId: actors.CUSTOMER.id,
+          vehicleId: vehicle.id,
+          status
+        });
+        await prisma.rentalBooking.update({
+          where: { id: other.id },
+          data: { completedAt: status === "COMPLETED" ? new Date(start.getTime() + 86400000) : start }
+        });
+      }
+      const wallet = await prisma.customerWallet.findUniqueOrThrow({ where: { userId: actors.CUSTOMER.id } });
+      await prisma.customerWalletTransaction.createMany({
+        data: [1000, 2000].map((amount) => ({
+          walletId: wallet.id,
+          rentalId: rental.id,
+          type: "REFUND" as const,
+          amount,
+          createdAt: start
+        }))
+      });
+      for (const entry of [
+        { vehicleId: vehicle.id, amount: 5000 },
+        { rentalId: rental.id, amount: 3000 },
+        { vehicleId: partnerVehicleId, rentalId: rental.id, amount: 4000 },
+        { amount: 7000 },
+        { vehicleId: vehicle.id, amount: 10000, category: "PROMO_SUBSIDY" as const }
+      ]) {
+        const e = await prisma.operatingExpense.create({
+          data: { category: "OTHER", incurredAt: start, description: runId, ...entry }
+        });
+        tracked.expenseIds.push(e.id);
+      }
+      const filtered = { ...query, search: vehicle.plateNumber, ownership: "PLATFORM" };
+      const result = await request(app).get(url).query(filtered).set(auth(actors.ADMIN));
+      expect(result.status, JSON.stringify(result.body)).toBe(200);
+      expect(result.body.data).toMatchObject({
+        total: 1,
+        unassigned: null,
+        summary: {
+          trips: 1,
+          gmv: 1000000,
+          revenue: 100000,
+          subsidy: 10000,
+          expenses: 8000,
+          refunds: 3000,
+          profit: 79000,
+          margin: 79
+        }
+      });
+      const all = await request(app).get(url).query(query).set(auth(actors.ADMIN));
+      expect(all.body.data.unassigned.expenses).toBe(7000);
+      expect(all.body.data.summary.expenses).toBe(12000);
+      const csv = await request(app)
+        .get(url)
+        .query({ ...filtered, format: "csv" })
+        .set(auth(actors.ADMIN));
+      expect(csv.text).toContain(",1,1000000,100000,10000,3000,8000,79000,79");
+      expect(csv.text.trim().split("\r\n")).toHaveLength(2);
+      expect(
+        await prisma.auditLog.count({
+          where: { actorId: actors.ADMIN.id, action: "VEHICLE_PERFORMANCE_EXPORTED" }
+        })
+      ).toBe(1);
+    });
+  });
+
+  describe("rental exception operations", () => {
+    let sequence = 300;
+    async function fixture() {
+      const original = await prisma.vehicle.findUniqueOrThrow({ where: { id: platformVehicleId } });
+      const target = await prisma.vehicle.create({
+        data: {
+          ...original,
+          features: undefined,
+          id: randomUUID(),
+          plateNumber: `OP-${randomUUID().slice(0, 8)}`
+        }
+      });
+      tracked.vehicleIds.push(target.id);
+      const rental = await createRentalFixture({
+        customerId: actors.CUSTOMER.id,
+        vehicleId: platformVehicleId,
+        rentalMode: "WITH_DRIVER",
+        status: "CONFIRMED",
+        paymentMethod: "CASH"
+      });
+      const pickupAt = new Date(Date.now() + sequence++ * 86400000);
+      const saved = await prisma.rentalBooking.update({
+        where: { id: rental.id },
+        data: { pickupAt, returnAt: new Date(pickupAt.getTime() + 14400000) }
+      });
+      return { rental: saved, target };
+    }
+    const propose = (id: string, vehicleId: string) =>
+      request(app)
+        .post(`/api/admin/rentals/${id}/replacement`)
+        .set(auth(actors.ADMIN))
+        .send({ vehicleId, reason: "Xe ban đầu cần sửa chữa" });
+    const respond = (id: string, operationId: string, accept = true, actor = actors.CUSTOMER) =>
+      request(app)
+        .post(`/api/rentals/${id}/operations/${operationId}/respond`)
+        .set(auth(actor))
+        .send({ accept });
+    const noShow = (id: string, actor = actors.ADMIN) =>
+      request(app)
+        .post(`/api/admin/rentals/${id}/no-show`)
+        .set(auth(actor))
+        .send({ reason: "Đã liên hệ xác minh khách không đến", contactConfirmed: true });
+
+    it("cancels verified no-show once, releases wallet hold once, and rejects premature/unauthorized requests", async () => {
+      const { rental } = await fixture();
+      expect((await noShow(rental.id, actors.CUSTOMER)).status).toBe(403);
+      expect((await noShow(rental.id)).status).toBe(409);
+      const amount = 150000;
+      await prisma.$transaction(async (tx) => {
+        await tx.rentalBooking.update({
+          where: { id: rental.id },
+          data: {
+            pickupAt: new Date(Date.now() - 7200000),
+            returnAt: new Date(Date.now() + 3600000),
+            paymentMethod: "WALLET"
+          }
+        });
+        await holdCustomerWallet(tx, {
+          userId: actors.CUSTOMER.id,
+          rentalId: rental.id,
+          amount,
+          description: "No-show test hold"
+        });
+        await tx.payment.create({
+          data: {
+            rentalId: rental.id,
+            customerId: actors.CUSTOMER.id,
+            amount,
+            authorizedAmount: amount,
+            method: "WALLET",
+            status: "AUTHORIZED"
+          }
+        });
+      });
+      const before = await prisma.customerWallet.findUniqueOrThrow({ where: { userId: actors.CUSTOMER.id } });
+      const results = await Promise.all([noShow(rental.id), noShow(rental.id)]);
+      expect(results.map((r) => r.status)).toEqual([200, 200]);
+      expect(results[0].body.data.id).toBe(results[1].body.data.id);
+      const after = await prisma.customerWallet.findUniqueOrThrow({ where: { id: before.id } });
+      expect(Number(after.availableBalance) - Number(before.availableBalance)).toBe(amount);
+      expect(Number(before.heldBalance) - Number(after.heldBalance)).toBe(amount);
+      expect(
+        await prisma.customerWalletTransaction.count({ where: { rentalId: rental.id, type: "RELEASE" } })
+      ).toBe(1);
+      expect(
+        await prisma.rentalStatusLog.count({
+          where: { rentalId: rental.id, toStatus: "CANCELLED_BY_SYSTEM" }
+        })
+      ).toBe(1);
+      expect(
+        Number((await prisma.rentalBooking.findUniqueOrThrow({ where: { id: rental.id } })).finalTotal)
+      ).toBe(0);
+    });
+
+    it("creates one refund request for a paid no-show even when cancellation is repeated", async () => {
+      const { rental } = await fixture();
+      const refundCustomer = await createUser("CUSTOMER", 95, await bcrypt.hash(password, 10), true);
+      await prisma.rentalBooking.update({
+        where: { id: rental.id },
+        data: {
+          customerId: refundCustomer.id,
+          pickupAt: new Date(Date.now() - 7200000),
+          returnAt: new Date(Date.now() + 3600000)
+        }
+      });
+      await prisma.payment.create({
+        data: {
+          rentalId: rental.id,
+          customerId: refundCustomer.id,
+          amount: 100000,
+          capturedAmount: 100000,
+          method: "VIETQR",
+          status: "PAID",
+          paidAt: new Date()
+        }
+      });
+      const results = await Promise.all([noShow(rental.id), noShow(rental.id)]);
+      expect(results.map((r) => r.status)).toEqual([200, 200]);
+      const refunds = await prisma.refundRequest.findMany({ where: { rentalId: rental.id } });
+      expect(refunds).toHaveLength(1);
+      expect(Number(refunds[0].amount)).toBe(100000);
+      expect(
+        await prisma.notification.count({
+          where: { userId: refundCustomer.id, title: { contains: rental.bookingCode } }
+        })
+      ).toBe(1);
+    });
+
+    it("closes a no-show alert after handover without reporting a successful cancellation", async () => {
+      const { rental } = await fixture();
+      const saved = await prisma.rentalBooking.update({
+        where: { id: rental.id },
+        data: { pickupAt: new Date(Date.now() - 7200000), returnAt: new Date(Date.now() + 3600000) }
+      });
+      await processOperationDeadlines();
+      const alert = await prisma.rentalOperation.findUniqueOrThrow({
+        where: { dedupeKey: rental.id + ":NO_SHOW" }
+      });
+      expect(alert.status).toBe("PENDING");
+      expect((await prisma.rentalBooking.findUniqueOrThrow({ where: { id: rental.id } })).updatedAt).toEqual(
+        saved.updatedAt
+      );
+      await submitCheckIn(rental.id, actors.ADMIN.id, "STAFF", {
+        odometerKm: 100,
+        fuelLevelPct: 100,
+        photos: [],
+        pin: rentalStartPin(rental.id)
+      });
+      await processOperationDeadlines();
+      expect((await prisma.rentalOperation.findUniqueOrThrow({ where: { id: alert.id } })).status).toBe(
+        "RESOLVED"
+      );
+      expect((await noShow(rental.id)).status).toBe(409);
+    });
+
+    it("serializes no-show against immediate handover without resurrecting a cancelled rental", async () => {
+      const { rental } = await fixture();
+      await prisma.rentalBooking.update({
+        where: { id: rental.id },
+        data: { pickupAt: new Date(Date.now() - 7200000), returnAt: new Date(Date.now() + 3600000) }
+      });
+      const outcomes = await Promise.allSettled([
+        noShow(rental.id).then((r) => {
+          if (r.status !== 200) throw new Error(String(r.status));
+          return r;
+        }),
+        submitCheckIn(rental.id, actors.ADMIN.id, "STAFF", {
+          odometerKm: 100,
+          fuelLevelPct: 100,
+          photos: [],
+          pin: rentalStartPin(rental.id)
+        })
+      ]);
+      expect(outcomes.filter((o) => o.status === "fulfilled")).toHaveLength(1);
+      const saved = await prisma.rentalBooking.findUniqueOrThrow({ where: { id: rental.id } });
+      expect(["IN_RENTAL", "CANCELLED_BY_SYSTEM"]).toContain(saved.status);
+      expect(
+        await prisma.rentalStatusLog.count({
+          where: { rentalId: rental.id, toStatus: { in: ["IN_RENTAL", "CANCELLED_BY_SYSTEM"] } }
+        })
+      ).toBe(1);
+    });
+
+    it("requires customer consent, preserves immutable contract/prices and applies replacement only once", async () => {
+      const { rental, target } = await fixture();
+      const contract = await request(app)
+        .post(`/api/rentals/${rental.id}/contract`)
+        .set(auth(actors.CUSTOMER))
+        .send({});
+      expect(contract.status).toBe(200);
+      const proposals = await Promise.all([propose(rental.id, target.id), propose(rental.id, target.id)]);
+      expect(proposals.map((r) => r.status)).toEqual([200, 200]);
+      const operation = proposals[0].body.data;
+      expect(operation.id).toBe(proposals[1].body.data.id);
+      expect((await respond(rental.id, operation.id, true, secondCustomer)).status).toBe(403);
+      expect((await prisma.rentalBooking.findUniqueOrThrow({ where: { id: rental.id } })).vehicleId).toBe(
+        platformVehicleId
+      );
+      const accepted = await Promise.all([
+        respond(rental.id, operation.id),
+        respond(rental.id, operation.id)
+      ]);
+      expect(accepted.map((r) => r.status)).toEqual([200, 200]);
+      const saved = await prisma.rentalBooking.findUniqueOrThrow({ where: { id: rental.id } });
+      expect(saved.vehicleId).toBe(target.id);
+      expect(saved.estimatedRentalTotal.toString()).toBe(rental.estimatedRentalTotal.toString());
+      expect(saved.pricingSnapshot).toEqual(rental.pricingSnapshot);
+      expect(saved.ownerId).toBe(rental.ownerId);
+      expect(await prisma.payment.count({ where: { rentalId: rental.id } })).toBe(0);
+      expect(
+        (await prisma.rentalContract.findUniqueOrThrow({ where: { rentalId: rental.id } })).contentHash
+      ).toBe(contract.body.data.contentHash);
+      expect(
+        await prisma.auditLog.count({ where: { entityId: rental.id, action: "RENTAL_REPLACEMENT_APPROVED" } })
+      ).toBe(1);
+      const pack = await request(app).get(`/api/rentals/${rental.id}/documents`).set(auth(actors.CUSTOMER));
+      expect(JSON.stringify(pack.body)).toContain(target.plateNumber);
+      expect((await respond(rental.id, operation.id, false)).status).toBe(409);
+    });
+
+    it("rechecks replacement maintenance conflicts at acceptance and allows retry after removal", async () => {
+      const { rental, target } = await fixture();
+      const proposal = await propose(rental.id, target.id);
+      expect(proposal.status).toBe(200);
+      const block = await prisma.vehicleAvailabilityBlock.create({
+        data: {
+          vehicleId: target.id,
+          startAt: rental.pickupAt,
+          endAt: rental.returnAt,
+          reason: "MAINTENANCE"
+        }
+      });
+      expect((await respond(rental.id, proposal.body.data.id)).status).toBe(409);
+      expect((await prisma.rentalBooking.findUniqueOrThrow({ where: { id: rental.id } })).vehicleId).toBe(
+        platformVehicleId
+      );
+      expect(
+        (await prisma.rentalOperation.findUniqueOrThrow({ where: { id: proposal.body.data.id } })).status
+      ).toBe("PENDING");
+      await prisma.vehicleAvailabilityBlock.delete({ where: { id: block.id } });
+      expect((await respond(rental.id, proposal.body.data.id)).status).toBe(200);
+    });
+
+    it("keeps the original vehicle when declined/expired and rejects incompatible or already-inspected changes", async () => {
+      const { rental, target } = await fixture();
+      expect((await propose(rental.id, partnerVehicleId)).status).toBe(409);
+      const proposal = await propose(rental.id, target.id);
+      expect((await respond(rental.id, proposal.body.data.id, false)).status).toBe(200);
+      const again = await propose(rental.id, target.id);
+      await prisma.rentalOperation.update({
+        where: { id: again.body.data.id },
+        data: { deadlineAt: new Date(Date.now() - 1000) }
+      });
+      expect((await respond(rental.id, again.body.data.id)).status).toBe(409);
+      await processOperationDeadlines();
+      expect(
+        (await prisma.rentalOperation.findUniqueOrThrow({ where: { id: again.body.data.id } })).status
+      ).toBe("EXPIRED");
+      expect((await prisma.rentalBooking.findUniqueOrThrow({ where: { id: rental.id } })).vehicleId).toBe(
+        platformVehicleId
+      );
+      await submitCheckIn(rental.id, actors.ADMIN.id, "STAFF", {
+        odometerKm: 100,
+        fuelLevelPct: 100,
+        photos: []
+      });
+      expect((await propose(rental.id, target.id)).status).toBe(409);
+    });
+
+    it("escalates overdue owner/return responses once without charging or assuming acceptance", async () => {
+      for (const status of ["PENDING_CONFIRMATION", "READY_FOR_HANDOVER", "RETURN_INSPECTION"] as const) {
+        const { rental } = await fixture();
+        await prisma.rentalBooking.update({ where: { id: rental.id }, data: { status } });
+        await prisma.rentalStatusLog.create({
+          data: {
+            rentalId: rental.id,
+            fromStatus: "CONFIRMED",
+            toStatus: status,
+            createdAt: new Date(Date.now() - 25 * 3600000)
+          }
+        });
+        await Promise.all([processOperationDeadlines(), processOperationDeadlines()]);
+        const items = await prisma.rentalOperation.findMany({
+          where: { rentalId: rental.id, kind: "RESPONSE_TIMEOUT" }
+        });
+        expect(items).toHaveLength(1);
+        expect(items[0].status).toBe("PENDING");
+        expect((await prisma.rentalBooking.findUniqueOrThrow({ where: { id: rental.id } })).status).toBe(
+          status
+        );
+        expect(await prisma.payment.count({ where: { rentalId: rental.id } })).toBe(0);
+        expect(
+          (await request(app).get("/api/admin/operations/queue").set(auth(actors.CUSTOMER))).status
+        ).toBe(403);
+        expect((await request(app).get("/api/admin/operations/queue").set(auth(actors.ADMIN))).status).toBe(
+          200
+        );
+        expect(
+          (
+            await request(app)
+              .post(`/api/admin/rentals/${rental.id}/operations/${items[0].id}/resolve`)
+              .set(auth(actors.ADMIN))
+              .send({ reason: "Đã liên hệ, đang xử lý theo quy trình" })
+          ).status
+        ).toBe(200);
+        await processOperationDeadlines();
+        expect(
+          await prisma.rentalOperation.count({ where: { rentalId: rental.id, status: "PENDING" } })
+        ).toBe(0);
+      }
+    });
+  });
+
+  describe("additional exception concurrency", () => {
+    it("admits only one of two simultaneous replacements onto the same vehicle", async () => {
+      const original = await prisma.vehicle.findUniqueOrThrow({ where: { id: platformVehicleId } });
+      const target = await prisma.vehicle.create({
+        data: {
+          ...original,
+          features: undefined,
+          id: randomUUID(),
+          plateNumber: `RACE-${randomUUID().slice(0, 8)}`
+        }
+      });
+      tracked.vehicleIds.push(target.id);
+      const rentals = [];
+      const start = new Date(Date.now() + 320 * 86400000);
+      for (let i = 0; i < 2; i++) {
+        const rental = await createRentalFixture({
+          customerId: actors.CUSTOMER.id,
+          vehicleId: platformVehicleId,
+          status: "CONFIRMED",
+          rentalMode: "WITH_DRIVER"
+        });
+        await prisma.rentalBooking.update({
+          where: { id: rental.id },
+          data: { pickupAt: start, returnAt: new Date(start.getTime() + 3600000) }
+        });
+        const proposal = await request(app)
+          .post(`/api/admin/rentals/${rental.id}/replacement`)
+          .set(auth(actors.ADMIN))
+          .send({ vehicleId: target.id, reason: "Xe cần thay thế để bảo dưỡng" });
+        expect(proposal.status).toBe(200);
+        rentals.push({ id: rental.id, operationId: proposal.body.data.id });
+      }
+      const results = await Promise.all(
+        rentals.map((r) =>
+          request(app)
+            .post(`/api/rentals/${r.id}/operations/${r.operationId}/respond`)
+            .set(auth(actors.CUSTOMER))
+            .send({ accept: true })
+        )
+      );
+      expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+      expect(
+        await prisma.rentalBooking.count({
+          where: { id: { in: rentals.map((r) => r.id) }, vehicleId: target.id }
+        })
+      ).toBe(1);
+    });
+
+    it("escalates pending extensions without approving/charging and closes the alert after rejection", async () => {
+      const rental = await createRentalFixture({
+        customerId: actors.CUSTOMER.id,
+        vehicleId: partnerVehicleId,
+        ownerId: ownerProfileId,
+        status: "CONFIRMED",
+        rentalMode: "WITH_DRIVER",
+        paymentMethod: "CASH"
+      });
+      const start = new Date(Date.now() + 330 * 86400000);
+      const end = new Date(start.getTime() + 3600000);
+      await prisma.rentalBooking.update({
+        where: { id: rental.id },
+        data: { status: "IN_RENTAL", pickupAt: start, returnAt: end }
+      });
+      const extension = await requestExtension(rental.id, actors.CUSTOMER.id, {
+        newReturnAt: new Date(end.getTime() + 3600000)
+      });
+      await prisma.rentalExtension.update({
+        where: { id: extension.id },
+        data: { createdAt: new Date(Date.now() - 7200000) }
+      });
+      await processOperationDeadlines();
+      await processOperationDeadlines();
+      const alerts = await prisma.rentalOperation.findMany({
+        where: { rentalId: rental.id, kind: "RESPONSE_TIMEOUT" }
+      });
+      expect(alerts).toHaveLength(1);
+      expect((await prisma.rentalExtension.findUniqueOrThrow({ where: { id: extension.id } })).status).toBe(
+        "PENDING"
+      );
+      expect((await prisma.rentalBooking.findUniqueOrThrow({ where: { id: rental.id } })).returnAt).toEqual(
+        end
+      );
+      expect(await prisma.payment.count({ where: { rentalId: rental.id } })).toBe(0);
+      await reviewExtension(actors.OWNER.id, extension.id, {
+        approve: false,
+        note: "Không thể đáp ứng lịch mới"
+      });
+      await processOperationDeadlines();
+      expect((await prisma.rentalOperation.findUniqueOrThrow({ where: { id: alerts[0].id } })).status).toBe(
+        "RESOLVED"
+      );
+    });
+  });
+
+  describe("central operations schedule", () => {
+    const slot = (days: number) => new Date(Date.now() + days * 86400000);
+    const range = (startAt: Date, hours = 4) => ({
+      startAt: startAt.toISOString(),
+      endAt: new Date(startAt.getTime() + hours * 3600000).toISOString()
+    });
+    async function scheduleRental(vehicleId: string, startAt: Date, hours = 4, driverId?: string) {
+      const rental = await createRentalFixture({
+        customerId: actors.CUSTOMER.id,
+        vehicleId,
+        ownerId: vehicleId === partnerVehicleId ? ownerProfileId : undefined,
+        status: "CONFIRMED",
+        driverId
+      });
+      return prisma.rentalBooking.update({
+        where: { id: rental.id },
+        data: { pickupAt: startAt, returnAt: new Date(startAt.getTime() + hours * 3600000) }
+      });
+    }
+
+    it("serializes owner/admin maintenance, rejects overlap on edit, audits removal and releases the slot", async () => {
+      const times = range(slot(200));
+      const body = { vehicleId: partnerVehicleId, ...times, reason: "MAINTENANCE", note: runId };
+      const results = await Promise.all([
+        request(app).post("/api/admin/operations/maintenance").set(auth(actors.ADMIN)).send(body),
+        request(app)
+          .post(`/api/owners/me/vehicles/${partnerVehicleId}/blocks`)
+          .set(auth(actors.OWNER))
+          .send(body)
+      ]);
+      expect(results.map((result) => result.status).sort()).toEqual([201, 409]);
+      const block = results.find((result) => result.status === 201)!.body.data;
+      expect(
+        await prisma.vehicleAvailabilityBlock.count({
+          where: { vehicleId: partnerVehicleId, startAt: new Date(times.startAt) }
+        })
+      ).toBe(1);
+      const patch = {
+        ...times,
+        endAt: new Date(new Date(times.endAt).getTime() + 3600000).toISOString(),
+        reason: "REPAIR",
+        note: "Updated maintenance"
+      };
+      expect(
+        (
+          await request(app)
+            .patch(`/api/admin/operations/maintenance/${block.id}`)
+            .set(auth(actors.ADMIN))
+            .send(patch)
+        ).status
+      ).toBe(200);
+      const adjacent = await request(app)
+        .post("/api/admin/operations/maintenance")
+        .set(auth(actors.ADMIN))
+        .send({
+          ...body,
+          startAt: patch.endAt,
+          endAt: new Date(new Date(patch.endAt).getTime() + 3600000).toISOString()
+        });
+      expect(adjacent.status, JSON.stringify(adjacent.body)).toBe(201);
+      const badEdit = await request(app)
+        .patch(`/api/admin/operations/maintenance/${block.id}`)
+        .set(auth(actors.ADMIN))
+        .send({ ...patch, endAt: adjacent.body.data.endAt });
+      expect(badEdit.status).toBe(409);
+      expect(
+        (
+          await prisma.vehicleAvailabilityBlock.findUniqueOrThrow({ where: { id: block.id } })
+        ).endAt.toISOString()
+      ).toBe(patch.endAt);
+      expect(
+        (
+          await request(app)
+            .delete(`/api/admin/operations/maintenance/${block.id}`)
+            .set(auth(actors.CUSTOMER))
+        ).status
+      ).toBe(403);
+      expect(
+        (await request(app).delete(`/api/admin/operations/maintenance/${block.id}`).set(auth(actors.ADMIN)))
+          .status
+      ).toBe(200);
+      const check = await request(app)
+        .post("/api/admin/operations/check")
+        .set(auth(actors.ADMIN))
+        .send({ vehicleId: partnerVehicleId, ...times, kind: "BLOCK" });
+      expect(check.body.data.available).toBe(true);
+      expect(
+        await prisma.auditLog.count({ where: { entityType: "VEHICLE_BLOCK", entityId: block.id } })
+      ).toBe(3);
+    });
+
+    it("shows vehicle/driver conflicts, excludes expired holds and enforces schedule permissions", async () => {
+      const start = slot(210);
+      const first = await scheduleRental(partnerVehicleId, start, 4, driverProfileId);
+      const second = await scheduleRental(
+        partnerVehicleId,
+        new Date(start.getTime() + 3600000),
+        4,
+        driverProfileId
+      );
+      const expired = await scheduleRental(partnerVehicleId, start, 4);
+      await prisma.rentalBooking.update({
+        where: { id: expired.id },
+        data: { status: "PENDING_PAYMENT", paymentExpiresAt: new Date(Date.now() - 1000) }
+      });
+      const params = new URLSearchParams({ ...range(start, 24), vehicleId: partnerVehicleId });
+      expect((await request(app).get(`/api/admin/operations/calendar?${params}`)).status).toBe(401);
+      expect(
+        (await request(app).get(`/api/admin/operations/calendar?${params}`).set(auth(actors.OWNER))).status
+      ).toBe(403);
+      const result = await request(app)
+        .get(`/api/admin/operations/calendar?${params}`)
+        .set(auth(actors.ADMIN));
+      expect(result.status, JSON.stringify(result.body)).toBe(200);
+      expect(result.body.data.events.map((event: { recordId: string }) => event.recordId)).toEqual([
+        first.id,
+        second.id
+      ]);
+      expect(result.body.data.conflicts.total).toBe(2);
+      const all = await request(app)
+        .get(`/api/admin/operations/calendar?${params}&includeInactive=true`)
+        .set(auth(actors.ADMIN));
+      expect(
+        all.body.data.events.find((event: { recordId: string }) => event.recordId === expired.id).locking
+      ).toBe(false);
+      expect(all.body.data.conflicts.total).toBe(2);
+      const driverCheck = await request(app)
+        .post("/api/admin/operations/check")
+        .set(auth(actors.ADMIN))
+        .send({ ...range(start), driverId: driverProfileId });
+      expect(driverCheck.body.data.driverRentals).toHaveLength(2);
+      const buffer = (await prisma.vehicle.findUniqueOrThrow({ where: { id: partnerVehicleId } }))
+        .bufferMinutes;
+      const exact = new Date(second.returnAt.getTime() + buffer * 60000);
+      const allowed = await request(app)
+        .post("/api/admin/operations/check")
+        .set(auth(actors.ADMIN))
+        .send({ ...range(exact), vehicleId: partnerVehicleId, kind: "BLOCK" });
+      expect(allowed.body.data.available).toBe(true);
+      const tooClose = await request(app)
+        .post("/api/admin/operations/maintenance")
+        .set(auth(actors.ADMIN))
+        .send({ ...range(new Date(exact.getTime() - 1)), vehicleId: partnerVehicleId });
+      expect(tooClose.status).toBe(409);
+      const invalid = await request(app)
+        .get("/api/admin/operations/calendar?startAt=invalid&endAt=invalid")
+        .set(auth(actors.ADMIN));
+      expect(invalid.status).toBe(422);
+    });
+
+    it("allows only one winner when a new booking races with maintenance", async () => {
+      const start = slot(220);
+      const times = range(start);
+      const results = await Promise.all([
+        request(app)
+          .post("/api/admin/operations/maintenance")
+          .set(auth(actors.ADMIN))
+          .send({ vehicleId: partnerVehicleId, ...times }),
+        request(app).post("/api/rentals").set(auth(actors.CUSTOMER)).send({
+          vehicleId: partnerVehicleId,
+          pickupAt: times.startAt,
+          returnAt: times.endAt,
+          rentalMode: "SELF_DRIVE",
+          pickupMethod: "SELF_PICKUP",
+          paymentMethod: "CASH"
+        })
+      ]);
+      if (results[1].status === 201) tracked.rentalIds.push(results[1].body.data.id);
+      expect(
+        results.map((result) => result.status).sort(),
+        JSON.stringify(results.map((result) => result.body))
+      ).toEqual([201, 409]);
+    });
+
+    it("assigns a driver to only one of two overlapping rentals and permits touching driver shifts", async () => {
+      const start = slot(230);
+      const first = await scheduleRental(partnerVehicleId, start);
+      const second = await scheduleRental(platformVehicleId, start);
+      const results = await Promise.all(
+        [first, second].map((rental) =>
+          request(app)
+            .post(`/api/admin/rentals/${rental.id}/assign-driver`)
+            .set(auth(actors.ADMIN))
+            .send({ driverId: driverProfileId })
+        )
+      );
+      expect(
+        results.map((result) => result.status).sort(),
+        JSON.stringify(results.map((result) => result.body))
+      ).toEqual([200, 409]);
+      expect(
+        await prisma.rentalBooking.count({
+          where: { id: { in: [first.id, second.id] }, driverId: driverProfileId }
+        })
+      ).toBe(1);
+      const next = await scheduleRental(platformVehicleId, first.returnAt);
+      const assignment = await request(app)
+        .post(`/api/admin/rentals/${next.id}/assign-driver`)
+        .set(auth(actors.ADMIN))
+        .send({ driverId: driverProfileId });
+      expect(assignment.status, JSON.stringify(assignment.body)).toBe(200);
+    });
+
+    it("rechecks changed rental times after waiting for the rental lock during driver assignment", async () => {
+      const start = slot(240);
+      const target = await scheduleRental(partnerVehicleId, start, 2);
+      await scheduleRental(platformVehicleId, new Date(start.getTime() + 3 * 3600000), 2, driverProfileId);
+      let unlock!: () => void;
+      let locked!: () => void;
+      const lockReady = new Promise<void>((resolve) => {
+        locked = resolve;
+      });
+      const release = new Promise<void>((resolve) => {
+        unlock = resolve;
+      });
+      const transaction = prisma.$transaction(async (tx) => {
+        await tx.rentalBooking.update({
+          where: { id: target.id },
+          data: { returnAt: new Date(start.getTime() + 4 * 3600000) }
+        });
+        locked();
+        await release;
+      });
+      await lockReady;
+      const assigning = request(app)
+        .post(`/api/admin/rentals/${target.id}/assign-driver`)
+        .set(auth(actors.ADMIN))
+        .send({ driverId: driverProfileId })
+        .then((result) => result);
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      } finally {
+        unlock();
+      }
+      await transaction;
+      const result = await assigning;
+      expect(result.status, JSON.stringify(result.body)).toBe(409);
+      expect(result.body.error.code).toBe("DRIVER_SCHEDULE_CONFLICT");
+      expect(
+        (await prisma.rentalBooking.findUniqueOrThrow({ where: { id: target.id } })).driverId
+      ).toBeNull();
+    });
+  });
+
   describe("rental extension transactions", () => {
     let sequence = 0;
     async function fixture(platform = false, withDriver = false) {
@@ -614,6 +1472,289 @@ integrationDescribe("GoRent critical API, unified 3-in-1 rental, and financial f
         "PENDING"
       );
     }
+
+    it("issues and acknowledges one immutable contract under concurrent requests without financial changes", async () => {
+      const rental = await createRentalFixture({
+        customerId: actors.CUSTOMER.id,
+        vehicleId: partnerVehicleId,
+        ownerId: ownerProfileId,
+        driverId: driverProfileId,
+        status: "CONFIRMED"
+      });
+      const path = `/api/rentals/${rental.id}`;
+      const walletBefore = await prisma.customerWallet.findUniqueOrThrow({
+        where: { userId: actors.CUSTOMER.id }
+      });
+      const empty = await request(app)
+        .get(path + "/documents")
+        .set(auth(actors.CUSTOMER));
+      expect(empty.status).toBe(200);
+      expect(empty.body.data.contract).toBeNull();
+      expect(await prisma.rentalContract.count({ where: { rentalId: rental.id } })).toBe(0);
+      const issued = await Promise.all(
+        [actors.CUSTOMER, actors.OWNER, actors.ADMIN].map((actor) =>
+          request(app)
+            .post(path + "/contract")
+            .set(auth(actor))
+            .send({})
+        )
+      );
+      for (const result of issued) expect(result.status, JSON.stringify(result.body)).toBe(200);
+      const contract = issued[0].body.data;
+      expect(new Set(issued.map((result) => result.body.data.id)).size).toBe(1);
+      expect(await prisma.rentalContract.count({ where: { rentalId: rental.id } })).toBe(1);
+      await prisma.rentalBooking.update({
+        where: { id: rental.id },
+        data: { pickupAddress: "Changed after issue", estimatedRentalTotal: 2000000 }
+      });
+      const pack = await request(app)
+        .get(path + "/documents")
+        .set(auth(actors.OWNER));
+      expect(pack.body.data.contract.snapshot).toEqual(contract.snapshot);
+      expect(pack.body.data.contract.contentHash).toBe(contract.contentHash);
+      expect(JSON.stringify(pack.body.data.contract.snapshot)).not.toContain("Changed after issue");
+      expect(
+        (
+          await request(app)
+            .post(path + "/contract/acknowledge")
+            .set(auth(actors.CUSTOMER))
+            .send({ contentHash: "0".repeat(64), acknowledged: true })
+        ).status
+      ).toBe(409);
+      const confirmations = await Promise.all(
+        [1, 2].map(() =>
+          request(app)
+            .post(path + "/contract/acknowledge")
+            .set(auth(actors.CUSTOMER))
+            .send({ contentHash: contract.contentHash, acknowledged: true })
+        )
+      );
+      for (const result of confirmations) expect(result.status, JSON.stringify(result.body)).toBe(200);
+      expect(confirmations[0].body.data.acknowledgedAt).toBe(confirmations[1].body.data.acknowledgedAt);
+      expect(confirmations[0].body.data.acknowledgedById).toBe(actors.CUSTOMER.id);
+      expect(confirmations[0].body.data.snapshot).toEqual(contract.snapshot);
+      expect(await prisma.payment.count({ where: { rentalId: rental.id } })).toBe(0);
+      expect(await prisma.customerWallet.findUnique({ where: { userId: actors.CUSTOMER.id } })).toEqual(
+        walletBefore
+      );
+      await prisma.rentalBooking.update({ where: { id: rental.id }, data: { status: "COMPLETED" } });
+    });
+
+    it("enforces document permissions, explicit consent and cancelled/pending status rules", async () => {
+      const rental = await createRentalFixture({
+        customerId: actors.CUSTOMER.id,
+        vehicleId: partnerVehicleId,
+        ownerId: ownerProfileId,
+        driverId: driverProfileId,
+        status: "CONFIRMED"
+      });
+      const path = `/api/rentals/${rental.id}`;
+      for (const suffix of ["/documents", "/documents/export?format=html", "/documents/export?format=json"]) {
+        expect((await request(app).get(path + suffix)).status).toBe(401);
+        expect(
+          (
+            await request(app)
+              .get(path + suffix)
+              .set(auth(secondCustomer))
+          ).status
+        ).toBe(403);
+        expect(
+          (
+            await request(app)
+              .get(path + suffix)
+              .set(auth(actors.DRIVER))
+          ).status
+        ).toBe(200);
+      }
+      expect(
+        (
+          await request(app)
+            .post(path + "/contract")
+            .set(auth(secondCustomer))
+        ).status
+      ).toBe(403);
+      expect(
+        (
+          await request(app)
+            .post(path + "/contract")
+            .set(auth(actors.DRIVER))
+        ).status
+      ).toBe(403);
+      await prisma.rentalBooking.update({ where: { id: rental.id }, data: { status: "PENDING_PAYMENT" } });
+      expect(
+        (
+          await request(app)
+            .post(path + "/contract")
+            .set(auth(actors.CUSTOMER))
+        ).status
+      ).toBe(409);
+      await prisma.rentalBooking.update({ where: { id: rental.id }, data: { status: "CONFIRMED" } });
+      const result = await request(app)
+        .post(path + "/contract")
+        .set(auth(actors.OWNER));
+      const body = { contentHash: result.body.data.contentHash, acknowledged: true };
+      for (const actor of [actors.OWNER, actors.DRIVER, actors.ADMIN, secondCustomer])
+        expect(
+          (
+            await request(app)
+              .post(path + "/contract/acknowledge")
+              .set(auth(actor))
+              .send(body)
+          ).status
+        ).toBe(403);
+      expect(
+        (
+          await request(app)
+            .post(path + "/contract/acknowledge")
+            .set(auth(actors.CUSTOMER))
+            .send({ ...body, acknowledged: false })
+        ).status
+      ).toBe(422);
+      await prisma.rentalBooking.update({
+        where: { id: rental.id },
+        data: { status: "CANCELLED_BY_CUSTOMER" }
+      });
+      expect(
+        (
+          await request(app)
+            .post(path + "/contract/acknowledge")
+            .set(auth(actors.CUSTOMER))
+            .send(body)
+        ).status
+      ).toBe(409);
+      const archive = await request(app)
+        .get(path + "/documents")
+        .set(auth(actors.CUSTOMER));
+      expect(archive.body.data.contract.id).toBe(result.body.data.id);
+      expect(archive.body.data.canAcknowledge).toBe(false);
+      expect(
+        (
+          await request(app)
+            .get(path + "/documents/export?format=pdf")
+            .set(auth(actors.CUSTOMER))
+        ).status
+      ).toBe(422);
+    });
+
+    it("exports real inspection, approved extension and payment records without inventing tax invoices", async () => {
+      const rental = await createRentalFixture({
+        customerId: actors.CUSTOMER.id,
+        vehicleId: partnerVehicleId,
+        ownerId: ownerProfileId,
+        status: "COMPLETED"
+      });
+      const path = `/api/rentals/${rental.id}`;
+      await prisma.rentalInspection.create({
+        data: {
+          rentalId: rental.id,
+          inspectorId: actors.OWNER.id,
+          type: "CHECK_IN",
+          odometerKm: 12345,
+          fuelLevelPct: 75,
+          conditionNotes: '<script>alert("test")</script>',
+          photos: { create: { angle: "FRONT", fileUrl: "https://example.test/inspection.jpg" } }
+        }
+      });
+      const approved = await prisma.rentalExtension.create({
+        data: {
+          rentalId: rental.id,
+          requestedById: actors.CUSTOMER.id,
+          previousReturnAt: rental.returnAt,
+          newReturnAt: new Date(rental.returnAt.getTime() + 3600000),
+          additionalBaseFee: 100000,
+          vatAmount: 10000,
+          totalAmount: 110000,
+          status: "APPROVED"
+        }
+      });
+      const pending = await prisma.rentalExtension.create({
+        data: {
+          rentalId: rental.id,
+          requestedById: actors.CUSTOMER.id,
+          previousReturnAt: rental.returnAt,
+          newReturnAt: new Date(rental.returnAt.getTime() + 7200000),
+          additionalBaseFee: 200000,
+          totalAmount: 220000,
+          status: "PENDING"
+        }
+      });
+      await prisma.payment.create({
+        data: {
+          rentalId: rental.id,
+          customerId: actors.CUSTOMER.id,
+          amount: 1000000,
+          method: "VIETQR",
+          status: "PENDING",
+          providerTransactionId: "private-provider-value"
+        }
+      });
+      await prisma.payment.create({
+        data: {
+          rentalId: rental.id,
+          customerId: actors.CUSTOMER.id,
+          amount: 500000,
+          capturedAmount: 500000,
+          refundedAmount: 100000,
+          method: "CASH",
+          status: "PAID",
+          paidAt: new Date()
+        }
+      });
+      await request(app)
+        .post(path + "/contract")
+        .set(auth(actors.CUSTOMER));
+      const exported = await request(app)
+        .get(path + "/documents/export?format=html")
+        .set(auth(actors.CUSTOMER));
+      expect(exported.status, exported.text).toBe(200);
+      expect(exported.headers["content-disposition"]).toContain("attachment;");
+      expect(exported.headers["cache-control"]).toContain("no-store");
+      expect(exported.text).toContain("12345 km");
+      expect(exported.text).toContain(approved.id);
+      expect(exported.text).not.toContain(pending.id);
+      expect(exported.text).toContain("PENDING");
+      expect(exported.text).toContain("100.000 VND");
+      expect(exported.text).not.toContain("private-provider-value");
+      expect(exported.text).not.toContain("<script>");
+      expect(exported.text).toContain("&lt;script&gt;");
+      expect(exported.text).toContain("Chưa phát hành chứng từ quyết toán");
+      const json = await request(app)
+        .get(path + "/documents/export?format=json")
+        .set(auth(actors.CUSTOMER));
+      expect(json.body.contract.contentHash).toHaveLength(64);
+      expect(json.body.sections.length).toBeGreaterThan(6);
+      const invoice = await prisma.invoice.create({
+        data: {
+          rentalId: rental.id,
+          customerId: actors.CUSTOMER.id,
+          invoiceNumber: "DOC-" + randomUUID(),
+          subtotalBeforeTax: 1000000,
+          vatAmount: 100000,
+          total: 1100000,
+          depositHeld: 500000,
+          depositDeducted: 100000,
+          depositRefunded: 400000
+        }
+      });
+      const settled = await request(app)
+        .get(path + "/documents")
+        .set(auth(actors.CUSTOMER));
+      expect(JSON.stringify(settled.body.data.sections)).toContain(invoice.invoiceNumber);
+      expect(JSON.stringify(settled.body.data.sections)).toContain("1.100.000 VND");
+      expect(settled.body.data.contract.contentHash).toBe(json.body.contract.contentHash);
+      await prisma.rentalBooking.update({
+        where: { id: rental.id },
+        data: {
+          rentalMode: "DRIVER_ONLY",
+          vehicleId: null,
+          customerVehicleInfo: { modelName: "Xe riêng", licensePlate: "TEST-001" }
+        }
+      });
+      const oldContract = await request(app)
+        .post(path + "/contract")
+        .set(auth(actors.CUSTOMER));
+      expect(oldContract.body.data.contentHash).toBe(json.body.contract.contentHash);
+    });
 
     it("paginates over 100 rentals with stable ordering and actor isolation", async () => {
       const first = await createRentalFixture({

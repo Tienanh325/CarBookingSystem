@@ -1,0 +1,20 @@
+CREATE TABLE `rental_operations` (
+  `id` CHAR(36) NOT NULL,
+  `rental_id` CHAR(36) NOT NULL,
+  `kind` VARCHAR(40) NOT NULL,
+  `status` VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+  `dedupe_key` VARCHAR(180) NOT NULL,
+  `reason` VARCHAR(1000) NOT NULL,
+  `payload` JSON NOT NULL,
+  `deadline_at` DATETIME(3) NULL,
+  `resolved_at` DATETIME(3) NULL,
+  `created_by_id` CHAR(36) NULL,
+  `resolved_by_id` CHAR(36) NULL,
+  `resolution` VARCHAR(1000) NULL,
+  `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  UNIQUE INDEX `rental_operations_dedupe_key_key` (`dedupe_key`),
+  INDEX `rental_operations_rental_id_created_at_idx` (`rental_id`, `created_at`),
+  INDEX `rental_operations_status_deadline_at_idx` (`status`, `deadline_at`),
+  PRIMARY KEY (`id`),
+  CONSTRAINT `rental_operations_rental_id_fkey` FOREIGN KEY (`rental_id`) REFERENCES `rental_bookings` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
+) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;

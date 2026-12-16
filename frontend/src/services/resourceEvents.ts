@@ -38,13 +38,18 @@ export function affectsResource(path: string, event: ResourceEvent): boolean {
   const route = path.split("?")[0];
   const { name, rentalId } = event;
   if (name === "reconnect") return true;
+  if (name === "schedule.updated")
+    return route.startsWith("/admin/operations/") || route.includes("/vehicles");
   if (name === "data.changed") return route.startsWith("/admin/");
   if (name === "notification.created") return route.startsWith("/notifications");
+  if (name === "rental.operations.updated" && route.startsWith("/notifications")) return true;
   if (name === "support.ticket.updated") return route.includes("/support/");
   if (name === "safety.sos.created") return route.includes("/sos");
   if (name === "rental.message.created") return route.endsWith("/messages") && rentalRoom(path) === rentalId;
   if (name === "driver.location.updated")
     return !!rentalId && rentalRoom(path) === rentalId && !route.startsWith("/safety/");
+  if (name === "rental.documents.updated")
+    return route.endsWith("/documents") && rentalRoom(path) === rentalId;
   if (name === "wallet.updated") return route.includes("/wallet") || route.includes("/withdrawals");
   if (name === "payment.updated")
     return route.includes("/wallet") || route.includes("/payments") || route.includes("/rentals");

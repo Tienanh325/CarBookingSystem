@@ -1,3 +1,5 @@
+import { lockRentalForChange } from "./rental-lock";
+import { vehicleConflicts, driverConflicts } from "../scheduling/schedule-conflicts";
 import { randomBytes } from "node:crypto";
 import {
   Prisma,
@@ -19,7 +21,6 @@ import { decoratePaymentWithVietQr } from "../payments/payment.service";
 import { estimateRentalQuote } from "../pricing/pricing.service";
 import { calculateRentalSettlement } from "../pricing/pricing.utils";
 import { calculateExtensionPrice } from "../pricing/extension-pricing";
-import { activeRentalLockWhere } from "../vehicles/vehicle.service";
 import {
   createRentalPayment,
   holdCustomerWallet,
@@ -84,30 +85,20 @@ export async function assertVehicleAvailableTx(
   bufferMinutes: number,
   excludeRentalId?: string
 ) {
-  await tx.vehicle.update({ where: { id: vehicleId }, data: { updatedAt: new Date() } });
-
-  const bufferMs = bufferMinutes * 60_000;
-  const block = await tx.vehicleAvailabilityBlock.findFirst({
-    where: {
-      vehicleId,
-      startAt: { lt: new Date(returnAt.getTime() + bufferMs) },
-      endAt: { gt: new Date(pickupAt.getTime() - bufferMs) }
-    }
+  const lockedVehicle = await tx.vehicle.update({
+    where: { id: vehicleId },
+    data: { updatedAt: new Date() }
   });
+  bufferMinutes = lockedVehicle.bufferMinutes;
+  const conflicts = await vehicleConflicts(tx, vehicleId, pickupAt, returnAt, bufferMinutes, {
+    excludeRentalId
+  });
+  const block = conflicts.blocks[0];
   if (block) {
     throw new ApiError(409, "VEHICLE_BLOCKED", "Xe dang co lich bao duong hoac lich ban trong khung gio nay");
   }
 
-  const conflict = await tx.rentalBooking.findFirst({
-    where: {
-      vehicleId,
-      ...(excludeRentalId ? { id: { not: excludeRentalId } } : {}),
-      ...activeRentalLockWhere(),
-      pickupAt: { lt: new Date(returnAt.getTime() + bufferMs) },
-      returnAt: { gt: new Date(pickupAt.getTime() - bufferMs) }
-    },
-    select: { id: true, bookingCode: true, pickupAt: true, returnAt: true }
-  });
+  const conflict = conflicts.rentals[0];
   if (conflict) {
     throw new ApiError(
       409,
@@ -131,16 +122,7 @@ export async function assertDriverAvailableTx(
   if (driver.verificationStatus !== "APPROVED") {
     throw new ApiError(422, "DRIVER_NOT_APPROVED", "Tai xe chua duoc duyet");
   }
-  const conflict = await tx.rentalBooking.findFirst({
-    where: {
-      driverId,
-      ...(excludeRentalId ? { id: { not: excludeRentalId } } : {}),
-      ...activeRentalLockWhere(),
-      pickupAt: { lt: returnAt },
-      returnAt: { gt: pickupAt }
-    },
-    select: { id: true, bookingCode: true }
-  });
+  const conflict = (await driverConflicts(tx, driverId, pickupAt, returnAt, excludeRentalId))[0];
   if (conflict) {
     throw new ApiError(409, "DRIVER_SCHEDULE_CONFLICT", `Tai xe da co lich don (${conflict.bookingCode})`);
   }
@@ -468,6 +450,7 @@ export async function submitCheckIn(
   }
 ) {
   const result = await prisma.$transaction(async (tx) => {
+    await lockRentalForChange(tx, rentalId);
     const rental = await tx.rentalBooking.findUnique({
       where: { id: rentalId },
       include: { owner: true, driver: true, vehicle: { include: { vehicleType: true } } }
@@ -564,6 +547,7 @@ export async function customerConfirmCheckIn(rentalId: string, customerId: strin
     throw new ApiError(422, "RENTAL_PIN_INVALID", "Ma PIN xac nhan khong dung");
   }
   const result = await prisma.$transaction(async (tx) => {
+    await lockRentalForChange(tx, rentalId, customerId);
     const rental = await tx.rentalBooking.findFirst({
       where: { id: rentalId, customerId },
       include: {
@@ -643,6 +627,7 @@ export async function submitCheckOut(
 ) {
   const actualReturnAt = input.actualReturnAt ?? new Date();
   const result = await prisma.$transaction(async (tx) => {
+    await lockRentalForChange(tx, rentalId);
     const rental = await tx.rentalBooking.findUnique({
       where: { id: rentalId },
       include: {
@@ -1084,6 +1069,7 @@ export async function finalizeRentalSettlementTx(
 export async function customerConfirmReturn(rentalId: string, customerId: string) {
   const settled = await prisma.$transaction(
     async (tx) => {
+      await lockRentalForChange(tx, rentalId, customerId);
       const rental = await tx.rentalBooking.findFirst({ where: { id: rentalId, customerId } });
       if (!rental) throw new ApiError(404, "RENTAL_NOT_FOUND", "Khong tim thay don thue");
       if (rental.status !== "RETURN_INSPECTION") {
@@ -1107,6 +1093,7 @@ export async function customerDisputeReturn(
   input: { reason: string; chargeIds?: string[] }
 ) {
   const updated = await prisma.$transaction(async (tx) => {
+    await lockRentalForChange(tx, rentalId, customerId);
     const rental = await tx.rentalBooking.findFirst({ where: { id: rentalId, customerId } });
     if (!rental || rental.status !== "RETURN_INSPECTION") {
       throw new ApiError(
@@ -1340,6 +1327,7 @@ function cancellationFeeAmount(rental: {
 
 export async function cancelRentalByCustomer(rentalId: string, customerId: string, reason: string) {
   const cancelled = await prisma.$transaction(async (tx) => {
+    await lockRentalForChange(tx, rentalId, customerId);
     const rental = await tx.rentalBooking.findFirst({ where: { id: rentalId, customerId } });
     if (!rental) throw new ApiError(404, "RENTAL_NOT_FOUND", "Khong tim thay don thue");
     const cancellable: RentalStatus[] = [

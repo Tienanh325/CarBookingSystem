@@ -36,9 +36,9 @@ describe("rental availability, KYC license rank, and schema validation", () => {
     const returnAt = new Date("2026-11-28T02:00:00.000Z");
 
     const blockedTx = {
-      vehicle: { update: vi.fn().mockResolvedValue({}) },
-      vehicleAvailabilityBlock: { findFirst: vi.fn().mockResolvedValue({ id: "blk-1" }) },
-      rentalBooking: { findFirst: vi.fn() }
+      vehicle: { update: vi.fn().mockResolvedValue({ bufferMinutes: 60 }) },
+      vehicleAvailabilityBlock: { findMany: vi.fn().mockResolvedValue([{ id: "blk-1" }]) },
+      rentalBooking: { findMany: vi.fn().mockResolvedValue([]) }
     } as never;
 
     await expect(assertVehicleAvailableTx(blockedTx, "veh-1", pickupAt, returnAt, 60)).rejects.toMatchObject({
@@ -47,15 +47,17 @@ describe("rental availability, KYC license rank, and schema validation", () => {
     });
 
     const conflictTx = {
-      vehicle: { update: vi.fn().mockResolvedValue({}) },
-      vehicleAvailabilityBlock: { findFirst: vi.fn().mockResolvedValue(null) },
+      vehicle: { update: vi.fn().mockResolvedValue({ bufferMinutes: 60 }) },
+      vehicleAvailabilityBlock: { findMany: vi.fn().mockResolvedValue([]) },
       rentalBooking: {
-        findFirst: vi.fn().mockResolvedValue({
-          id: "r-existing",
-          bookingCode: "GRT-261127-AAAA",
-          pickupAt,
-          returnAt
-        })
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: "r-existing",
+            bookingCode: "GRT-261127-AAAA",
+            pickupAt,
+            returnAt
+          }
+        ])
       }
     };
 
@@ -65,7 +67,7 @@ describe("rental availability, KYC license rank, and schema validation", () => {
       statusCode: 409,
       code: "VEHICLE_SCHEDULE_CONFLICT"
     });
-    expect(conflictTx.rentalBooking.findFirst).toHaveBeenCalledWith(
+    expect(conflictTx.rentalBooking.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
           vehicleId: "veh-1",

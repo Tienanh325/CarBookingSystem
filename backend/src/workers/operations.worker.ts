@@ -1,11 +1,9 @@
 import { Worker, type Job } from "bullmq";
 import { env } from "../config/env";
 import { logger, alertOps } from "../config/logger";
-import { enqueueOperation, operationsQueue } from "../config/queue";
+import { enqueueOperation, operationsQueue, operationsQueueName } from "../config/queue";
 import { prisma } from "../config/prisma";
 import { createNotification } from "../modules/notifications/notification.service";
-
-const queueName = "gorent-operations";
 
 async function expireDocuments() {
   const now = new Date();
@@ -86,6 +84,8 @@ async function expireDocuments() {
 
 async function processOperation(job: Job) {
   switch (job.name) {
+    case "health.check":
+      return { challenge: job.data.challenge };
     case "documents.expire":
       return expireDocuments();
     default:
@@ -97,7 +97,7 @@ export async function startOperationsWorker() {
   if (!env.redisUrl || !operationsQueue) return async () => undefined;
   const queue = operationsQueue;
 
-  const worker = new Worker(queueName, processOperation, {
+  const worker = new Worker(operationsQueueName, processOperation, {
     connection: { url: env.redisUrl },
     concurrency: 2
   });

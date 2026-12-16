@@ -43,6 +43,22 @@ tags:
   - name: Admin
     description: Operations, approvals, disputes, expenses, taxes, reconciliation, and RBAC
 paths:
+  /api/admin/reports/vehicles:
+    get:
+      operationId: vehiclePerformance
+      summary: Hiệu quả từng xe theo ngày hoặc tháng UTC+7, yêu cầu finance.view
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: period, in: query, required: true, schema: { type: string, enum: [day, month] } }
+        - { name: date, in: query, required: true, schema: { type: string }, description: YYYY-MM-DD hoặc YYYY-MM }
+        - { name: ownership, in: query, schema: { type: string, enum: [ALL, PLATFORM, PARTNER] } }
+        - { name: search, in: query, schema: { type: string, maxLength: 80 } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, maximum: 100000 } }
+        - { name: format, in: query, schema: { type: string, enum: [json, csv] } }
+      responses:
+        "200": { description: JSON phân trang 20 xe hoặc CSV toàn bộ kết quả lọc }
+        "403": { description: Không có quyền tài chính }
+        "422": { description: Kỳ báo cáo không hợp lệ }
   /api/vehicle-types:
     get:
       tags:
@@ -4325,6 +4341,533 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "422":
           $ref: "#/components/responses/Unprocessable"
+  /api/rentals/{id}/documents:
+    get:
+      tags: [Rentals]
+      operationId: getRentalDocuments
+      summary: Read the rental dossier; no contract is issued by this read
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/ApiErrorResponse"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /api/rentals/{id}/documents/export:
+    get:
+      tags: [Rentals]
+      operationId: exportRentalDocuments
+      summary: Download a private printable HTML or JSON dossier
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: format
+          in: query
+          schema: { type: string, enum: [html, json], default: html }
+      responses:
+        "200":
+          description: Attachment with private no-store cache policy
+          content:
+            text/html:
+              schema: { type: string }
+            application/json:
+              schema: { type: object }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/ApiErrorResponse"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /api/rentals/{id}/contract:
+    post:
+      tags: [Rentals]
+      operationId: issueRentalContract
+      summary: Issue one immutable contract snapshot; repeated calls return the same snapshot
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/ApiErrorResponse"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /api/rentals/{id}/contract/acknowledge:
+    post:
+      tags: [Rentals]
+      operationId: acknowledgeRentalContract
+      summary: Record customer reading acknowledgement of an exact snapshot; not a digital signature
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [contentHash, acknowledged]
+              properties:
+                contentHash: { type: string, pattern: "^[a-f0-9]{64}$" }
+                acknowledged: { type: boolean, enum: [true] }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/ApiErrorResponse"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /api/admin/operations/calendar:
+    get:
+      tags: [Admin]
+      operationId: getOperationsCalendar
+      summary: Read up to 31 days of rentals, assigned drivers and vehicle blocks
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: startAt, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: endAt, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: vehicleId, in: query, schema: { type: string, format: uuid } }
+        - { name: driverId, in: query, schema: { type: string, format: uuid } }
+        - { name: includeInactive, in: query, schema: { type: string, enum: ["true", "false"], default: "false" } }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/ApiErrorResponse"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /api/admin/operations/resources:
+    get:
+      tags: [Admin]
+      operationId: getOperationsResources
+      summary: Search paginated vehicles or drivers for scheduling
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: kind, in: query, required: true, schema: { type: string, enum: [vehicle, driver] } }
+        - { name: search, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/ApiErrorResponse"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /api/admin/operations/check:
+    post:
+      tags: [Admin]
+      operationId: checkOperationsSchedule
+      summary: Preview conflicts without reserving resources
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [startAt, endAt]
+              properties:
+                startAt: { type: string, format: date-time }
+                endAt: { type: string, format: date-time }
+                vehicleId: { type: string, format: uuid }
+                driverId: { type: string, format: uuid }
+                kind: { type: string, enum: [RENTAL, BLOCK], default: RENTAL }
+                excludeRentalId: { type: string, format: uuid }
+                excludeBlockId: { type: string, format: uuid }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/ApiErrorResponse"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /api/admin/operations/maintenance:
+    post:
+      tags: [Admin]
+      operationId: createOperationsMaintenance
+      summary: Create a vehicle block with transactional conflict checks
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [startAt, endAt, vehicleId]
+              properties:
+                startAt: { type: string, format: date-time }
+                endAt: { type: string, format: date-time }
+                vehicleId: { type: string, format: uuid }
+                reason: { type: string, enum: [MAINTENANCE, REPAIR, OWNER_USE, OTHER], default: MAINTENANCE }
+                note: { type: string, maxLength: 255 }
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/ApiErrorResponse"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /api/admin/operations/maintenance/{id}:
+    patch:
+      tags: [Admin]
+      operationId: updateOperationsMaintenance
+      summary: Update a vehicle block with transactional conflict checks
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [startAt, endAt]
+              properties:
+                startAt: { type: string, format: date-time }
+                endAt: { type: string, format: date-time }
+                reason: { type: string, enum: [MAINTENANCE, REPAIR, OWNER_USE, OTHER], default: MAINTENANCE }
+                note: { type: string, maxLength: 255 }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/ApiErrorResponse"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+    delete:
+      tags: [Admin]
+      operationId: deleteOperationsMaintenance
+      summary: Delete a vehicle block and record its audit trail
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/ApiErrorResponse"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /api/rentals/{id}/operations:
+    get:
+      operationId: rentalOperations
+      summary: Lịch sử xử lý ngoại lệ theo quyền truy cập đơn
+      tags:
+        - Rentals
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Success
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden
+        "409":
+          description: State or schedule conflict
+        "422":
+          description: Validation failed
+  /api/rentals/{id}/operations/{operationId}/respond:
+    post:
+      operationId: respondReplacement
+      summary: Khách đồng ý/từ chối đổi xe; kiểm tra lại lịch và giữ nguyên giá
+      tags:
+        - Rentals
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: operationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - accept
+              properties:
+                accept:
+                  type: boolean
+      responses:
+        "200":
+          description: Success
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden
+        "409":
+          description: State or schedule conflict
+        "422":
+          description: Validation failed
+  /api/admin/operations/queue:
+    get:
+      operationId: operationQueue
+      summary: Hàng chờ ngoại lệ, quyền rentals.view; phân trang 20 mục
+      tags:
+        - Rentals
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+      responses:
+        "200":
+          description: Success
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden
+        "409":
+          description: State or schedule conflict
+        "422":
+          description: Validation failed
+  /api/admin/rentals/{id}/no-show:
+    post:
+      operationId: confirmNoShow
+      summary: Xác minh không đến sau 60 phút, quyền rentals.manage; hủy không thu phí
+      tags:
+        - Rentals
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - reason
+                - contactConfirmed
+              properties:
+                reason:
+                  type: string
+                  minLength: 10
+                  maxLength: 1000
+                contactConfirmed:
+                  type: boolean
+                  enum:
+                    - true
+      responses:
+        "200":
+          description: Success
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden
+        "409":
+          description: State or schedule conflict
+        "422":
+          description: Validation failed
+  /api/admin/rentals/{id}/replacement:
+    post:
+      operationId: proposeReplacement
+      summary: Đề nghị đổi xe cùng chủ/loại trước bàn giao; quyền rentals.manage
+      tags:
+        - Rentals
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - vehicleId
+                - reason
+              properties:
+                vehicleId:
+                  type: string
+                  format: uuid
+                reason:
+                  type: string
+                  minLength: 10
+                  maxLength: 1000
+      responses:
+        "200":
+          description: Success
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden
+        "409":
+          description: State or schedule conflict
+        "422":
+          description: Validation failed
+  /api/admin/rentals/{id}/operations/{operationId}/resolve:
+    post:
+      operationId: resolveResponseTimeout
+      summary: Ghi kết quả liên hệ quá hạn phản hồi; quyền rentals.manage, không quyết
+        toán
+      tags:
+        - Rentals
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: operationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - reason
+              properties:
+                reason:
+                  type: string
+                  minLength: 10
+                  maxLength: 1000
+      responses:
+        "200":
+          description: Success
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden
+        "409":
+          description: State or schedule conflict
+        "422":
+          description: Validation failed
 components:
   securitySchemes:
     bearerAuth:

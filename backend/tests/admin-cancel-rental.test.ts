@@ -6,7 +6,11 @@ const { notifyRentalMock, prismaMock, settleCancelledRentalPaymentMock, txMock }
     auditLog: { create: vi.fn() },
     driverProfile: { update: vi.fn() },
     promotionUsage: { deleteMany: vi.fn() },
-    rentalBooking: { findUnique: vi.fn(), update: vi.fn() },
+    rentalBooking: {
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn(),
+      update: vi.fn()
+    },
     rentalStatusLog: { create: vi.fn() }
   };
 

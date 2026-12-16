@@ -4,6 +4,7 @@ import {
   isObjectStorageConfigured,
   signedDownloadUrl,
   signedUploadUrl,
+  verifyUploadedDocument,
   storageReference
 } from "../../integrations/object-storage.service";
 import { ApiError } from "../../utils/api-error";
@@ -27,9 +28,7 @@ export async function createDocumentUpload(
   const driver = await profile(userId);
   const safeName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
   const key = `drivers/${driver.id}/${input.type}/${randomUUID()}-${safeName}`;
-  const uploadUrl = isObjectStorageConfigured()
-    ? await signedUploadUrl(key, input.mimeType, input.fileSize)
-    : null;
+  const uploadUrl = await signedUploadUrl(key, input.mimeType, input.fileSize);
   const document = await prisma.driverDocument.create({
     data: {
       driverId: driver.id,
@@ -178,6 +177,7 @@ export async function reviewDocument(
 ) {
   const document = await prisma.driverDocument.findUnique({ where: { id }, include: { driver: true } });
   if (!document) throw new ApiError(404, "DOCUMENT_NOT_FOUND", "Khong tim thay tai lieu");
+  if (input.status === "APPROVED") await verifyUploadedDocument(document);
   const updated = await prisma.driverDocument.update({
     where: { id },
     data: {

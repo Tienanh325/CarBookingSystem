@@ -37,14 +37,13 @@ export function DriverAssets() {
         fileSize: file.size,
         ...(data.get("expiresAt") ? { expiresAt: new Date(String(data.get("expiresAt"))).toISOString() } : {})
       });
-      if (result.uploadUrl) {
-        const response = await fetch(result.uploadUrl, {
-          method: "PUT",
-          headers: { "Content-Type": file.type },
-          body: file
-        });
-        if (!response.ok) throw new Error("Upload object storage thất bại");
-      }
+      if (!result.uploadUrl) throw new Error("Không nhận được liên kết tải lên");
+      const response = await fetch(result.uploadUrl, {
+        method: "PUT",
+        headers: { "Content-Type": file.type, "If-None-Match": "*" },
+        body: file
+      });
+      if (!response.ok) throw new Error("Không thể tải hồ sơ lên kho tệp");
       form.reset();
       setMessage("Đã tải lên hồ sơ tài xế, đang chờ quản trị viên duyệt.");
       await documents.reload();

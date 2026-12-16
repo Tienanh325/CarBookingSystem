@@ -66,7 +66,10 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     });
     [
       "data.changed",
+      "schedule.updated",
       "rental.created",
+      "rental.documents.updated",
+      "rental.operations.updated",
       "rental.status.changed",
       "rental.inspection.submitted",
       "rental.settled",

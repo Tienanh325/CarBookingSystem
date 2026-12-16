@@ -1,3 +1,4 @@
+import { lockRentalForChange } from "../rentals/rental-lock";
 import { DriverOnlineStatus, PaymentStatus, Prisma, RentalStatus, VerificationStatus } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { prisma } from "../../config/prisma";
@@ -896,39 +897,46 @@ export async function getRental(id: string) {
 }
 
 export async function assignDriverToRental(rentalId: string, driverId: string, actorId: string) {
-  const updated = await prisma.$transaction(async (tx) => {
-    const rental = await tx.rentalBooking.findUnique({ where: { id: rentalId } });
-    if (!rental) throw new ApiError(404, "RENTAL_NOT_FOUND", "Khong tim thay don thue");
-    if (!["CONFIRMED", "DRIVER_ASSIGNED", "PENDING_CONFIRMATION"].includes(rental.status)) {
-      throw new ApiError(409, "RENTAL_INVALID_STATUS", "Khong the gan tai xe o trang thai hien tai");
-    }
-    await assertDriverAvailableTx(tx, driverId, rental.pickupAt, rental.returnAt, rentalId);
-    const nextStatus = rental.status === "PENDING_CONFIRMATION" ? "PENDING_CONFIRMATION" : "DRIVER_ASSIGNED";
-    const res = await tx.rentalBooking.update({
-      where: { id: rentalId },
-      data: { driverId, status: nextStatus },
-      include: rentalInclude
-    });
-    await tx.rentalStatusLog.create({
-      data: {
-        rentalId,
-        fromStatus: rental.status,
-        toStatus: nextStatus,
-        changedById: actorId,
-        note: `Dieu phoi gan tai xe ${driverId}`
+  const updated = await prisma.$transaction(
+    async (tx) => {
+      const found = await tx.rentalBooking.findUnique({ where: { id: rentalId } });
+      if (!found) throw new ApiError(404, "RENTAL_NOT_FOUND", "Không tìm thấy đơn thuê");
+      await tx.rentalBooking.update({ where: { id: rentalId }, data: { updatedAt: new Date() } });
+      const rental = await tx.rentalBooking.findUniqueOrThrow({ where: { id: rentalId } });
+      if (!rental) throw new ApiError(404, "RENTAL_NOT_FOUND", "Khong tim thay don thue");
+      if (!["CONFIRMED", "DRIVER_ASSIGNED", "PENDING_CONFIRMATION"].includes(rental.status)) {
+        throw new ApiError(409, "RENTAL_INVALID_STATUS", "Khong the gan tai xe o trang thai hien tai");
       }
-    });
-    await tx.auditLog.create({
-      data: {
-        actorId,
-        action: "RENTAL_DRIVER_ASSIGNED",
-        entityType: "RENTAL",
-        entityId: rentalId,
-        metadata: { driverId }
-      }
-    });
-    return res;
-  });
+      await assertDriverAvailableTx(tx, driverId, rental.pickupAt, rental.returnAt, rentalId);
+      const nextStatus =
+        rental.status === "PENDING_CONFIRMATION" ? "PENDING_CONFIRMATION" : "DRIVER_ASSIGNED";
+      const res = await tx.rentalBooking.update({
+        where: { id: rentalId },
+        data: { driverId, status: nextStatus },
+        include: rentalInclude
+      });
+      await tx.rentalStatusLog.create({
+        data: {
+          rentalId,
+          fromStatus: rental.status,
+          toStatus: nextStatus,
+          changedById: actorId,
+          note: `Dieu phoi gan tai xe ${driverId}`
+        }
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId,
+          action: "RENTAL_DRIVER_ASSIGNED",
+          entityType: "RENTAL",
+          entityId: rentalId,
+          metadata: { driverId }
+        }
+      });
+      return res;
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted }
+  );
   await notifyRental(rentalId, "rental.status.changed");
   return updated;
 }
@@ -948,6 +956,7 @@ export async function resolveRentalDispute(
 ) {
   const settled = await prisma.$transaction(
     async (tx) => {
+      await lockRentalForChange(tx, rentalId);
       const rental = await tx.rentalBooking.findUnique({ where: { id: rentalId } });
       if (!rental || !["DISPUTED", "RETURN_INSPECTION"].includes(rental.status)) {
         throw new ApiError(409, "RENTAL_NOT_DISPUTED", "Don thue khong o trang thai tranh chap");
@@ -1000,6 +1009,7 @@ export async function resolveRentalDispute(
 
 export async function cancelRental(id: string, reason: string, actorId: string) {
   const updated = await prisma.$transaction(async (tx) => {
+    await lockRentalForChange(tx, id);
     const rental = await tx.rentalBooking.findUnique({ where: { id } });
     if (!rental) throw new ApiError(404, "RENTAL_NOT_FOUND", "Khong tim thay don thue");
     const nonCancellable: RentalStatus[] = [

@@ -5,6 +5,36 @@ import {
   patchRentalLocation,
   rentalRoom
 } from "../src/services/resourceEvents";
+test("phase4.3 operation events refresh affected rentals, dossiers and notifications", () => {
+  const event = { name: "rental.operations.updated", rentalId: "one" };
+  for (const path of ["/rentals/one", "/rentals/one/operations", "/rentals/one/documents", "/notifications"])
+    expect(affectsResource(path, event)).toBe(true);
+  for (const path of ["/rentals/two/operations", "/rentals/two/documents", "/customers/me/wallet"])
+    expect(affectsResource(path, event)).toBe(false);
+  expect(affectsResource("/admin/operations/queue", { name: "data.changed" })).toBe(true);
+});
+test("phase4 document events refresh only the matching dossier", () => {
+  const event = { name: "rental.documents.updated", rentalId: "one" };
+  expect(affectsResource("/rentals/one/documents", event)).toBe(true);
+  for (const path of [
+    "/rentals/two/documents",
+    "/rentals/one",
+    "/rentals/history",
+    "/customers/me/wallet",
+    "/notifications"
+  ]) {
+    expect(affectsResource(path, event)).toBe(false);
+  }
+  for (const name of [
+    "rental.status.changed",
+    "rental.inspection.submitted",
+    "rental.settled",
+    "payment.updated"
+  ]) {
+    expect(affectsResource("/rentals/one/documents", { name, rentalId: "one" })).toBe(true);
+  }
+});
+
 test("phase3 GPS patches only location and ignores stale updates", () => {
   const rental = {
     id: "one",

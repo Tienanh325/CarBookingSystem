@@ -345,7 +345,20 @@ async function main() {
   const dash = await request("/api/admin/dashboard", { token: adminToken });
   assert(Number(dash.platformGrossRevenue) >= 0);
   assert("netOperatingProfit" in dash);
-  console.log("LIVE VERIFICATION PASSED");
+  const day = new Date(Date.parse(settled.completedAt) + 7 * 3600000).toISOString().slice(0,10);
+  const query = new URLSearchParams({period:"day",date:day,search:vehicle.plateNumber});
+  const report = await request("/api/admin/reports/vehicles?" + query, {token: adminToken});
+  assert.equal(report.total, 1);
+  assert.equal(report.items[0].id, vehicle.id);
+  assert.equal(report.summary.trips, 1);
+  assert.equal(report.summary.revenue, Number(settled.platformNetRevenue));
+  const csv = await fetch(baseUrl + "/api/admin/reports/vehicles?" + query + "&format=csv", {
+    headers: {Authorization: "Bearer " + adminToken}
+  });
+  assert.equal(csv.status, 200);
+  assert.match(csv.headers.get("content-type") || "", /text\/csv/);
+  assert((await csv.text()).includes(vehicle.plateNumber));
+  console.log("LIVE VERIFICATION PASSED (local signed IPN, no bank transfer)");
 }
 
 main()

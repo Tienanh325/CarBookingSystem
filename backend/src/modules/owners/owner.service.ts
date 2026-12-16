@@ -1,3 +1,5 @@
+import { lockRentalForChange } from "../rentals/rental-lock";
+import { saveVehicleBlock, removeVehicleBlock } from "../scheduling/vehicle-blocks.service";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/prisma";
@@ -208,47 +210,12 @@ export async function createBlock(
   }
 ) {
   const owner = await ownerProfile(userId);
-  const vehicle = await prisma.vehicle.findFirst({ where: { id: vehicleId, ownerId: owner.id } });
-  if (!vehicle) throw new ApiError(404, "VEHICLE_NOT_FOUND", "Khong tim thay xe");
-  return prisma.$transaction(
-    async (tx) => {
-      const lockedVehicle = await tx.vehicle.update({
-        where: { id: vehicleId },
-        data: { updatedAt: new Date() }
-      });
-      const bufferMs = lockedVehicle.bufferMinutes * 60_000;
-      const conflict = await tx.rentalBooking.findFirst({
-        where: {
-          vehicleId,
-          ...activeRentalLockWhere(),
-          pickupAt: { lt: new Date(input.endAt.getTime() + bufferMs) },
-          returnAt: { gt: new Date(input.startAt.getTime() - bufferMs) }
-        }
-      });
-      if (conflict) {
-        throw new ApiError(
-          409,
-          "BLOCK_CONFLICTS_WITH_BOOKING",
-          `Trung lich don thue ${conflict.bookingCode}`
-        );
-      }
-      return tx.vehicleAvailabilityBlock.create({
-        data: { vehicleId, createdById: userId, ...input }
-      });
-    },
-    { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted }
-  );
+  return saveVehicleBlock(userId, vehicleId, input, { ownerId: owner.id });
 }
 
 export async function deleteBlock(userId: string, vehicleId: string, blockId: string) {
   const owner = await ownerProfile(userId);
-  const vehicle = await prisma.vehicle.findFirst({ where: { id: vehicleId, ownerId: owner.id } });
-  if (!vehicle) throw new ApiError(404, "VEHICLE_NOT_FOUND", "Khong tim thay xe");
-  const deleted = await prisma.vehicleAvailabilityBlock.deleteMany({
-    where: { id: blockId, vehicleId }
-  });
-  if (!deleted.count) throw new ApiError(404, "BLOCK_NOT_FOUND", "Khong tim thay lich chan");
-  return { deleted: true };
+  return removeVehicleBlock(userId, vehicleId, blockId, owner.id);
 }
 
 export async function confirmRental(
@@ -261,6 +228,7 @@ export async function confirmRental(
     throw new ApiError(403, "OWNER_NOT_APPROVED", "Ho so chu xe chua duoc duyet");
   }
   const updated = await prisma.$transaction(async (tx) => {
+    await lockRentalForChange(tx, rentalId);
     const rental = await tx.rentalBooking.findFirst({
       where: { id: rentalId, ownerId: owner.id }
     });

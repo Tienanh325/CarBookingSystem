@@ -1,3 +1,5 @@
+import { OperationsCalendar } from "../components/admin/OperationsCalendar";
+import { VehiclePerformance } from "../components/admin/VehiclePerformance";
 import { useEffect, useState } from "react";
 import {
   Activity,
@@ -57,7 +59,7 @@ import { OwnersAdminView } from "../components/admin/Owners";
 import { RentalsAdminView } from "../components/admin/RentalOperations";
 import { Overview } from "../components/admin/Overview";
 type MenuGroup = "Vận hành" | "Đội xe & Đối tác" | "Tài chính & Thuế" | "Hệ thống";
-type AdminTab = AdminSection | "dispatch" | "disputes";
+type AdminTab = AdminSection | "dispatch" | "disputes" | "calendar";
 
 const menus: {
   id: AdminTab;
@@ -80,6 +82,13 @@ const menus: {
     name: "Phân xử & Khấu trừ cọc",
     group: "Vận hành",
     icon: Gavel
+  },
+  {
+    id: "calendar",
+    permissionSection: "rentals",
+    name: "Lịch vận hành tập trung",
+    group: "Vận hành",
+    icon: Clock
   },
   { id: "rentals", name: "Đơn thuê xe", group: "Vận hành", icon: KeyRound },
   { id: "safety", name: "An toàn / SOS", group: "Vận hành", icon: ShieldAlert },
@@ -359,6 +368,13 @@ export function AdminPortal() {
           <div className="space-y-6">
             {activeSection === "overview" ? (
               <Overview openRentals={() => openSection("rentals")} openKyc={() => openSection("kyc")} />
+            ) : activeSection === "calendar" ? (
+              <OperationsCalendar
+                canAssign={canManageRentals}
+                canManageBlocks={
+                  permissions ? hasPermission(permissions, "vehicles.review") : roles.includes("ADMIN")
+                }
+              />
             ) : activeSection === "dispatch" ? (
               <AdminDispatchGpsView canManageRentals={canManageRentals} />
             ) : activeSection === "disputes" ? (
@@ -396,7 +412,10 @@ export function AdminPortal() {
             ) : activeSection === "reconciliation" ? (
               <ReconciliationView />
             ) : activeSection === "reports" ? (
-              <FinanceReportView />
+              <>
+                <VehiclePerformance />
+                <FinanceReportView />
+              </>
             ) : activeSection === "safety" ? (
               <SafetyQueue />
             ) : activeSection === "support" ? (

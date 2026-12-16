@@ -29,8 +29,7 @@ export function CustomerKycTab({
   const { auth } = useLive();
   const [segment, setSegment] = useState<"KYC" | "WALLET" | "SECURITY">("KYC");
   const [docTypeSubmit, setDocTypeSubmit] = useState<"DRIVER_LICENSE" | "IDENTITY">("DRIVER_LICENSE");
-  const [frontFileName, setFrontFileName] = useState("GPLX_MatTruoc_Prestige.jpg");
-  const [backFileName, setBackFileName] = useState("Chưa tải lên tệp");
+
   const [topupAmount, setTopupAmount] = useState("2000000");
   const [showTopupBox, setShowTopupBox] = useState(false);
   const [walletBusy, setWalletBusy] = useState(false);
@@ -460,7 +459,11 @@ export function CustomerKycTab({
                         name="documentNumber"
                         type="text"
                         required
-                        defaultValue={licenseDoc?.documentNumber || "790150028912"}
+                        defaultValue={
+                          docTypeSubmit === "IDENTITY"
+                            ? identityDoc?.documentNumber
+                            : licenseDoc?.documentNumber
+                        }
                         placeholder="VD: 790150028912"
                         className="w-full px-4 py-3 rounded-xl bg-surface-container-low text-on-surface font-body-md text-body-md focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary focus:outline-none transition-all"
                       />
@@ -473,75 +476,24 @@ export function CustomerKycTab({
                       <input
                         name="expiresAt"
                         type="date"
-                        defaultValue="2032-09-12"
+                        required
                         className="w-full px-4 py-3 rounded-xl bg-surface-container-low text-on-surface font-body-md text-body-md focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary focus:outline-none transition-all"
                       />
                     </div>
                   </div>
 
-                  {/* Upload Drag & Drop Zones */}
                   <div className="space-y-3">
-                    <div className="flex items-center justify-between flex-wrap gap-2">
-                      <span className="font-label-sm text-label-sm text-on-surface uppercase tracking-wider font-semibold">
-                        Tải lên ảnh chụp Giấy phép lái xe
-                      </span>
-                      <span className="font-body-sm text-body-sm text-on-surface-variant">
-                        Định dạng JPG, PNG hoặc PDF (Tối đa 10MB)
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                      <div className="relative rounded-2xl bg-surface-container-low hover:bg-surface-container p-6 flex flex-col items-center justify-center text-center cursor-pointer transition-all group">
-                        <input
-                          type="file"
-                          accept="image/*"
-                          onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            if (file) setFrontFileName(file.name);
-                          }}
-                          className="absolute inset-0 opacity-0 cursor-pointer"
-                        />
-                        <div className="w-14 h-14 rounded-2xl bg-surface-container-lowest flex items-center justify-center text-secondary group-hover:scale-110 transition-transform mb-3 shadow-sm">
-                          <span className="material-symbols-outlined text-[30px]">add_a_photo</span>
-                        </div>
-                        <span className="font-title-md text-title-md text-on-surface font-semibold mb-1">
-                          Mặt trước GPLX
-                        </span>
-                        <p className="font-body-sm text-body-sm text-on-surface-variant max-w-[200px]">
-                          Kéo thả hoặc nhấp để tải ảnh thẻ Pet mặt trước
-                        </p>
-                        <span className="mt-4 px-3 py-1 rounded-lg bg-surface-container-highest text-on-surface font-label-sm text-label-sm truncate max-w-full">
-                          Đã chọn: {frontFileName}
-                        </span>
-                      </div>
-
-                      <div className="relative rounded-2xl bg-surface-container-low hover:bg-surface-container p-6 flex flex-col items-center justify-center text-center cursor-pointer transition-all group">
-                        <input
-                          type="file"
-                          accept="image/*"
-                          onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            if (file) setBackFileName(`Đã chọn: ${file.name}`);
-                          }}
-                          className="absolute inset-0 opacity-0 cursor-pointer"
-                        />
-                        <div className="w-14 h-14 rounded-2xl bg-surface-container-lowest flex items-center justify-center text-secondary group-hover:scale-110 transition-transform mb-3 shadow-sm">
-                          <span className="material-symbols-outlined text-[30px]">cloud_upload</span>
-                        </div>
-                        <span className="font-title-md text-title-md text-on-surface font-semibold mb-1">
-                          Mặt sau GPLX
-                        </span>
-                        <p className="font-body-sm text-body-sm text-on-surface-variant max-w-[200px]">
-                          Kéo thả hoặc nhấp để tải ảnh thẻ Pet mặt sau
-                        </p>
-                        <span className="mt-4 px-3 py-1 rounded-lg bg-surface-container-highest text-on-surface-variant font-label-sm text-label-sm truncate max-w-full">
-                          {backFileName}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Optional direct URL input synced cleanly */}
-                    <input name="frontImageUrl" type="hidden" value={CCCD_FRONT_SAMPLE} />
+                    <label className="block space-y-2">
+                      Tệp giấy tờ (JPG, PNG hoặc PDF, tối đa 10 MB)
+                      <input
+                        className="block w-full"
+                        name="documentFile"
+                        type="file"
+                        accept="image/jpeg,image/png,application/pdf"
+                        required
+                      />
+                      <span>Nếu có hai mặt, hãy gộp vào một tệp PDF.</span>
+                    </label>
 
                     {/* Quality Instructions Note */}
                     <div className="flex items-start gap-3 p-4 rounded-xl bg-surface-container text-on-surface-variant">
@@ -565,7 +517,7 @@ export function CustomerKycTab({
                       <span className="material-symbols-outlined text-secondary text-[18px]">
                         verified_user
                       </span>
-                      <span>Được xác thực tức thì bởi hệ thống AI OCR GoRent</span>
+                      <span>Quản trị viên sẽ kiểm tra giấy tờ sau khi tải lên.</span>
                     </div>
                     <button
                       type="submit"

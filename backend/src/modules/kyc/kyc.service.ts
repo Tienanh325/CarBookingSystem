@@ -6,6 +6,7 @@ import {
   isObjectStorageConfigured,
   signedDownloadUrl,
   signedUploadUrl,
+  verifyUploadedDocument,
   storageReference
 } from "../../integrations/object-storage.service";
 import { createNotification } from "../notifications/notification.service";
@@ -83,9 +84,7 @@ export async function createCustomerDocumentUpload(
   }
   const safeName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
   const key = `customers/${userId}/${input.type}/${randomUUID()}-${safeName}`;
-  const uploadUrl = isObjectStorageConfigured()
-    ? await signedUploadUrl(key, input.mimeType, input.fileSize)
-    : null;
+  const uploadUrl = await signedUploadUrl(key, input.mimeType, input.fileSize);
   const document = await prisma.customerDocument.create({
     data: {
       userId,
@@ -191,6 +190,7 @@ export async function reviewCustomerKyc(
 ) {
   const doc = await prisma.customerDocument.findUnique({ where: { id } });
   if (!doc) throw new ApiError(404, "DOCUMENT_NOT_FOUND", "Khong tim thay ho so KYC");
+  if (input.status === "APPROVED") await verifyUploadedDocument(doc);
   const updated = await prisma.$transaction(async (tx) => {
     const res = await tx.customerDocument.update({
       where: { id },

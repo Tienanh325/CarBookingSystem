@@ -350,15 +350,31 @@ export function CustomerPortal() {
     setError("");
     setNotice("");
     try {
-      await mutate("/customers/me/documents", {
+      const file = fd.get("documentFile");
+      if (!(file instanceof File) || !file.size || file.size > 10 * 1024 * 1024)
+        throw new Error("Chọn tệp giấy tờ từ 1 byte đến 10 MB.");
+      const { uploadUrl } = await mutate<{ uploadUrl: string }>("/customers/me/documents/upload-url", {
         type: String(fd.get("type")),
         documentNumber: String(fd.get("documentNumber")).trim(),
         ...(fd.get("licenseClass")
           ? { licenseClass: String(fd.get("licenseClass")).trim().toUpperCase() }
           : {}),
         ...(fd.get("expiresAt") ? { expiresAt: new Date(String(fd.get("expiresAt"))).toISOString() } : {}),
-        ...(fd.get("frontImageUrl") ? { frontImageUrl: String(fd.get("frontImageUrl")).trim() } : {})
+        fileName: file.name,
+        mimeType: file.type,
+        fileSize: file.size
       });
+      if (
+        !uploadUrl ||
+        !(
+          await fetch(uploadUrl, {
+            method: "PUT",
+            headers: { "Content-Type": file.type, "If-None-Match": "*" },
+            body: file
+          })
+        ).ok
+      )
+        throw new Error("Chưa tải được tệp lên kho. Vui lòng thử lại.");
       form.reset();
       setNotice("Đã gửi hồ sơ KYC! Quản trị viên sẽ thẩm định trong ít phút.");
       await docsRes.reload();

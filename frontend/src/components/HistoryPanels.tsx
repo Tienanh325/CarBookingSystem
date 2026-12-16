@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useResource } from "../services/live";
 import { date, labels, money, type Page, type RentalBooking } from "../types";
 import { Pager } from "./LiveUI";
+import { RentalDocuments } from "./RentalDocuments";
 
 type Scope = "customer" | "owner" | "driver";
 type Transaction = {
@@ -14,6 +15,7 @@ type Transaction = {
 
 export function RentalHistory({ scope, onSelect }: { scope: Scope; onSelect?: (id: string) => void }) {
   const [page, setPage] = useState(1);
+  const [documentRentalId, setDocumentRentalId] = useState<string | null>(null);
   const result = useResource<Page<RentalBooking>>(`/rentals/history?as=${scope}&page=${page}&limit=10`);
   return (
     <section className="panel space-y-4" aria-label="Lịch sử đơn thuê">
@@ -35,6 +37,7 @@ export function RentalHistory({ scope, onSelect }: { scope: Scope; onSelect?: (i
                   <th>Xe</th>
                   <th>Thời gian</th>
                   <th>Trạng thái</th>
+                  <th>Chứng từ</th>
                 </tr>
               </thead>
               <tbody>
@@ -54,6 +57,11 @@ export function RentalHistory({ scope, onSelect }: { scope: Scope; onSelect?: (i
                       {date(rental.pickupAt)} – {date(rental.returnAt)}
                     </td>
                     <td>{labels[rental.status] ?? rental.status}</td>
+                    <td>
+                      <button type="button" onClick={() => setDocumentRentalId(rental.id)}>
+                        Hồ sơ {rental.bookingCode}
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -69,6 +77,7 @@ export function RentalHistory({ scope, onSelect }: { scope: Scope; onSelect?: (i
           />
         </>
       )}
+      {documentRentalId && <RentalDocuments key={documentRentalId} rentalId={documentRentalId} />}
     </section>
   );
 }

@@ -1,3 +1,4 @@
+import { RentalDocuments } from "../components/RentalDocuments";
 import { RentalHistory, WalletHistory } from "../components/HistoryPanels";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { DriverAssets } from "../components/DriverAssets";
@@ -1608,124 +1609,21 @@ export function DriverPortal() {
                         </div>
                       </div>
 
-                      {/* Card 3: 2-Party Digital Signature */}
-                      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-6 flex flex-col gap-4">
-                        <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
-                          <div className="w-10 h-10 rounded-xl bg-slate-900 text-amber-300 flex items-center justify-center shadow-sm">
-                            <span className="material-symbols-outlined text-[20px]">draw</span>
-                          </div>
-                          <div>
-                            <h2 className="text-base font-bold text-slate-900 leading-tight">
-                              Chữ Ký Số &amp; Xác Nhận 2 Bên
-                            </h2>
-                            <span className="text-xs text-slate-500">
-                              Giá trị pháp lý theo Luật Giao dịch điện tử
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-3">
-                          <div className="bg-slate-50 border border-slate-200 p-3 rounded-xl flex flex-col justify-between h-32">
-                            <div className="flex items-center justify-between">
-                              <span className="text-[10px] font-bold text-slate-500 uppercase">
-                                Chuyên viên
-                              </span>
-                              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200 flex items-center gap-0.5">
-                                <span className="material-symbols-outlined text-[12px]">done_all</span>{" "}
-                                VNPT-CA
-                              </span>
-                            </div>
-                            <div className="text-center py-1">
-                              <span className="text-sm italic font-serif text-slate-800 font-bold">
-                                {driverName}
-                              </span>
-                            </div>
-                            <div className="text-right">
-                              <span className="text-[11px] font-bold text-slate-900 block leading-tight truncate">
-                                {driverName}
-                              </span>
-                              <span className="text-[9px] text-slate-400">Đã ký điện tử</span>
-                            </div>
-                          </div>
-
-                          <div className="bg-amber-50/50 border border-amber-200/80 p-3 rounded-xl flex flex-col justify-between h-32">
-                            <div className="flex items-center justify-between">
-                              <span className="text-[10px] font-bold text-amber-900 uppercase">
-                                Khách VIP
-                              </span>
-                              <span className="text-[10px] font-bold text-amber-900 bg-amber-100 px-1.5 py-0.5 rounded border border-amber-300 animate-pulse">
-                                Sẵn sàng ký
-                              </span>
-                            </div>
-                            <div className="flex flex-col items-center justify-center py-1">
-                              <span className="material-symbols-outlined text-[20px] text-amber-800">
-                                fingerprint
-                              </span>
-                              <span className="text-[10px] text-slate-500 font-semibold mt-0.5">
-                                OTP {active.startPin || "8892"} khớp
-                              </span>
-                            </div>
-                            <div className="text-right">
-                              <span className="text-[11px] font-bold text-slate-900 block leading-tight truncate">
-                                {active.customer?.fullName}
-                              </span>
-                              <span className="text-[9px] text-amber-800 font-medium">
-                                Xác nhận App GoRent
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-col gap-2.5">
-                          <button
-                            type="submit"
-                            form="driver-handover-form"
-                            disabled={busy}
-                            className="w-full py-3.5 px-4 rounded-xl bg-slate-950 text-amber-300 hover:bg-[#0b1329] border-2 border-amber-400/80 shadow-lg shadow-slate-950/20 font-bold text-sm tracking-wide transition-all flex items-center justify-center gap-2 group cursor-pointer disabled:opacity-60"
-                          >
-                            <span className="material-symbols-outlined text-[20px] text-amber-300 group-hover:scale-110 transition-transform">
-                              send_and_archive
-                            </span>
-                            <span>Hoàn tất &amp; Gửi khách ký xác nhận</span>
-                          </button>
-
-                          <div className="grid grid-cols-2 gap-2.5">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setNotice(`Đã xuất biên bản PDF cho đơn #${active.bookingCode}!`)
-                              }
-                              className="py-2.5 px-3 rounded-xl bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 text-xs font-bold transition-colors flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
-                            >
-                              <span className="material-symbols-outlined text-[17px] text-rose-600">
-                                picture_as_pdf
-                              </span>
-                              <span>In biên bản PDF</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setNotice("Đã ghi nhận cảnh báo sự cố & thông báo tới Điều hành Admin!")
-                              }
-                              className="py-2.5 px-3 rounded-xl bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold transition-colors flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
-                            >
-                              <span className="material-symbols-outlined text-[17px] text-rose-500">
-                                warning
-                              </span>
-                              <span>Báo sự cố</span>
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="p-3.5 rounded-xl bg-slate-100 border border-slate-200/90 text-xs text-slate-600 flex items-start gap-2.5">
-                          <span className="material-symbols-outlined text-[18px] text-emerald-600 shrink-0 mt-0.5">
-                            verified_user
-                          </span>
-                          <span className="leading-relaxed">
-                            Sau khi 2 bên hoàn tất ký xác nhận, hệ thống tự động phát hành hóa đơn VAT điện tử
-                            và giải ngân hoàn cọc trong vòng 3 phút qua cổng Napas 24/7.
-                          </span>
-                        </div>
+                      <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
+                        <h2 className="font-bold">Biên bản và xác nhận giao/nhận</h2>
+                        <p>
+                          Gửi biên bản để khách kiểm tra và xác nhận trong ứng dụng. Trạng thái xác nhận được
+                          ghi nhận trong hồ sơ của đơn.
+                        </p>
+                        <button
+                          type="submit"
+                          form="driver-handover-form"
+                          disabled={busy}
+                          className="primary-button"
+                        >
+                          Hoàn tất và gửi biên bản
+                        </button>
+                        <RentalDocuments key={active.id} rentalId={active.id} />
                       </div>
                     </div>
                   </div>

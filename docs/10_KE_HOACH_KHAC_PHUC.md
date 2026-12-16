@@ -1,6 +1,6 @@
 # Tiến độ khắc phục sau rà soát
 
-Cập nhật: 15/12/2026.
+Cập nhật: 16/12/2026.
 
 ## Phần 1 — Lỗi ưu tiên cao
 
@@ -57,7 +57,51 @@ Chạy lại: `npm test` và `npm run test:integration` trong backend (cấu hì
 
 ## Phần 4 — Phát triển nghiệp vụ
 
-- [ ] Hợp đồng và bộ chứng từ theo đơn.
-- [ ] Lịch vận hành xe, tài xế và bảo dưỡng tập trung.
-- [ ] Xử lý không đến nhận xe, đổi xe và quá hạn phản hồi.
-- [ ] Báo cáo hiệu quả từng xe và kiểm chứng các tích hợp thực tế.
+- [x] 4.1 — Hợp đồng và bộ chứng từ theo đơn: bản lưu cố định, xác nhận đã đọc, tải hồ sơ HTML/JSON.
+- [x] 4.2 — Lịch vận hành xe, tài xế và bảo dưỡng tập trung; kiểm tra xung đột khi lưu.
+- [x] 4.3 — Xử lý không đến nhận xe, đổi xe trước bàn giao và quá hạn phản hồi.
+- [x] 4.4.1 — Báo cáo hiệu quả từng xe theo ngày/tháng và xuất CSV theo bộ lọc.
+- [x] 4.4.2 — Kiểm chứng trên máy chủ cục bộ với MySQL, Socket.IO, IPN ký thử, quyết toán và xuất báo cáo.
+- [x] 4.4.3 — Kiểm chứng Redis, BullMQ, kho RustFS qua S3 trên máy phát triển và Web Push qua Chrome. Xem [hướng dẫn kiểm tra](15_KIEM_TRA_TICH_HOP.md).
+- [ ] 4.4.3 — Tạm gác VietQR/IPN theo yêu cầu.
+
+### Phần 4.1 đã triển khai
+
+- Bỏ hợp đồng/chữ ký số và thông báo tải PDF giả lập trên màn hình chuyến đi của khách và giao xe của tài xế. Thay bằng hồ sơ thật theo quyền truy cập từng đơn.
+- Lập một bản hợp đồng cho đơn đã xác nhận; lưu nội dung, phiên bản mẫu, người lập, thời điểm lập và SHA-256. Gửi đồng thời hoặc gửi lặp trả cùng bản lưu, không phát sinh thanh toán. Thay đổi dữ liệu đơn sau đó không sửa bản hợp đồng.
+- Chỉ khách thuê xác nhận đã đọc đúng nội dung/hash đã xem; ghi nhận người xác nhận và thời điểm, không ghi đè khi gửi lặp. Đơn bị hủy vẫn xem được hồ sơ cũ nhưng không xác nhận mới.
+- Bộ chứng từ gồm thông tin hợp đồng, đơn giá đã lưu, biên bản giao/nhận cùng tham chiếu ảnh, phụ lục gia hạn được duyệt, thanh toán/hoàn tiền đã ghi nhận, phát sinh và bảng quyết toán nội bộ. Thành phần chưa có được ghi rõ, không dựng số liệu thay thế.
+- Có tải HTML để mở/in thành PDF và JSON để lưu dữ liệu; kiểm tra quyền trên cả xem và tải. Nội dung xuất được escape, không nhúng tài nguyên từ xa; cache đặt `private, no-store`.
+- Migration mới: `20261215000000_rental_contracts`. Đã áp dụng trên MySQL kiểm thử riêng; database phát triển/triển khai cần chạy `npm run prisma:deploy` và `npm run prisma:generate` trong backend trước khi dùng tính năng.
+- Đây là xác nhận đọc trong ứng dụng, chưa phải chữ ký số. Chưa có quy trình thay thế hợp đồng bằng phiên bản mới hoặc tích hợp nhà cung cấp hóa đơn điện tử. Các luồng thuê xe/gia hạn hiện có không bị chặn bởi việc chưa xác nhận hợp đồng.
+
+Chi tiết sử dụng và kiểm thử: [11_HOP_DONG_CHUNG_TU.md](11_HOP_DONG_CHUNG_TU.md).
+
+Chốt kiểm chứng phần 4.1 ngày 16/12/2026: 85 unit backend, 28 integration, 6 kiểm thử logic realtime và 5 E2E desktop Chromium đạt; TypeScript, lint và build đạt. Chưa kiểm thử mobile cho phần này.
+
+### Phần 4.2 đã triển khai
+
+- Thêm lịch vận hành trong cổng quản trị, xem 1/7/31 ngày theo giờ Việt Nam; tìm và lọc xe/tài xế, xem đơn và lịch bảo dưỡng, tổng hợp xung đột.
+- Tạo, sửa, xóa lịch bảo dưỡng có phân quyền và nhật ký; chủ xe và quản trị dùng chung kiểm tra và khóa xe với đặt xe/gia hạn. Kiểm tra thời gian chuẩn bị một lần giữa đơn thuê và lịch khác; hai lịch bảo dưỡng tiếp giáp được phép.
+- Kiểm tra và phân công tài xế ngay trên lịch, chặn đơn trùng giờ kể cả khác xe hoặc DRIVER_ONLY. Đọc lại giờ thuê sau khi chờ khóa để tránh phân công dựa trên lịch cũ.
+- Kiểm tra trước không giữ chỗ; khi lưu luôn kiểm tra lại trong giao dịch. Giới hạn truy vấn lịch có thông báo rõ khi cần thu hẹp bộ lọc; cập nhật realtime sau thay đổi.
+- Phần 4.2 không thêm migration. Chưa có lịch nghỉ riêng cho tài xế hoặc dự báo giờ trả của đơn quá hạn; xử lý quá hạn thuộc phần tiếp theo.
+
+Chi tiết sử dụng và quy tắc: [12_LICH_VAN_HANH.md](12_LICH_VAN_HANH.md).
+
+Chốt kiểm chứng phần 4.2 ngày 16/12/2026: 96 unit backend, 33 integration trên MySQL riêng và 13 kiểm thử frontend desktop Chromium (6 logic realtime, 7 E2E) đạt. Trong đó bổ sung 11 unit, 5 integration và 2 E2E cho phần 4.2; đã chạy lại các kiểm thử gia hạn/thu tiền hiện có. TypeScript, lint và build backend/frontend đạt. Chưa kiểm thử giao diện mobile cho phần này.
+
+### Phần 4.3 đã triển khai
+
+- Điều hành xác minh khách không đến sau 60 phút. Khi hủy không thu phí phạt, hệ thống giải phóng tiền giữ hoặc tạo yêu cầu hoàn khoản đã thu một lần.
+- Khách quyết định đổi xe trước giờ nhận và trước khi lập biên bản. Kiểm tra lại lịch xe khi đồng ý, giữ nguyên giá và lưu phụ lục riêng.
+- Hàng chờ tập trung theo dõi các mốc xác nhận đơn, bàn giao, trả xe và gia hạn. Quá hạn không tự động quyết toán.
+- Ngày 16/12/2026 đã sao lưu và áp dụng 5 migration còn thiếu cho database phát triển cục bộ. Đối chiếu Prisma với MySQL sau cập nhật không còn chênh lệch cấu trúc. Endpoint `/ready` kiểm tra thêm các cột dùng trong đăng nhập và xử lý đơn.
+
+Xem [hướng dẫn xử lý ngoại lệ và kiểm thử](13_XU_LY_NGOAI_LE.md).
+
+### Phần 4.4 — Hiệu quả kinh doanh từng xe
+
+Quản trị có quyền tài chính xem báo cáo trong **Báo cáo CSV**. Số liệu lãi vận hành tính theo góc nhìn của sàn. Chi phí chung và đơn không có xe được tách để đối chiếu. Không thêm migration.
+
+Xem [quy tắc tính và kiểm chứng tích hợp](14_HIEU_QUA_XE_VA_TICH_HOP.md).

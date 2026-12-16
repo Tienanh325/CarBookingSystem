@@ -1,6 +1,10 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const skipWebServer = process.env.PLAYWRIGHT_SKIP_WEB_SERVER === "1";
+const apiPort = Number(process.env.PLAYWRIGHT_API_PORT ?? 4000);
+const webPort = Number(process.env.PLAYWRIGHT_WEB_PORT ?? 5173);
+const apiOrigin = `http://127.0.0.1:${apiPort}`;
+const webOrigin = `http://127.0.0.1:${webPort}`;
 
 export default defineConfig({
   testDir: "./tests",
@@ -9,7 +13,7 @@ export default defineConfig({
   workers: 2,
   reporter: "line",
   use: {
-    baseURL: "http://127.0.0.1:5173",
+    baseURL: webOrigin,
     trace: "retain-on-failure"
   },
   projects: [
@@ -27,14 +31,16 @@ export default defineConfig({
     : [
         {
           command: "npm --prefix ../backend run dev",
-          url: "http://127.0.0.1:4000/ready",
-          reuseExistingServer: true,
+          url: `${apiOrigin}/ready`,
+          env: { PORT: String(apiPort), APP_ORIGIN: webOrigin },
+          reuseExistingServer: false,
           timeout: 30_000
         },
         {
-          command: "npm run dev -- --host 127.0.0.1",
-          url: "http://127.0.0.1:5173",
-          reuseExistingServer: true,
+          command: `npm run dev -- --host 127.0.0.1 --port ${webPort} --strictPort`,
+          url: webOrigin,
+          env: { GORENT_API_PROXY: apiOrigin },
+          reuseExistingServer: false,
           timeout: 30_000
         }
       ]

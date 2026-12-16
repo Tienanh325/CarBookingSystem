@@ -57,7 +57,11 @@ export function createApp() {
   app.use("/api", apiRouter);
   app.get("/ready", async (_req, res) => {
     try {
-      await prisma.$queryRaw`SELECT 1`;
+      // Resolve the columns required by login and rental workers, even on an empty database.
+      await prisma.$queryRaw`
+        SELECT u.username, e.pricing_snapshot, c.content_hash, o.deadline_at
+        FROM users u, rental_extensions e, rental_contracts c, rental_operations o
+        LIMIT 0`;
       res.json({ success: true, data: { database: "ready" } });
     } catch {
       res.status(503).json({ success: false, error: { message: "Database unavailable" } });

@@ -1,4 +1,7 @@
 import { Router } from "express";
+import { performanceQuery, vehiclePerformance } from "./vehicle-performance";
+import * as operations from "../rentals/rental-operations.controller";
+import { rentalIdParamSchema } from "../rentals/rental.schemas";
 import { authorizePermission, requireAuth } from "../../middlewares/auth.middleware";
 import { validate } from "../../middlewares/validate.middleware";
 import { asyncHandler } from "../../utils/async-handler";
@@ -46,6 +49,14 @@ import {
 import { auditListSchema, roleParamSchema, rolePermissionsSchema, userRolesSchema } from "./access.schemas";
 import * as accessService from "./access.service";
 import * as controller from "./admin.controller";
+import * as schedule from "../scheduling/schedule.controller";
+import {
+  scheduleQuerySchema,
+  conflictCheckSchema,
+  maintenanceSchema,
+  maintenanceUpdateSchema,
+  resourceQuerySchema
+} from "../scheduling/schedule.schemas";
 import {
   assignDriverSchema,
   createAdminVehicleSchema,
@@ -74,6 +85,73 @@ import {
 export const adminRouter = Router();
 
 adminRouter.use(requireAuth);
+adminRouter.get(
+  "/reports/vehicles",
+  authorizePermission("finance.view", ROLES.ADMIN),
+  validate({ query: performanceQuery }),
+  vehiclePerformance
+);
+adminRouter.get(
+  "/operations/queue",
+  authorizePermission("rentals.view", ROLES.ADMIN),
+  validate({ query: operations.queueSchema }),
+  operations.queue
+);
+adminRouter.post(
+  "/rentals/:id/no-show",
+  authorizePermission("rentals.manage", ROLES.ADMIN),
+  validate({ params: rentalIdParamSchema, body: operations.noShowSchema }),
+  operations.noShow
+);
+adminRouter.post(
+  "/rentals/:id/replacement",
+  authorizePermission("rentals.manage", ROLES.ADMIN),
+  validate({ params: rentalIdParamSchema, body: operations.replacementSchema }),
+  operations.propose
+);
+adminRouter.post(
+  "/rentals/:id/operations/:operationId/resolve",
+  authorizePermission("rentals.manage", ROLES.ADMIN),
+  validate({ params: operations.operationParams, body: operations.reasonSchema }),
+  operations.resolve
+);
+
+adminRouter.get(
+  "/operations/calendar",
+  authorizePermission("rentals.view", ROLES.ADMIN),
+  validate({ query: scheduleQuerySchema }),
+  schedule.calendar
+);
+adminRouter.get(
+  "/operations/resources",
+  authorizePermission("rentals.view", ROLES.ADMIN),
+  validate({ query: resourceQuerySchema }),
+  schedule.resources
+);
+adminRouter.post(
+  "/operations/check",
+  authorizePermission("rentals.view", ROLES.ADMIN),
+  validate({ body: conflictCheckSchema }),
+  schedule.check
+);
+adminRouter.post(
+  "/operations/maintenance",
+  authorizePermission("vehicles.review", ROLES.ADMIN),
+  validate({ body: maintenanceSchema }),
+  schedule.createBlock
+);
+adminRouter.patch(
+  "/operations/maintenance/:id",
+  authorizePermission("vehicles.review", ROLES.ADMIN),
+  validate({ params: idParamSchema, body: maintenanceUpdateSchema }),
+  schedule.updateBlock
+);
+adminRouter.delete(
+  "/operations/maintenance/:id",
+  authorizePermission("vehicles.review", ROLES.ADMIN),
+  validate({ params: idParamSchema }),
+  schedule.deleteBlock
+);
 
 adminRouter.get("/dashboard", authorizePermission("dashboard.view", ROLES.ADMIN), controller.dashboard);
 

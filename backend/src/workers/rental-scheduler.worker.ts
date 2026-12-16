@@ -2,6 +2,7 @@ import { env } from "../config/env";
 import { prisma } from "../config/prisma";
 import { withDistributedLock } from "../config/redis";
 import { notifyRental } from "../realtime/socket";
+import { processOperationDeadlines } from "../modules/rentals/rental-operations.service";
 
 let running = false;
 
@@ -17,7 +18,7 @@ export async function processRentalScheduleTick(now = new Date()) {
   for (const rental of expiredRentals) {
     const changed = await prisma.$transaction(async (tx) => {
       const res = await tx.rentalBooking.updateMany({
-        where: { id: rental.id, status: "PENDING_PAYMENT" },
+        where: { id: rental.id, status: "PENDING_PAYMENT", paymentExpiresAt: { lt: now } },
         data: { status: "EXPIRED", cancelledAt: now, cancelReason: "Het han thanh toan coc" }
       });
       if (!res.count) return false;
@@ -51,7 +52,7 @@ export async function processRentalScheduleTick(now = new Date()) {
   for (const rental of overdueRentals) {
     const changed = await prisma.$transaction(async (tx) => {
       const res = await tx.rentalBooking.updateMany({
-        where: { id: rental.id, status: "IN_RENTAL" },
+        where: { id: rental.id, status: "IN_RENTAL", returnAt: { lt: overdueCutoff } },
         data: { status: "OVERDUE" }
       });
       if (!res.count) return false;
@@ -68,7 +69,8 @@ export async function processRentalScheduleTick(now = new Date()) {
     if (changed) await notifyRental(rental.id, "rental.status.changed");
   }
 
-  return { expired: expiredRentals.length, overdue: overdueRentals.length };
+  const operations = await processOperationDeadlines(now);
+  return { expired: expiredRentals.length, overdue: overdueRentals.length, operations };
 }
 
 async function tick() {

@@ -12,9 +12,9 @@ import {
   type ProviderTransactionInput
 } from "./payment.service";
 
-type ProviderResponse = ProviderTransactionInput[] | { transactions: ProviderTransactionInput[] };
+import { providerRows } from "./provider-rows";
 
-async function fetchProviderTransactions(from: Date, to: Date) {
+export async function fetchProviderTransactions(from: Date, to: Date): Promise<ProviderTransactionInput[]> {
   if (!env.vietQrReconciliationUrl) return [];
   const url = new URL(env.vietQrReconciliationUrl);
   url.searchParams.set("from", from.toISOString());
@@ -26,10 +26,7 @@ async function fetchProviderTransactions(from: Date, to: Date) {
     signal: AbortSignal.timeout(15_000)
   });
   if (!response.ok) throw new Error(`Provider reconciliation returned HTTP ${response.status}`);
-  const payload = (await response.json()) as ProviderResponse;
-  const transactions = Array.isArray(payload) ? payload : payload.transactions;
-  if (!Array.isArray(transactions)) throw new Error("Provider reconciliation payload is invalid");
-  return transactions;
+  return providerRows(await response.json());
 }
 
 async function expirePendingPayments(now: Date) {
