@@ -1,18 +1,11 @@
+import { ratingText } from "../types";
+import { CancellationPolicy } from "./customer/CancellationPolicy";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { AddressInput } from "./AddressInput";
 import { Feedback } from "./LiveUI";
 import { useResource } from "../services/live";
 import { resolveVehicleGallery } from "../services/vehicleMedia";
 import { money, type AvailableDriver, type Point, type RentalQuote, type Vehicle } from "../types";
-
-const DEFAULT_AMENITIES = [
-  { icon: "roofing", label: "Cửa sổ trời đôi Panorama" },
-  { icon: "spa", label: "Ghế massage & làm mát" },
-  { icon: "speaker", label: "Âm thanh Bose 12 loa vòm" },
-  { icon: "tv", label: "Màn hình trần 17.3 inch" },
-  { icon: "battery_charging_full", label: "Sạc không dây đa cổng" },
-  { icon: "visibility", label: "Camera 360 & Điểm mù" }
-];
 
 type CustomerVehicleDetailViewProps = {
   detail: Vehicle | null | undefined;
@@ -28,8 +21,6 @@ type CustomerVehicleDetailViewProps = {
   endAt: string;
   onChangeStartAt: (v: string) => void;
   onChangeEndAt: (v: string) => void;
-  deliveryOriginPoint: Point | null;
-  onChangeDeliveryOriginPoint: (p: Point | null) => void;
   deliveryPoint: Point | null;
   onChangeDeliveryPoint: (p: Point) => void;
   promotionCode: string;
@@ -241,26 +232,15 @@ export function CustomerVehicleDetailView({
   const startFormatted = formatViDateTime(startAt);
   const endFormatted = formatViDateTime(endAt);
 
-  const estBase = quote ? quote.baseRentalFee : Math.round(Number(detail.dailyRate) * durationDays);
-  const estDriverFee = quote
-    ? quote.driverFee
-    : rentalMode === "WITH_DRIVER"
-      ? Math.round(Number(detail.driverDailyRate || 500_000) * durationDays)
-      : 0;
-  const estDelivery = quote ? quote.deliveryFee : 0;
-  const estDeliveryKm = quote ? quote.deliveryDistanceKm : 0;
-  const estInsurance = quote ? quote.tripInsuranceFee : includeInsurance ? 120_000 : 0;
-  const estDiscount = quote ? quote.discountAmount : 0;
-  const estVat = quote
-    ? quote.vatAmount
-    : Math.round((estBase + estDriverFee + estDelivery + estInsurance - estDiscount) * 0.08);
-  const estRentalTotal = quote
-    ? quote.estimatedRentalTotal
-    : estBase + estDriverFee + estDelivery + estInsurance - estDiscount + estVat;
-  const securityDeposit = quote
-    ? quote.securityDepositAmount
-    : Number(detail.securityDepositAmount || 15_000_000);
-  const totalPhase1 = estRentalTotal + securityDeposit;
+  const estBase = quote?.baseRentalFee ?? 0;
+  const estDriverFee = quote?.driverFee ?? 0;
+  const estDelivery = quote?.deliveryFee ?? 0;
+  const estDeliveryKm = quote?.deliveryDistanceKm ?? 0;
+  const estInsurance = quote?.tripInsuranceFee ?? 0;
+  const estDiscount = quote?.discountAmount ?? 0;
+  const estVat = quote?.vatAmount ?? 0;
+  const securityDeposit = quote?.securityDepositAmount ?? 0;
+  const totalPhase1 = (quote?.estimatedRentalTotal ?? 0) + securityDeposit;
 
   return (
     <div className="w-full max-w-7xl mx-auto px-4 lg:px-10 py-6 space-y-8 bg-surface">
@@ -333,7 +313,7 @@ export function CustomerVehicleDetailView({
               <div className="absolute top-4 left-4 flex flex-wrap gap-2">
                 <span className="px-3 py-1.5 rounded-full bg-surface-container-lowest/90 backdrop-blur-md font-label-sm text-label-sm text-secondary font-bold flex items-center gap-1.5 shadow-sm">
                   <span className="w-2 h-2 rounded-full bg-secondary" />
-                  {detail.ownershipType === "PLATFORM" ? "GoRent PLATFORM" : "ĐỐI TÁC VERIFIED"}
+                  {detail.ownershipType === "PLATFORM" ? "Xe công ty" : "Xe đối tác"}
                 </span>
                 <span className="px-3 py-1.5 rounded-full bg-primary/80 backdrop-blur-md font-label-sm text-label-sm text-on-primary flex items-center gap-1.5 shadow-sm">
                   <span className="material-symbols-outlined text-[16px] text-secondary-fixed">
@@ -384,31 +364,28 @@ export function CustomerVehicleDetailView({
                   {detail.brand} {detail.model} ({detail.year})
                 </h1>
                 <p className="font-body-md text-body-md text-on-surface-variant mt-1">
-                  {detail.description ||
-                    `${detail.vehicleType.name} sang trọng • Biển số ${detail.plateNumber} • Tối ưu trải nghiệm thương gia & đại gia đình`}
+                  {detail.description || `${detail.vehicleType.name} • Biển số ${detail.plateNumber}`}
                 </p>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-4 pt-1">
               <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary-fixed/50 text-on-secondary-fixed font-label-md text-label-md">
                 <span className="material-symbols-outlined ms-fill text-[18px] text-secondary">star</span>
-                <span className="font-bold">{Number(detail.ratingAvg || 4.95).toFixed(2)}</span>
-                <span className="text-on-surface-variant font-normal">
-                  ({detail.totalRentals || 210} chuyến hoàn tất)
+                <span className="font-bold">
+                  {detail._count?.ratings ? Number(detail.ratingAvg).toFixed(2) : "Chưa có đánh giá"}
                 </span>
-              </div>
-              <div className="flex items-center gap-1.5 text-on-surface-variant font-body-sm text-body-sm">
-                <span className="material-symbols-outlined text-[18px] text-secondary">verified</span>
-                <span>Được bảo dưỡng định kỳ chính hãng {detail.brand}</span>
-              </div>
-              <div className="flex items-center gap-1.5 text-on-surface-variant font-body-sm text-body-sm">
-                <span className="material-symbols-outlined text-[18px] text-secondary">clean_hands</span>
-                <span>Khử khuẩn nano bạc trước mỗi chuyến</span>
+                <span className="text-on-surface-variant font-normal">
+                  ({detail.totalRentals ?? 0} chuyến hoàn tất)
+                </span>
               </div>
             </div>
           </section>
 
-          {/* Technical Specification Matrix Cards */}
+          {detail.owner && (
+            <p className="text-sm break-words">
+              Chủ xe · {detail.owner.businessName || detail.owner.user?.fullName} · {ratingText(detail.owner)}
+            </p>
+          )}
           <section className="space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="font-title-lg text-title-lg text-on-surface">Thông số kỹ thuật vận hành</h2>
@@ -460,7 +437,7 @@ export function CustomerVehicleDetailView({
                     Năm sản xuất &amp; Màu
                   </span>
                   <span className="font-title-md text-title-md text-on-surface font-semibold">
-                    Đời {detail.year} • {detail.color || "Đen ánh kim"}
+                    Đời {detail.year} • {detail.color || "Chưa cập nhật màu"}
                   </span>
                   <span className="block font-body-sm text-body-sm text-on-surface-variant">
                     Hạng {detail.vehicleType.requiredLicenseClass}
@@ -500,7 +477,7 @@ export function CustomerVehicleDetailView({
                     Giới hạn di chuyển
                   </span>
                   <span className="font-title-md text-title-md text-on-surface font-semibold">
-                    {detail.dailyKmLimit ?? 350} km / ngày
+                    {detail.dailyKmLimit == null ? "Chưa cập nhật" : `${detail.dailyKmLimit} km / ngày`}
                   </span>
                   <span className="block font-body-sm text-body-sm text-on-surface-variant">
                     Thoải mái xuyên tỉnh
@@ -516,10 +493,12 @@ export function CustomerVehicleDetailView({
                     Phụ phí vượt hạn
                   </span>
                   <span className="font-title-md text-title-md text-on-surface font-semibold">
-                    {money(detail.overageFeePerKm || 4000)} / km
+                    {detail.overageFeePerKm == null
+                      ? "Chưa cập nhật"
+                      : `${money(detail.overageFeePerKm)} / km`}
                   </span>
                   <span className="block font-body-sm text-body-sm text-on-surface-variant">
-                    Tính theo đối soát GPS
+                    Tính theo đối soát vị trí (GPS)
                   </span>
                 </div>
               </div>
@@ -531,14 +510,13 @@ export function CustomerVehicleDetailView({
             <h2 className="font-title-lg text-title-lg text-on-surface">Tiện nghi thương gia nổi bật</h2>
             <div className="p-6 rounded-2xl bg-surface-container-lowest shadow-sm">
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-y-4 gap-x-6">
-                {DEFAULT_AMENITIES.map((a, idx) => (
-                  <div key={a.label} className="flex items-center gap-3">
+                {!detail.features?.length && <p>Chưa cập nhật tiện ích.</p>}
+                {detail.features?.map((feature, idx) => (
+                  <div key={idx} className="flex items-center gap-3">
                     <span className="w-8 h-8 rounded-lg bg-surface-container flex items-center justify-center text-secondary shrink-0">
-                      <span className="material-symbols-outlined text-[20px]">{a.icon}</span>
+                      <span className="material-symbols-outlined text-[20px]">check</span>
                     </span>
-                    <span className="font-body-md text-body-md text-on-surface">
-                      {detail.features?.[idx] || a.label}
-                    </span>
+                    <span className="font-body-md text-body-md text-on-surface">{feature}</span>
                   </div>
                 ))}
               </div>
@@ -645,141 +623,28 @@ export function CustomerVehicleDetailView({
               </h2>
             </div>
             <div className="p-6 rounded-2xl bg-surface-container-lowest shadow-sm space-y-4">
-              <div className="relative pl-6 space-y-6 before:content-[''] before:absolute before:left-2 before:top-2 before:bottom-2 before:w-0.5 before:bg-surface-container">
-                <div className="relative">
-                  <span className="absolute -left-[27px] top-1.5 w-3.5 h-3.5 rounded-full bg-secondary" />
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-                    <span className="font-title-md text-title-md text-on-surface font-semibold">
-                      Trước 48 giờ khởi hành
-                    </span>
-                    <span className="inline-flex px-2.5 py-0.5 rounded-full bg-surface-container font-label-sm text-label-sm text-secondary font-bold">
-                      Miễn phí 100%
-                    </span>
-                  </div>
-                  <p className="font-body-sm text-body-sm text-on-surface-variant mt-1">
-                    Hoàn trả toàn bộ 100% tiền cọc và chi phí đã thanh toán tự động về tài khoản nguồn trong 2
-                    giờ làm việc.
-                  </p>
-                </div>
-
-                <div className="relative">
-                  <span className="absolute -left-[27px] top-1.5 w-3.5 h-3.5 rounded-full bg-secondary-fixed-dim" />
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-                    <span className="font-title-md text-title-md text-on-surface font-semibold">
-                      Từ 24 giờ đến 48 giờ trước giờ nhận xe
-                    </span>
-                    <span className="inline-flex px-2.5 py-0.5 rounded-full bg-surface-container font-label-sm text-label-sm text-on-surface font-bold">
-                      Phí hủy 30% cọc
-                    </span>
-                  </div>
-                  <p className="font-body-sm text-body-sm text-on-surface-variant mt-1">
-                    Khách hàng chịu phí quản trị 30% trên số tiền cọc; 70% còn lại được hoàn trả tự động vào
-                    ví GoRent.
-                  </p>
-                </div>
-
-                <div className="relative">
-                  <span className="absolute -left-[27px] top-1.5 w-3.5 h-3.5 rounded-full bg-error" />
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-                    <span className="font-title-md text-title-md text-on-surface font-semibold">
-                      Trong vòng 24 giờ trước giờ nhận xe
-                    </span>
-                    <span className="inline-flex px-2.5 py-0.5 rounded-full bg-error-container font-label-sm text-label-sm text-error font-bold">
-                      Không hoàn tiền cọc
-                    </span>
-                  </div>
-                  <p className="font-body-sm text-body-sm text-on-surface-variant mt-1">
-                    Do xe đã được chuẩn bị, rửa xe và giữ lịch riêng cho quý khách, đơn hủy trong 24 giờ sẽ
-                    không áp dụng hoàn cọc.
-                  </p>
-                </div>
-              </div>
+              <CancellationPolicy />
             </div>
           </section>
 
-          {/* Customer Reviews */}
           <section className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="font-title-lg text-title-lg text-on-surface">
-                  Đánh giá thực tế từ khách thuê
-                </h2>
-                <p className="font-body-sm text-body-sm text-on-surface-variant">
-                  Tổng hợp đánh giá được xác thực sau khi hoàn thành chuyến đi
-                </p>
-              </div>
-              <span className="font-label-md text-label-md text-secondary flex items-center gap-1">
-                <span>Xem tất cả ({detail.totalRentals || 210})</span>
-                <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {[
-                {
-                  date: "08/10/2024",
-                  quote:
-                    '"Xe cực kỳ mới và thơm mùi tinh dầu tự nhiên. Cả đoàn 6 người đi Hồ Tràm ai cũng khen hàng ghế thương gia êm ái, cách âm vượt trội."',
-                  initials: "LN",
-                  name: "Lê Nhật Nam",
-                  role: "Khách doanh nghiệp VIP",
-                  avatarClass: "bg-primary text-on-primary"
-                },
-                {
-                  date: "28/09/2024",
-                  quote:
-                    '"Dịch vụ giao nhận xe tận nơi ở Quận 1 rất đúng giờ, nhân viên kiểm tra bàn giao xe bằng app chi tiết, không lo cọ quẹt phát sinh tranh cãi."',
-                  initials: "TM",
-                  name: "Trần Mai Anh",
-                  role: "Thuê xe gia đình",
-                  avatarClass: "bg-secondary text-on-secondary"
-                },
-                {
-                  date: "15/09/2024",
-                  quote:
-                    '"Xe sạch bóng từ trong ra ngoài. Động cơ êm ru bốc mượt trên cao tốc Long Thành - Dầu Giây. Sẽ tiếp tục ủng hộ GoRent cho chuyến tới."',
-                  initials: "HQ",
-                  name: "Hoàng Quốc Đạt",
-                  role: "Khách hàng thân thiết",
-                  avatarClass: "bg-surface-container-highest text-on-surface"
-                }
-              ].map((rev) => (
-                <div
-                  key={rev.name}
-                  className="p-5 rounded-2xl bg-surface-container-lowest shadow-sm flex flex-col justify-between space-y-4"
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div className="flex text-secondary text-[16px]">
-                        {[0, 1, 2, 3, 4].map((s) => (
-                          <span key={s} className="material-symbols-outlined ms-fill text-[16px]">
-                            star
-                          </span>
-                        ))}
-                      </div>
-                      <span className="font-label-sm text-label-sm text-on-surface-variant">{rev.date}</span>
-                    </div>
-                    <p className="font-body-md text-body-md text-on-surface leading-relaxed">{rev.quote}</p>
-                  </div>
-                  <div className="flex items-center gap-3 pt-2">
-                    <div
-                      className={`w-9 h-9 rounded-full flex items-center justify-center font-bold text-[13px] ${rev.avatarClass}`}
-                    >
-                      {rev.initials}
-                    </div>
-                    <div className="min-w-0">
-                      <h4 className="font-title-md text-body-md font-semibold text-on-surface truncate">
-                        {rev.name}
-                      </h4>
-                      <span className="font-label-sm text-label-sm text-on-surface-variant">{rev.role}</span>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
+            <h2 className="text-xl font-bold">Đánh giá của khách thuê</h2>
+            {!!detail._count?.ratings && (
+              <p>{detail._count.ratings} lượt đánh giá · Hiển thị tối đa 20 nhận xét mới nhất</p>
+            )}
+            {detail.ratings?.length ? (
+              detail.ratings.map((review) => (
+                <article key={review.id} className="rounded-xl bg-surface-container-lowest p-4">
+                  <strong>{review.vehicleScore}/5</strong> ·{" "}
+                  {new Date(review.createdAt).toLocaleDateString("vi-VN")}
+                  {review.comment && <p className="whitespace-pre-wrap break-words">{review.comment}</p>}
+                </article>
+              ))
+            ) : (
+              <p>Chưa có đánh giá cho xe này.</p>
+            )}
           </section>
         </div>
-
         {/* RIGHT COLUMN: 35% Sticky Booking Card (4 of 12 cols) */}
         <form onSubmit={onBook} className="lg:col-span-4 lg:sticky lg:top-24">
           <div
@@ -860,7 +725,7 @@ export function CustomerVehicleDetailView({
                         GoRent tự điều phối tài xế gần nhất
                       </span>
                       <span className="block text-[11px] text-on-surface-variant">
-                        Ưu tiên tài xế 5 sao rảnh lịch đúng giờ nhận xe
+                        Chọn tài xế còn trống lịch trong thời gian thuê
                       </span>
                     </div>
                   </label>
@@ -898,13 +763,13 @@ export function CustomerVehicleDetailView({
                             <span className="text-xs font-bold text-on-surface truncate">
                               {drv.user.fullName}
                             </span>
-                            <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-secondary shrink-0">
+                            <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-secondary flex-wrap">
                               <span className="material-symbols-outlined ms-fill text-[13px]">star</span>
-                              {Number(drv.ratingAvg || 4.9).toFixed(1)}
+                              {ratingText(drv)}
                             </span>
                           </div>
                           <span className="block text-[11px] text-on-surface-variant truncate">
-                            Bằng {drv.licenseClass} · {drv.experienceYears || 3} năm KN ·{" "}
+                            Bằng {drv.licenseClass} · {drv.experienceYears ?? 0} năm KN ·{" "}
                             {drv.totalRentals || 0} chuyến
                           </span>
                         </div>
@@ -1047,48 +912,50 @@ export function CustomerVehicleDetailView({
                       Giao xe tận nơi
                     </span>
                     <span className="block font-body-sm text-body-sm text-on-surface-variant truncate max-w-[175px]">
-                      {deliveryPoint?.address || "Khu vực Quận 1, TP. Hồ Chí Minh"}
+                      {deliveryPoint?.address || "Nhập địa chỉ nhận xe"}
                     </span>
                   </div>
                 </div>
                 <span className="font-label-md text-label-md text-on-surface font-bold">
-                  +{money(estDelivery)}
+                  {quote && pickupMethod === "DELIVERY" ? money(estDelivery) : "—"}
                 </span>
               </label>
 
               {pickupMethod === "DELIVERY" && (
                 <div className="pt-2 space-y-3 rounded-xl bg-surface-container-low p-3 border border-outline-variant/30">
-                  <p className="text-xs">?i?m xu?t ph?t: {detail.pickupAddress}</p>
+                  <p className="text-xs">Điểm xuất phát tại {detail.pickupAddress}</p>
                   <p className="text-xs text-on-surface-variant">
-                    Kho?ng c?ch ??c t?nh t? v? tr? b?i xe, ch?a ph?i tuy?n ???ng th?c t?. Nh?p t?a ?? n?u ??a
-                    ch? ch?a x?c ??nh ???c.
+                    Khoảng cách ước tính bằng 1,2 lần khoảng cách đường thẳng từ bãi xe. Nếu chỉ nhập địa chỉ,
+                    hệ thống dùng mốc khu vực. Hãy nhập tọa độ để xác định chính xác điểm giao.
                   </p>
 
                   <AddressInput
-                    label="2. Vị trí giao xe cho khách"
+                    label="Địa chỉ nhận xe"
                     value={deliveryPoint}
                     onChange={(pt) => {
                       onChangeDeliveryPoint(pt ?? { address: "" });
                     }}
-                    placeholder="Nhập địa chỉ giao xe (VD: Sân bay Tân Sơn Nhất, Quận 7...)"
+                    placeholder="Nhập địa chỉ giao xe hoặc tên địa điểm"
                     allowCoordinates
                     required
                   />
 
-                  <div className="rounded-lg bg-surface-container-lowest px-3 py-2 text-xs space-y-1">
-                    <div className="flex items-center justify-between text-on-surface-variant">
-                      <span>Khoảng cách 2 địa điểm</span>
-                      <strong className="text-on-surface font-mono">{estDeliveryKm} km</strong>
+                  {quote && (
+                    <div className="rounded-lg bg-surface-container-lowest px-3 py-2 text-xs space-y-1">
+                      <div className="flex items-center justify-between text-on-surface-variant">
+                        <span>Khoảng cách 2 địa điểm</span>
+                        <strong className="text-on-surface font-mono">{estDeliveryKm} km</strong>
+                      </div>
+                      <div className="flex items-center justify-between text-on-surface-variant">
+                        <span>Đơn giá giao xe</span>
+                        <strong className="text-on-surface">{money(detail.deliveryFeePerKm)}/km</strong>
+                      </div>
+                      <div className="flex items-center justify-between border-t border-outline-variant/20 pt-1 text-on-surface">
+                        <span className="font-semibold">Tiền giao xe ({estDeliveryKm} km)</span>
+                        <strong className="text-secondary font-bold">{money(estDelivery)}</strong>
+                      </div>
                     </div>
-                    <div className="flex items-center justify-between text-on-surface-variant">
-                      <span>Đơn giá giao xe</span>
-                      <strong className="text-on-surface">{money(detail.deliveryFeePerKm)}/km</strong>
-                    </div>
-                    <div className="flex items-center justify-between border-t border-outline-variant/20 pt-1 text-on-surface">
-                      <span className="font-semibold">Tiền giao xe ({estDeliveryKm} km)</span>
-                      <strong className="text-secondary font-bold">{money(estDelivery)}</strong>
-                    </div>
-                  </div>
+                  )}
                 </div>
               )}
             </div>
@@ -1100,7 +967,7 @@ export function CustomerVehicleDetailView({
                   type="text"
                   value={promotionCode}
                   onChange={(e) => onChangePromotionCode(e.target.value)}
-                  placeholder="Mã ưu đãi (VD: PRESTIGE10)"
+                  placeholder="Nhập mã ưu đãi"
                   className="flex-1 px-3 py-2 rounded-xl bg-surface-container-low text-xs text-on-surface"
                 />
                 <button
@@ -1121,14 +988,14 @@ export function CustomerVehicleDetailView({
                     onChange={(e) => onChangeIncludeInsurance(e.target.checked)}
                     className="accent-primary rounded"
                   />
-                  Bảo hiểm chuyến đi toàn diện MIC
+                  Bảo hiểm chuyến đi
                 </span>
-                <span className="font-semibold text-on-surface">{money(estInsurance)}</span>
+                <span className="font-semibold text-on-surface">{quote ? money(estInsurance) : "—"}</span>
               </label>
 
               <div className="grid grid-cols-3 gap-1.5 text-[11px]">
                 {[
-                  { id: "VIETQR" as const, label: "VietQR 24/7" },
+                  { id: "VIETQR" as const, label: "VietQR" },
                   { id: "WALLET" as const, label: "Ví GoRent" },
                   { id: "CASH" as const, label: "Tiền mặt" }
                 ].map((pm) => (
@@ -1148,86 +1015,97 @@ export function CustomerVehicleDetailView({
               </div>
             </div>
 
-            {/* Transparent Fee Breakdown Matrix */}
-            <div className="space-y-3 pt-2">
-              <span className="block font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
-                Chi tiết bóc tách chi phí
-              </span>
-              <div className="space-y-2 font-body-md text-body-md text-on-surface-variant">
-                <div className="flex items-center justify-between">
-                  <span>
-                    Đơn giá thuê ({quote ? quote.duration.billableDays : durationDays} ngày ×{" "}
-                    {money(detail.dailyRate)})
+            {quote ? (
+              <>
+                <div className="space-y-3 pt-2">
+                  <span className="block font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
+                    Chi tiết chi phí
                   </span>
-                  <span className="text-on-surface font-medium">{money(estBase)}</span>
-                </div>
-                {estDriverFee > 0 && (
-                  <div className="flex items-center justify-between">
-                    <span>Phí tài xế riêng kèm xe</span>
-                    <span className="text-on-surface font-medium">{money(estDriverFee)}</span>
-                  </div>
-                )}
-                {estDelivery > 0 && (
-                  <div className="flex items-center justify-between">
-                    <span>
-                      Phí giao xe tận nơi ({estDeliveryKm} km × {money(detail.deliveryFeePerKm)})
-                    </span>
-                    <span className="text-on-surface font-medium">{money(estDelivery)}</span>
-                  </div>
-                )}
-                {estDiscount > 0 && (
-                  <div className="flex items-center justify-between text-secondary">
-                    <div className="flex items-center gap-1">
-                      <span className="material-symbols-outlined text-[16px]">sell</span>
-                      <span>Mã ưu đãi ({promotionCode.toUpperCase() || "GORENTFIRST"})</span>
+                  <div className="space-y-2 font-body-md text-body-md text-on-surface-variant">
+                    <div className="flex items-center justify-between">
+                      <span>Tiền thuê xe</span>
+                      <span className="text-on-surface font-medium">{money(estBase)}</span>
                     </div>
-                    <span className="font-semibold">-{money(estDiscount)}</span>
+                    {quote.surchargeAmount > 0 && (
+                      <div className="flex justify-between">
+                        <span>Phụ phí</span>
+                        {money(quote.surchargeAmount)}
+                      </div>
+                    )}
+                    {quote.platformServiceFee > 0 && (
+                      <div className="flex justify-between">
+                        <span>Phí dịch vụ</span>
+                        {money(quote.platformServiceFee)}
+                      </div>
+                    )}
+                    {estDriverFee > 0 && (
+                      <div className="flex items-center justify-between">
+                        <span>Phí tài xế riêng kèm xe</span>
+                        <span className="text-on-surface font-medium">{money(estDriverFee)}</span>
+                      </div>
+                    )}
+                    {estDelivery > 0 && (
+                      <div className="flex items-center justify-between">
+                        <span>
+                          Phí giao xe tận nơi ({estDeliveryKm} km × {money(detail.deliveryFeePerKm)})
+                        </span>
+                        <span className="text-on-surface font-medium">{money(estDelivery)}</span>
+                      </div>
+                    )}
+                    {estDiscount > 0 && (
+                      <div className="flex items-center justify-between text-secondary">
+                        <div className="flex items-center gap-1">
+                          <span className="material-symbols-outlined text-[16px]">sell</span>
+                          <span>Mã ưu đãi ({promotionCode.toUpperCase()})</span>
+                        </div>
+                        <span className="font-semibold">-{money(estDiscount)}</span>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between">
+                      <span>Thuế giá trị gia tăng (VAT)</span>
+                      <span className="text-on-surface font-medium">{money(estVat)}</span>
+                    </div>
                   </div>
-                )}
-                <div className="flex items-center justify-between">
-                  <span>Thuế giá trị gia tăng (VAT 8%)</span>
-                  <span className="text-on-surface font-medium">{money(estVat)}</span>
-                </div>
-              </div>
 
-              {/* Distinct Security Deposit Box */}
-              <div className="p-3.5 rounded-xl bg-surface-container space-y-1">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5">
-                    <span className="material-symbols-outlined text-secondary text-[18px]">lock</span>
-                    <span className="font-title-md text-body-md text-on-surface font-semibold">
-                      Tiền cọc đảm bảo trách nhiệm
-                    </span>
+                  {/* Distinct Security Deposit Box */}
+                  <div className="p-3.5 rounded-xl bg-surface-container space-y-1">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-1.5">
+                        <span className="material-symbols-outlined text-secondary text-[18px]">lock</span>
+                        <span className="font-title-md text-body-md text-on-surface font-semibold">
+                          Tiền cọc đảm bảo trách nhiệm
+                        </span>
+                      </div>
+                      <span className="font-title-md text-title-md text-on-surface font-bold">
+                        {money(securityDeposit)}
+                      </span>
+                    </div>
+                    <p className="font-body-sm text-[12px] text-on-surface-variant leading-relaxed">
+                      Tiền cọc được đối soát sau khi trả xe.
+                    </p>
                   </div>
-                  <span className="font-title-md text-title-md text-on-surface font-bold">
-                    {money(securityDeposit)}
-                  </span>
-                </div>
-                <p className="font-body-sm text-[12px] text-on-surface-variant leading-relaxed">
-                  Hoàn trả 100% tự động vào ví hoặc tài khoản ngân hàng sau khi bàn giao xe và đối soát xăng
-                  xe / biên bản phạt nguội.
-                </p>
-              </div>
 
-              {/* Total Payment Phase 1 */}
-              <div className="p-4 rounded-xl bg-surface-container-high space-y-1">
-                <div className="flex items-baseline justify-between gap-2">
-                  <div>
-                    <span className="block font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
-                      Tổng thanh toán đợt 1
-                    </span>
-                    <span className="font-body-sm text-[12px] text-secondary font-medium">
-                      (Đã gồm {money(securityDeposit)} cọc hoàn lại)
-                    </span>
+                  {/* Total Payment Phase 1 */}
+                  <div className="p-4 rounded-xl bg-surface-container-high space-y-1">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <div>
+                        <span className="block font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
+                          Tổng tiền thuê và cọc
+                        </span>
+                        <span className="font-body-sm text-[12px] text-secondary font-medium">
+                          (Đã gồm {money(securityDeposit)} cọc hoàn lại)
+                        </span>
+                      </div>
+                      <span className="font-headline-sm text-headline-sm text-on-surface font-bold">
+                        {money(totalPhase1)}
+                      </span>
+                    </div>
                   </div>
-                  <span className="font-headline-sm text-headline-sm text-on-surface font-bold">
-                    {money(totalPhase1)}
-                  </span>
                 </div>
-              </div>
-            </div>
-
-            {/* KYC Requirement Warning */}
+              </>
+            ) : (
+              <p>{quoteBusy ? "Đang cập nhật báo giá…" : "Cần báo giá hợp lệ để đặt xe."}</p>
+            )}
             <div className="p-3 rounded-xl bg-secondary-fixed/30 flex items-start gap-2.5">
               <span className="material-symbols-outlined text-secondary text-[18px] shrink-0 mt-0.5">
                 badge
@@ -1235,8 +1113,8 @@ export function CustomerVehicleDetailView({
               <div className="font-body-sm text-body-sm text-on-surface">
                 <span>
                   {rentalMode === "WITH_DRIVER"
-                    ? "Thuê kèm tài xế riêng — chỉ cần CCCD gắn chip (Đã KYC), không yêu cầu bằng lái."
-                    : `Yêu cầu Bằng lái xe ${detail.vehicleType.requiredLicenseClass} & CCCD gắn chip (Đã KYC).`}
+                    ? "Thuê kèm tài xế riêng — chỉ cần CCCD gắn chip đã xác minh (KYC), không yêu cầu bằng lái."
+                    : `Yêu cầu Bằng lái xe ${detail.vehicleType.requiredLicenseClass} & CCCD gắn chip đã xác minh (KYC).`}
                 </span>
                 {onOpenKyc && (
                   <button
@@ -1244,7 +1122,7 @@ export function CustomerVehicleDetailView({
                     onClick={onOpenKyc}
                     className="inline-block font-semibold text-secondary hover:underline ml-1 cursor-pointer"
                   >
-                    Kiểm tra trạng thái KYC
+                    Kiểm tra trạng thái xác minh (KYC)
                   </button>
                 )}
               </div>
@@ -1254,7 +1132,7 @@ export function CustomerVehicleDetailView({
             <div className="space-y-3">
               <button
                 type="submit"
-                disabled={bookBusy}
+                disabled={bookBusy || quoteBusy || !quote}
                 className="w-full py-4 px-6 rounded-2xl bg-primary hover:bg-inverse-surface transition-all duration-300 shadow-xl flex items-center justify-center gap-3 group cursor-pointer disabled:opacity-60"
               >
                 <span className="font-title-lg text-title-lg text-secondary-fixed font-bold tracking-tight">
@@ -1269,7 +1147,7 @@ export function CustomerVehicleDetailView({
               <div className="flex items-center justify-between text-on-surface-variant font-label-sm text-label-sm pt-1 px-1">
                 <div className="flex items-center gap-1.5">
                   <span className="material-symbols-outlined text-[16px] text-secondary">history</span>
-                  <span>Hoàn cọc trong 24h</span>
+                  <span>Xem phí trước khi hủy</span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <span className="material-symbols-outlined text-[16px] text-secondary">support_agent</span>

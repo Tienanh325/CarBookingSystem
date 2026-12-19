@@ -1,3 +1,4 @@
+import { ratingText } from "../types";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { Feedback } from "../components/LiveUI";
@@ -501,8 +502,8 @@ export function ProfilePage() {
                       Hồ sơ Chủ xe Đối tác (P2P)
                     </h2>
                     <p className="font-body-sm text-body-sm text-on-surface-variant">
-                      ★ {Number(profile.data.ownerProfile.ratingAvg).toFixed(1)} ·{" "}
-                      {profile.data.ownerProfile.totalRentals} chuyến
+                      {ratingText(profile.data.ownerProfile)} · {profile.data.ownerProfile.totalRentals}{" "}
+                      chuyến
                     </p>
                   </div>
                 </div>
@@ -571,8 +572,8 @@ export function ProfilePage() {
                     <p className="font-body-sm text-body-sm text-on-surface-variant">
                       {labels[profile.data.driverProfile.employmentType] ??
                         profile.data.driverProfile.employmentType}{" "}
-                      · ★ {Number(profile.data.driverProfile.ratingAvg).toFixed(1)} ·{" "}
-                      {profile.data.driverProfile.totalRentals} chuyến
+                      · {ratingText(profile.data.driverProfile)} · {profile.data.driverProfile.totalRentals}{" "}
+                      chuyến
                     </p>
                   </div>
                 </div>
@@ -630,7 +631,7 @@ export function ProfilePage() {
                 </div>
                 <div>
                   <h2 className="font-title-lg text-title-lg text-on-surface font-bold">
-                    Hồ sơ Khách thuê & KYC
+                    Hồ sơ và xác minh khách thuê (KYC)
                   </h2>
                   <p className="font-body-sm text-body-sm text-on-surface-variant">
                     Điểm tín nhiệm: ★ {Number(profile.data?.customerProfile?.ratingAvg ?? 5).toFixed(1)}
@@ -638,10 +639,11 @@ export function ProfilePage() {
                 </div>
               </div>
               <p className="font-body-sm text-body-sm text-on-surface-variant">
-                Quản lý giấy tờ định danh eKYC (CCCD gắn chip, GPLX) và số dư ví ký quỹ tại cổng Thuê xe.
+                Quản lý giấy tờ định danh điện tử (eKYC) (CCCD gắn chip, GPLX) và số dư ví ký quỹ tại cổng
+                Thuê xe.
               </p>
               <Link to="/customer" className="secondary-button">
-                Mở cổng Thuê xe & KYC
+                Mở trang thuê xe và xác minh (KYC)
               </Link>
             </section>
           )}
@@ -657,7 +659,7 @@ export function ProfilePage() {
                     Quyền hạn Vận hành & Quản trị
                   </h2>
                   <p className="font-body-sm text-body-sm text-on-surface-variant">
-                    {(user?.permissions ?? []).length} quyền API được cấp theo phân quyền RBAC.
+                    {(user?.permissions ?? []).length} quyền truy cập theo vai trò (RBAC).
                   </p>
                 </div>
               </div>

@@ -6,6 +6,7 @@ const { notifyRentalMock, prismaMock, settleCancelledRentalPaymentMock, txMock }
     auditLog: { create: vi.fn() },
     driverProfile: { update: vi.fn() },
     promotionUsage: { deleteMany: vi.fn() },
+    rentalLeg: { count: vi.fn().mockResolvedValue(0) },
     rentalBooking: {
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       findUnique: vi.fn(),
@@ -87,6 +88,15 @@ describe("admin rental cancellation", () => {
     });
     expect(notifyRentalMock).toHaveBeenCalledWith(rentalId, "rental.status.changed");
     expect(result).toMatchObject({ id: rentalId, status: RentalStatus.CANCELLED_BY_SYSTEM });
+  });
+
+  it("5.5 rejects cancellation that bypasses leg settlement", async () => {
+    txMock.rentalBooking.findUnique.mockResolvedValue({ id: rentalId, status: RentalStatus.IN_RENTAL });
+    txMock.rentalLeg.count.mockResolvedValueOnce(2);
+    await expect(cancelRental(rentalId, reason, actorId)).rejects.toMatchObject({
+      code: "LEGS_REQUIRE_SETTLEMENT"
+    });
+    expect(settleCancelledRentalPaymentMock).not.toHaveBeenCalled();
   });
 
   it.each([

@@ -1,6 +1,7 @@
+import { queueRentalPdfs } from "./rental-pdf-queue";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/prisma";
-import { emitToRental, emitToUser } from "../../realtime/socket";
+import { emitRentalUpdate } from "../../realtime/socket";
 import { ApiError } from "../../utils/api-error";
 import type { RoleName } from "../../utils/roles";
 import { documentHash, documentNotice, type DocumentSection } from "./rental-documents.format";
@@ -51,12 +52,7 @@ const canIssue = (rental: Rental, actor: Actor) =>
   rental.customerId === actor.userId ||
   rental.owner?.userId === actor.userId;
 function publish(rental: Rental) {
-  const payload = { rentalId: rental.id };
-  emitToRental(rental.id, "rental.documents.updated", payload);
-  for (const id of new Set(
-    [rental.customerId, rental.owner?.userId, rental.driver?.userId].filter((id): id is string => !!id)
-  ))
-    emitToUser(id, "rental.documents.updated", payload);
+  emitRentalUpdate(rental, "rental.documents.updated", { rentalId: rental.id });
 }
 function contractSections(rental: Rental): DocumentSection[] {
   const ownCar = rental.customerVehicleInfo as { modelName?: string; licensePlate?: string } | null;
@@ -120,15 +116,42 @@ function contractSections(rental: Rental): DocumentSection[] {
       "Thời gian miễn phí trễ trả":
         pricing?.lateGraceMinutes == null ? "Chưa lưu trong đơn" : `${pricing.lateGraceMinutes} phút`,
       "Gia hạn":
-        "Số tiền gia hạn được báo riêng trước khi khách gửi yêu cầu; chỉ phụ lục đã duyệt được đưa vào hồ sơ."
+        "Số tiền gia hạn được báo riêng trước khi khách gửi yêu cầu. Chỉ phụ lục đã duyệt được đưa vào hồ sơ."
     }),
     section("Phạm vi bản lưu", {
       "Nội dung":
-        "Bản này lưu thông tin đơn tại thời điểm lập. Gia hạn, biên bản giao/nhận và thanh toán cập nhật ở các chứng từ đính kèm; không ghi đè nội dung hợp đồng đã lưu.",
+        "Bản này lưu thông tin đơn tại thời điểm lập. Gia hạn, biên bản giao/nhận và thanh toán cập nhật ở các chứng từ đính kèm và không ghi đè nội dung hợp đồng đã lưu.",
       "Xác nhận": "Khách xác nhận đã đọc đúng bản lưu này. Đây chưa phải chữ ký số hoặc xác nhận thanh toán.",
       "Lưu ý": documentNotice
     })
   ];
+}
+
+async function saveContract(tx: Prisma.TransactionClient, rental: Rental, issuedById: string | null) {
+  const issuedAt = new Date();
+  const snapshot = {
+    templateVersion: 1,
+    bookingCode: rental.bookingCode,
+    issuedAt: issuedAt.toISOString(),
+    sections: contractSections(rental)
+  };
+  const contract = await tx.rentalContract.create({
+    data: {
+      rentalId: rental.id,
+      issuedById,
+      issuedAt,
+      snapshot: snapshot as Prisma.InputJsonValue,
+      contentHash: documentHash(snapshot)
+    }
+  });
+  await queueRentalPdfs(tx, rental.id, "contract", "bundle");
+  return contract;
+}
+
+// Call only after the booking has been created or locked for confirmation.
+export async function issueConfirmedContractTx(tx: Prisma.TransactionClient, rentalId: string) {
+  const rental = await tx.rentalBooking.findUniqueOrThrow({ where: { id: rentalId }, include });
+  if (!rental.contract && allowedStatuses.has(rental.status)) await saveContract(tx, rental, null);
 }
 
 export async function issueContract(rentalId: string, actor: Actor) {
@@ -151,22 +174,7 @@ export async function issueContract(rentalId: string, actor: Actor) {
           "CONTRACT_INVALID_STATUS",
           "Chỉ lập hợp đồng cho đơn đã được xác nhận và chưa hủy"
         );
-      const issuedAt = new Date();
-      const snapshot = {
-        templateVersion: 1,
-        bookingCode: rental.bookingCode,
-        issuedAt: issuedAt.toISOString(),
-        sections: contractSections(rental)
-      };
-      const contract = await tx.rentalContract.create({
-        data: {
-          rentalId,
-          issuedById: actor.userId,
-          issuedAt,
-          snapshot: snapshot as Prisma.InputJsonValue,
-          contentHash: documentHash(snapshot)
-        }
-      });
+      const contract = await saveContract(tx, rental, actor.userId);
       return { rental, contract, changed: true };
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted }
@@ -190,7 +198,7 @@ export async function acknowledgeContract(rentalId: string, actor: Actor, conten
         throw new ApiError(
           409,
           "CONTRACT_VERSION_MISMATCH",
-          "Nội dung không khớp; vui lòng tải lại hợp đồng"
+          "Nội dung không khớp. Vui lòng tải lại hợp đồng"
         );
       if (contract.acknowledgedAt) return { rental, contract, changed: false };
       if (!allowedStatuses.has(rental.status))
@@ -203,6 +211,7 @@ export async function acknowledgeContract(rentalId: string, actor: Actor, conten
         where: { id: contract.id },
         data: { acknowledgedAt: new Date(), acknowledgedById: actor.userId }
       });
+      await queueRentalPdfs(tx, rentalId, "contract", "bundle");
       return { rental, contract: updated, changed: true };
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted }
@@ -219,7 +228,7 @@ export async function rentalDocuments(rentalId: string, actor: Actor) {
       const [inspections, extensions, payments, invoice, charges, operations] = await Promise.all([
         tx.rentalInspection.findMany({
           where: { rentalId },
-          include: { photos: true, inspector: { select: contact } },
+          include: { photos: { orderBy: { id: "asc" } }, inspector: { select: contact } },
           orderBy: { createdAt: "asc" }
         }),
         tx.rentalExtension.findMany({
@@ -239,8 +248,29 @@ export async function rentalDocuments(rentalId: string, actor: Actor) {
           "Thời điểm hoàn tất": time(rental.completedAt)
         })
       ];
+      const legs = await tx.rentalLeg.findMany({ where: { rentalId }, orderBy: { sequence: "asc" } });
+      for (const leg of legs)
+        sections.push(
+          section("Chặng " + leg.sequence + " · " + leg.vehicleLabel, {
+            "Bắt đầu": time(leg.startAt),
+            "Kết thúc": leg.endAt ? time(leg.endAt) : "Đang sử dụng",
+            "Đồng hồ": leg.startKm + " km" + (leg.endKm == null ? "" : " → " + leg.endKm + " km"),
+            "Nhiên liệu hoặc pin":
+              leg.startFuel + "%" + (leg.endFuel == null ? "" : " → " + leg.endFuel + "%"),
+            "Tiền thuê": leg.rentalAmount == null ? "Chờ quyết toán" : money(leg.rentalAmount),
+            "Phát sinh": leg.extraAmount == null ? "Chờ quyết toán" : money(leg.extraAmount),
+            "Tổng chặng":
+              leg.rentalAmount == null
+                ? "Chờ quyết toán"
+                : money(Number(leg.rentalAmount) + Number(leg.extraAmount))
+          })
+        );
       for (const operation of operations) {
-        const payload = operation.payload as { oldVehicle?: string; newVehicle?: string };
+        const payload = operation.payload as {
+          oldVehicle?: string;
+          newVehicle?: string;
+          handover?: { location: string };
+        };
         sections.push(
           section(
             operation.kind === "VEHICLE_CHANGE" ? "Phụ lục đề nghị đổi xe" : "Xử lý ngoại lệ vận hành",
@@ -254,10 +284,11 @@ export async function rentalDocuments(rentalId: string, actor: Actor) {
               "Kết quả": operation.resolution ?? "Chưa có ghi chú",
               ...(operation.kind === "VEHICLE_CHANGE"
                 ? {
+                    ...(payload.handover ? { "Điểm đổi xe": payload.handover.location } : {}),
                     "Xe cũ": payload.oldVehicle ?? "",
                     "Xe đề nghị": payload.newVehicle ?? "",
                     "Chính sách":
-                      "Giữ nguyên giá, tiền giữ và điểm giao nhận. Chỉ có hiệu lực khi APPROVED; bản hợp đồng gốc được giữ nguyên."
+                      "Giữ nguyên tổng giá thuê, tiền cọc và hợp đồng gốc. Chỉ đổi xe khi khách đồng ý."
                   }
                 : {})
             }
@@ -265,32 +296,59 @@ export async function rentalDocuments(rentalId: string, actor: Actor) {
         );
       }
       if (rental.contract) {
+        if (documentHash(rental.contract.snapshot) !== rental.contract.contentHash) {
+          throw new ApiError(
+            409,
+            "CONTRACT_VERSION_MISMATCH",
+            "Bản hợp đồng không khớp mã kiểm tra. Vui lòng liên hệ điều hành."
+          );
+        }
         const snapshot = rental.contract.snapshot as { sections: DocumentSection[] };
         sections.push(
-          section("Bản hợp đồng đã lưu", {
-            "Mã bản lưu": rental.contract.id,
-            "Phiên bản mẫu": String(rental.contract.version),
-            "Lập lúc": time(rental.contract.issuedAt),
-            "SHA-256": rental.contract.contentHash,
-            "Khách xác nhận đã đọc": time(rental.contract.acknowledgedAt)
-          }),
-          ...snapshot.sections
+          {
+            ...section("Bản hợp đồng đã lưu", {
+              "Cách lập": rental.contract.issuedById ? "Lập theo yêu cầu" : "Tự động khi xác nhận đơn",
+              "Mã bản lưu": rental.contract.id,
+              "Phiên bản mẫu": String(rental.contract.version),
+              "Lập lúc": time(rental.contract.issuedAt),
+              "SHA-256": rental.contract.contentHash,
+              "Khách xác nhận đã đọc": time(rental.contract.acknowledgedAt)
+            }),
+            kind: "contract"
+          },
+          ...snapshot.sections.map((item) => ({ ...item, kind: "contract" as const }))
         );
       } else sections.push(section("Hợp đồng", { "Tình trạng": "Chưa lập bản hợp đồng" }));
-      for (const inspection of inspections)
-        sections.push(
-          section(inspection.type === "CHECK_IN" ? "Biên bản giao xe" : "Biên bản nhận lại xe", {
+      const ownCar = rental.customerVehicleInfo as { modelName?: string; licensePlate?: string } | null;
+      const vehicle = rental.vehicle
+        ? [rental.vehicle.brand, rental.vehicle.model, "–", rental.vehicle.plateNumber].join(" ")
+        : [ownCar?.modelName, ownCar?.licensePlate].filter(Boolean).join(" – ") || "Chưa ghi nhận";
+      for (const inspection of inspections) {
+        const pickup = inspection.type === "CHECK_IN";
+        sections.push({
+          kind: pickup ? "handover" : "return",
+          ...section(inspection.type === "CHECK_IN" ? "Biên bản giao xe" : "Biên bản nhận lại xe", {
             "Mã biên bản": inspection.id,
+            "Khách thuê": rental.customer.fullName,
+            "Xe bàn giao": legs.length ? (pickup ? legs[0] : legs[legs.length - 1]).vehicleLabel : vehicle,
+            "Địa điểm theo đơn": pickup ? rental.pickupAddress : rental.returnAddress,
+            "Thời điểm thực tế": time(pickup ? rental.actualStartAt : rental.actualReturnAt),
             "Người lập": inspection.inspector.fullName,
+            ...(rental.driver ? { "Tài xế": rental.driver.user.fullName } : {}),
             "Lập lúc": time(inspection.createdAt),
             "Khách xác nhận": time(inspection.customerConfirmedAt),
             "Công-tơ-mét": `${inspection.odometerKm} km`,
-            "Nhiên liệu": `${inspection.fuelLevelPct}%`,
+            "Nhiên liệu hoặc pin": `${inspection.fuelLevelPct}%`,
             "Hiện trạng": inspection.conditionNotes ?? "Không ghi chú",
             "Ảnh đính kèm":
-              inspection.photos.map((photo) => `${photo.angle}: ${photo.fileUrl}`).join("\n") || "Chưa có ảnh"
+              inspection.photos
+                .map(
+                  (photo, index) => "Ảnh " + (index + 1) + " · mã " + photo.id + " (xem trong chi tiết đơn)"
+                )
+                .join("\n") || "Chưa có ảnh"
           })
-        );
+        });
+      }
       if (!inspections.some((item) => item.type === "CHECK_IN"))
         sections.push(section("Biên bản giao xe", { "Tình trạng": "Chưa có biên bản" }));
       if (!inspections.some((item) => item.type === "CHECK_OUT"))
@@ -333,24 +391,77 @@ export async function rentalDocuments(rentalId: string, actor: Actor) {
             "Nội dung": charge.description
           })
         );
-      if (invoice)
+      const fines = await tx.trafficFine.findMany({
+        where: { rentalId, status: { not: "VERIFY" } },
+        orderBy: { createdAt: "asc" }
+      });
+      const stages = {
+        NOTIFIED: "Chờ xác nhận",
+        APPEALED: "Đang khiếu nại",
+        ACCEPTED: "Chờ nộp",
+        PAYMENT_REVIEW: "Chờ đối soát",
+        SETTLED: "Đã đối soát",
+        DISMISSED: "Không truy thu",
+        VERIFY: "Chờ xác minh"
+      };
+      const parties: Record<string, string> = {
+        CUSTOMER: "Khách thuê",
+        OWNER: "Chủ xe",
+        DRIVER: "Tài xế",
+        PLATFORM: "GoRent",
+        AUTHORITY: "Đơn vị xử phạt"
+      };
+      for (const f of fines)
         sections.push(
-          section("Bảng tổng hợp quyết toán nội bộ", {
+          section("Phạt nguội sau chuyến · " + f.noticeNo, {
+            "Đơn vị phát hành": f.issuer,
+            "Biển số": f.plateNumber,
+            "Thời điểm": time(f.occurredAt),
+            "Địa điểm": f.location,
+            "Hành vi": f.violation,
+            "Trạng thái": stages[f.status],
+            "Bên chịu trách nhiệm": parties[f.responsible ?? ""] ?? "Không truy thu",
+            "Bên nhận": parties[f.payee ?? ""] ?? "Không áp dụng",
+            "Số tiền theo thông báo": money(f.amount),
+            "Số tiền theo kết luận": money(f.dueAmount),
+            "Đã đối soát": f.settledAt ? time(f.settledAt) : "Chưa ghi nhận",
+            "Phương thức":
+              f.paymentMethod === "WALLET"
+                ? "Ví GoRent"
+                : f.paymentMethod === "EXTERNAL"
+                  ? "Biên lai ngoài ví"
+                  : "Chưa thanh toán",
+            "Ghi chú": "Khoản riêng sau chuyến, không cộng vào hóa đơn thuê xe."
+          })
+        );
+      if (invoice)
+        sections.push({
+          kind: "invoice",
+          ...section("Hóa đơn quyết toán nội bộ", {
+            "Khách thuê": rental.customer.fullName,
+            "Phương tiện": legs.length ? legs.map((leg) => leg.vehicleLabel).join("\n") : vehicle,
             "Số chứng từ": invoice.invoiceNumber,
             "Ngày lập": time(invoice.issuedAt),
-            "Tiền trước thuế": money(invoice.subtotalBeforeTax),
-            VAT: money(invoice.vatAmount),
+            "Tiền thuê đã gồm thuế": money(
+              invoice.total.minus(invoice.extraTaxableAmount).minus(invoice.extraPassthroughAmount)
+            ),
+            "Phát sinh đã gồm thuế": money(invoice.extraTaxableAmount),
+            "Khoản thu hộ": money(invoice.extraPassthroughAmount),
             "Tổng quyết toán": money(invoice.total),
+            "Thuế suất": Number(invoice.vatRate) * 100 + "%",
+            "Thuế đã gồm trong tổng (VAT)": money(invoice.vatAmount),
+            "Tiền thuê trước thuế": money(invoice.subtotalBeforeTax),
             "Cọc đã giữ": money(invoice.depositHeld),
             "Cọc khấu trừ": money(invoice.depositDeducted),
             "Cọc hoàn": money(invoice.depositRefunded)
           })
-        );
+        });
       else sections.push(section("Quyết toán", { "Tình trạng": "Chưa phát hành chứng từ quyết toán" }));
       return {
         bookingCode: rental.bookingCode,
         generatedAt: new Date().toISOString(),
         notice: documentNotice,
+        availablePdfs: [...new Set(["bundle", ...sections.flatMap((x) => (x.kind ? [x.kind] : []))])],
         contract: rental.contract,
         canIssue: !rental.contract && canIssue(rental, actor) && allowedStatuses.has(rental.status),
         canAcknowledge:

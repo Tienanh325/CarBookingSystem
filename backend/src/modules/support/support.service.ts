@@ -29,10 +29,11 @@ async function accessibleTicket(id: string, userId: string, roles: RoleName[]) {
       }
     }
   });
-  if (!ticket) throw new ApiError(404, "TICKET_NOT_FOUND", "Khong tim thay ticket");
+  if (!ticket) throw new ApiError(404, "TICKET_NOT_FOUND", "Không tìm thấy yêu cầu hỗ trợ.");
   const owns =
     ticket.customerId === userId || ticket.owner?.userId === userId || ticket.driver?.userId === userId;
-  if (!owns && !staff(roles)) throw new ApiError(403, "TICKET_ACCESS_DENIED", "Khong co quyen xem ticket");
+  if (!owns && !staff(roles))
+    throw new ApiError(403, "TICKET_ACCESS_DENIED", "Bạn không có quyền xem yêu cầu hỗ trợ này.");
   return ticket;
 }
 
@@ -56,7 +57,11 @@ export async function createTicket(
       !rental ||
       (rental.customerId !== userId && rental.owner?.userId !== userId && rental.driver?.userId !== userId)
     ) {
-      throw new ApiError(403, "RENTAL_ACCESS_DENIED", "Khong co quyen tao ticket cho don thue nay");
+      throw new ApiError(
+        403,
+        "RENTAL_ACCESS_DENIED",
+        "Bạn không có quyền tạo yêu cầu hỗ trợ cho đơn thuê này."
+      );
     }
   }
   const ticket = await prisma.supportTicket.create({
@@ -102,7 +107,7 @@ export const getTicket = accessibleTicket;
 
 export async function addTicketMessage(id: string, userId: string, roles: RoleName[], body: string) {
   const ticket = await accessibleTicket(id, userId, roles);
-  if (ticket.status === "CLOSED") throw new ApiError(409, "TICKET_CLOSED", "Ticket da dong");
+  if (ticket.status === "CLOSED") throw new ApiError(409, "TICKET_CLOSED", "Yêu cầu hỗ trợ này đã đóng.");
   const message = await prisma.ticketMessage.create({
     data: { ticketId: id, senderId: userId, body },
     include: { sender: { select: { id: true, fullName: true } } }
@@ -130,6 +135,7 @@ export async function addTicketMessage(id: string, userId: string, roles: RoleNa
 }
 
 export async function listAllTickets(query: {
+  source?: "rating";
   status?: "OPEN" | "IN_PROGRESS" | "RESOLVED" | "CLOSED";
   priority?: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
   page: number;
@@ -137,6 +143,7 @@ export async function listAllTickets(query: {
 }) {
   const where = {
     ...(query.status ? { status: query.status } : {}),
+    ...(query.source === "rating" ? { ticketNo: { startsWith: "DG-" } } : {}),
     ...(query.priority ? { priority: query.priority } : {})
   };
   const [items, total] = await Promise.all([
@@ -171,9 +178,23 @@ export async function updateTicket(
     where: { id },
     include: { owner: true, driver: true }
   });
-  if (!current) throw new ApiError(404, "TICKET_NOT_FOUND", "Khong tim thay ticket");
+  if (!current) throw new ApiError(404, "TICKET_NOT_FOUND", "Không tìm thấy yêu cầu hỗ trợ.");
   const ticket = await prisma.$transaction(async (tx) => {
-    const updated = await tx.supportTicket.update({ where: { id }, data: input });
+    if (current.ticketNo.startsWith("TK-DSP-"))
+      throw new ApiError(409, "DISPUTE_MANAGED", "Vui lòng xử lý tại mục Tranh chấp để đối soát tiền cọc.");
+    if (current.ticketNo.startsWith("DG-")) {
+      const next = input.status ?? current.status;
+      const resolution = input.resolution === undefined ? current.resolution : input.resolution;
+      if (["RESOLVED", "CLOSED"].includes(next) && (!resolution || resolution.trim().length < 3))
+        throw new ApiError(422, "RESOLUTION_REQUIRED", "Hãy nhập kết quả xử lý trước khi đóng phản hồi.");
+      if (input.status === "IN_PROGRESS") input.assignedToId = actorId;
+    }
+    const changed = await tx.supportTicket.updateMany({
+      where: { id, updatedAt: current.updatedAt },
+      data: input
+    });
+    if (!changed.count) throw new ApiError(409, "TICKET_CHANGED", "Yêu cầu vừa thay đổi. Vui lòng tải lại.");
+    const updated = await tx.supportTicket.findUniqueOrThrow({ where: { id } });
     await tx.auditLog.create({
       data: {
         actorId,
@@ -189,12 +210,21 @@ export async function updateTicket(
   if (ownerId) {
     await createNotification({
       userId: ownerId,
-      title: `Ticket ${current.ticketNo} đã cập nhật`,
-      body: input.status ? `Trạng thái mới: ${input.status}` : "Đội hỗ trợ vừa cập nhật ticket.",
+      title: `Đã cập nhật yêu cầu ${current.subject}`,
+      body: input.status
+        ? {
+            OPEN: "Đã mở yêu cầu.",
+            IN_PROGRESS: "Nhân viên đã tiếp nhận yêu cầu.",
+            RESOLVED: "Đã có kết quả xử lý. Vui lòng xem chi tiết yêu cầu.",
+            CLOSED: "Yêu cầu đã đóng."
+          }[input.status]
+        : "Đội hỗ trợ vừa cập nhật yêu cầu.",
       data: { ticketId: id },
       push: true
     });
   }
+  if (ownerId)
+    emitToUser(ownerId, "support.ticket.updated", { ticketId: id, rentalId: current.rentalId ?? undefined });
   emitAdmin();
   return ticket;
 }

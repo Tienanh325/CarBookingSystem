@@ -1,3 +1,4 @@
+import { handoverSchema } from "./rental-legs";
 import { z } from "zod";
 import { asyncHandler } from "../../utils/async-handler";
 import { ok } from "../../utils/response";
@@ -5,7 +6,10 @@ import * as service from "./rental-operations.service";
 export const operationParams = z.object({ id: z.string().uuid(), operationId: z.string().uuid() });
 export const reasonSchema = z.object({ reason: z.string().trim().min(10).max(1000) });
 export const noShowSchema = reasonSchema.extend({ contactConfirmed: z.literal(true) });
-export const replacementSchema = reasonSchema.extend({ vehicleId: z.string().uuid() });
+export const replacementSchema = reasonSchema.extend({
+  vehicleId: z.string().uuid(),
+  handover: handoverSchema.optional()
+});
 export const responseSchema = z.object({ accept: z.boolean() });
 export const queueSchema = z.object({ page: z.coerce.number().int().min(1).max(100000).default(1) });
 export const list = asyncHandler(async (req, res) => {

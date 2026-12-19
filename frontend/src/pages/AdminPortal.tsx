@@ -1,3 +1,4 @@
+import { FineQueue } from "../components/fines/FineQueue";
 import { OperationsCalendar } from "../components/admin/OperationsCalendar";
 import { VehiclePerformance } from "../components/admin/VehiclePerformance";
 import { useEffect, useState } from "react";
@@ -59,7 +60,7 @@ import { OwnersAdminView } from "../components/admin/Owners";
 import { RentalsAdminView } from "../components/admin/RentalOperations";
 import { Overview } from "../components/admin/Overview";
 type MenuGroup = "Vận hành" | "Đội xe & Đối tác" | "Tài chính & Thuế" | "Hệ thống";
-type AdminTab = AdminSection | "dispatch" | "disputes" | "calendar";
+type AdminTab = AdminSection | "fines" | "dispatch" | "disputes" | "calendar";
 
 const menus: {
   id: AdminTab;
@@ -68,18 +69,24 @@ const menus: {
   group: MenuGroup;
   icon: typeof LayoutDashboard;
 }[] = [
-  { id: "overview", name: "P&L & Đối soát doanh thu", group: "Vận hành", icon: LayoutDashboard },
+  { id: "overview", name: "Doanh thu và chi phí", group: "Vận hành", icon: LayoutDashboard },
   {
     id: "dispatch",
     permissionSection: "rentals",
-    name: "Điều phối & Giám sát GPS",
+    name: "Điều phối và vị trí tài xế (GPS)",
     group: "Vận hành",
     icon: MapPin
   },
   {
     id: "disputes",
     permissionSection: "rentals",
-    name: "Phân xử & Khấu trừ cọc",
+    name: "Xử lý tranh chấp",
+    group: "Vận hành",
+    icon: Gavel
+  },
+  {
+    id: "fines",
+    name: "Phạt nguội và truy thu",
     group: "Vận hành",
     icon: Gavel
   },
@@ -91,30 +98,35 @@ const menus: {
     icon: Clock
   },
   { id: "rentals", name: "Đơn thuê xe", group: "Vận hành", icon: KeyRound },
-  { id: "safety", name: "An toàn / SOS", group: "Vận hành", icon: ShieldAlert },
-  { id: "support", name: "Ticket hỗ trợ", group: "Vận hành", icon: LifeBuoy },
+  { id: "safety", name: "Cảnh báo khẩn cấp (SOS)", group: "Vận hành", icon: ShieldAlert },
+  { id: "support", name: "Yêu cầu hỗ trợ", group: "Vận hành", icon: LifeBuoy },
 
-  { id: "fleet", name: "Đội xe & B2C", group: "Đội xe & Đối tác", icon: Car },
-  { id: "vehicle-types", name: "Loại xe & GPLX", group: "Đội xe & Đối tác", icon: Tag },
+  { id: "fleet", name: "Quản lý đội xe", group: "Đội xe & Đối tác", icon: Car },
+  { id: "vehicle-types", name: "Loại xe và giấy phép lái xe", group: "Đội xe & Đối tác", icon: Tag },
   { id: "owners", name: "Chủ xe đối tác", group: "Đội xe & Đối tác", icon: Building2 },
   { id: "vehicles", name: "Duyệt xe đối tác", group: "Đội xe & Đối tác", icon: Activity },
   { id: "drivers", name: "Tài xế", group: "Đội xe & Đối tác", icon: Users },
   { id: "documents", name: "Giấy tờ tài xế", group: "Đội xe & Đối tác", icon: Receipt },
-  { id: "kyc", name: "Duyệt KYC khách", group: "Đội xe & Đối tác", icon: BadgeCheck },
+  { id: "kyc", name: "Xác minh khách thuê (KYC)", group: "Đội xe & Đối tác", icon: BadgeCheck },
 
-  { id: "tax-rules", name: "Thuế VAT & Khấu trừ", group: "Tài chính & Thuế", icon: Percent },
+  {
+    id: "tax-rules",
+    name: "Thuế giá trị gia tăng (VAT) và khấu trừ",
+    group: "Tài chính & Thuế",
+    icon: Percent
+  },
   { id: "surcharges", name: "Phụ phí lễ/cuối tuần", group: "Tài chính & Thuế", icon: Clock },
   { id: "expenses", name: "Chi phí vận hành", group: "Tài chính & Thuế", icon: Wrench },
-  { id: "fuel-supplies", name: "Nhiên liệu & Nhập giá", group: "Tài chính & Thuế", icon: Fuel },
+  { id: "fuel-supplies", name: "Giá nhiên liệu và nhập vật tư", group: "Tài chính & Thuế", icon: Fuel },
   { id: "promotions", name: "Khuyến mãi", group: "Tài chính & Thuế", icon: Sparkles },
-  { id: "payments", name: "Thanh toán & Cọc", group: "Tài chính & Thuế", icon: CreditCard },
-  { id: "withdrawals", name: "Rút tiền Đối tác/Tài xế", group: "Tài chính & Thuế", icon: Wallet },
-  { id: "refunds", name: "Hoàn tiền & Hoàn cọc", group: "Tài chính & Thuế", icon: RotateCcw },
+  { id: "payments", name: "Thanh toán và tiền cọc", group: "Tài chính & Thuế", icon: CreditCard },
+  { id: "withdrawals", name: "Yêu cầu rút tiền", group: "Tài chính & Thuế", icon: Wallet },
+  { id: "refunds", name: "Hoàn tiền và trả cọc", group: "Tài chính & Thuế", icon: RotateCcw },
   { id: "reconciliation", name: "Đối soát VietQR", group: "Tài chính & Thuế", icon: Scale },
   { id: "reports", name: "Báo cáo CSV", group: "Tài chính & Thuế", icon: FileSpreadsheet },
 
   { id: "users", name: "Người dùng", group: "Hệ thống", icon: Users },
-  { id: "access", name: "Phân quyền RBAC", group: "Hệ thống", icon: Lock },
+  { id: "access", name: "Phân quyền theo vai trò (RBAC)", group: "Hệ thống", icon: Lock },
   { id: "audit", name: "Nhật ký hệ thống", group: "Hệ thống", icon: Activity }
 ];
 
@@ -137,11 +149,15 @@ function normalizeSearch(value: string) {
 }
 
 export function AdminPortal() {
-  const { auth } = useLive();
+  const { auth, connected } = useLive();
   const roles = auth?.user.roles ?? [];
   const permissions = auth?.user.permissions;
   const allowedMenus = menus.filter((m) =>
-    canAccessAdminSection(roles, m.permissionSection ?? (m.id as AdminSection), permissions)
+    m.id === "fines"
+      ? permissions
+        ? hasPermission(permissions, "rentals.manage") || hasPermission(permissions, "finance.manage")
+        : roles.includes("ADMIN")
+      : canAccessAdminSection(roles, m.permissionSection ?? (m.id as AdminSection), permissions)
   );
   const [section, setSection] = useState<AdminTab>(allowedMenus[0]?.id ?? "overview");
   const activeSection = allowedMenus.some((m) => m.id === section)
@@ -183,7 +199,11 @@ export function AdminPortal() {
   const visibleGroups = GROUPS.map((groupName) => {
     const groupItems = allowedMenus.filter((m) => m.group === groupName);
     const matchedItems = isSearching
-      ? groupItems.filter((m) => normalizeSearch(`${m.name} ${m.group}`).includes(normalizedQuery))
+      ? groupItems.filter((m) =>
+          normalizeSearch(
+            `${m.name} ${m.group} ${({ kyc: "KYC hồ sơ", access: "RBAC", dispatch: "GPS", support: "ticket", safety: "SOS", fleet: "B2C", "tax-rules": "VAT" } as Record<string, string>)[m.id] ?? ""}`
+          ).includes(normalizedQuery)
+        )
       : groupItems;
     return { groupName, items: matchedItems };
   }).filter((g) => g.items.length > 0);
@@ -195,7 +215,7 @@ export function AdminPortal() {
 
   return (
     <div className="min-h-screen bg-surface text-on-surface overflow-x-hidden">
-      {/* FIXED DARK SIDEBAR (w-72 bg-primary-container) matching Stitch ADMIN HQ */}
+      {/* FIXED DARK SIDEBAR (w-72 bg-primary-container) matching Stitch Quản trị */}
       <aside
         className={`fixed left-0 top-0 h-screen w-72 bg-primary-container z-50 flex flex-col justify-between overflow-y-auto shadow-2xl transition-transform lg:translate-x-0 ${
           mobileDrawerOpen ? "translate-x-0" : "-translate-x-full"
@@ -213,16 +233,17 @@ export function AdminPortal() {
                     GoRent
                   </span>
                   <span className="px-1.5 py-0.5 rounded text-[10px] uppercase bg-secondary/30 text-secondary-fixed border border-secondary/40 font-bold">
-                    ADMIN HQ
+                    Quản trị
                   </span>
                 </div>
                 <span className="text-[11px] text-on-primary-container tracking-wider uppercase font-semibold">
-                  Platform Operations
+                  Điều hành hệ thống
                 </span>
               </div>
             </div>
             <button
               type="button"
+              aria-label="Đóng danh mục quản trị"
               onClick={() => setMobileDrawerOpen(false)}
               className="lg:hidden text-white/70"
             >
@@ -286,21 +307,8 @@ export function AdminPortal() {
           </nav>
         </div>
 
-        {/* Bottom Status Footer */}
-        <div className="p-4 border-t border-white/10 flex flex-col gap-2 bg-black/20">
-          <div className="flex items-center justify-between px-1">
-            <div className="flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span className="text-[11px] text-inverse-primary">Vận hành 99.98% Realtime</span>
-            </div>
-            <span className="px-1.5 py-0.5 rounded text-[10px] uppercase bg-emerald-950 text-emerald-300 font-semibold">
-              Live
-            </span>
-          </div>
-          <div className="flex items-center justify-between text-[11px] text-on-primary-container px-1">
-            <span>Hotline Kỹ thuật 24/7:</span>
-            <span className="text-white font-mono font-medium">1900 8899</span>
-          </div>
+        <div className="p-4 border-t border-white/10 text-sm text-white" role="status">
+          {connected ? "Đang cập nhật trực tiếp" : "Chưa kết nối cập nhật trực tiếp"}
         </div>
       </aside>
 
@@ -311,6 +319,7 @@ export function AdminPortal() {
           <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0 max-w-xl">
             <button
               type="button"
+              aria-label="Mở danh mục quản trị"
               onClick={() => setMobileDrawerOpen(true)}
               className="lg:hidden p-2 rounded-xl bg-surface-container text-on-surface"
             >
@@ -322,7 +331,7 @@ export function AdminPortal() {
                 type="text"
                 value={menuSearch}
                 onChange={(e) => setMenuSearch(e.target.value)}
-                placeholder="Tìm nhanh chức năng quản trị (VD: KYC, VietQR, GPS, Tranh chấp...)"
+                placeholder="Tìm nhanh chức năng quản trị (ví dụ: hồ sơ, tài xế, tranh chấp)"
                 aria-label="Tìm kiếm chức năng"
                 className="w-full pl-9 pr-8 py-2 bg-surface-container-low border border-outline-variant/50 rounded-xl text-sm text-on-surface placeholder:text-outline focus:outline-none focus:ring-1 focus:ring-on-surface"
               />
@@ -340,14 +349,6 @@ export function AdminPortal() {
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            <div className="hidden xl:flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-container-high border border-outline-variant/40">
-              <span className="material-symbols-outlined text-[14px] text-secondary">cloud_done</span>
-              <span className="text-[11px] font-bold text-on-surface">Cluster Prod</span>
-            </div>
-            <div className="hidden md:flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary-container/40 border border-secondary-fixed/50">
-              <span className="material-symbols-outlined text-[14px] text-on-secondary-container">sync</span>
-              <span className="text-[11px] font-semibold text-on-secondary-container">VietQR Sync ON</span>
-            </div>
             <PortalUserMenu />
           </div>
         </header>
@@ -355,7 +356,7 @@ export function AdminPortal() {
         <main className="w-full flex-1 min-w-0 px-4 sm:px-6 lg:px-8 py-6 space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <span className="eyebrow">Trung tâm Quản trị & Điều hành GoRent Admin HQ</span>
+              <span className="eyebrow">Trung tâm Quản trị & Điều hành GoRent</span>
               <h1 className="font-headline-sm text-2xl font-bold text-on-surface">
                 {allowedMenus.find((m) => m.id === activeSection)?.name}
               </h1>
@@ -377,6 +378,8 @@ export function AdminPortal() {
               />
             ) : activeSection === "dispatch" ? (
               <AdminDispatchGpsView canManageRentals={canManageRentals} />
+            ) : activeSection === "fines" ? (
+              <FineQueue admin />
             ) : activeSection === "disputes" ? (
               <AdminDisputeArbitrationView canManageRentals={canManageRentals} />
             ) : activeSection === "rentals" ? (
@@ -430,6 +433,9 @@ export function AdminPortal() {
             ) : activeSection === "vehicles" ? (
               <AssetReviewView
                 kind="vehicles"
+                canReviewDocuments={
+                  permissions ? hasPermission(permissions, "documents.review") : roles.includes("ADMIN")
+                }
                 canReview={
                   permissions ? hasPermission(permissions, "vehicles.review") : roles.includes("ADMIN")
                 }

@@ -19,7 +19,7 @@ const FUEL_TYPES: { value: FuelPrice["fuelType"]; label: string }[] = [
   { value: "GASOLINE", label: "Xăng" },
   { value: "DIESEL", label: "Dầu" },
   { value: "ELECTRIC", label: "Xe điện" },
-  { value: "HYBRID", label: "Hybrid" }
+  { value: "HYBRID", label: "Xe lai xăng điện" }
 ];
 
 function formatNumberInput(value: string | number | null | undefined, fallback: number) {
@@ -202,8 +202,8 @@ export function AdminFuelSuppliesView() {
           <div>
             <h2>Bảng giá nhiên liệu &amp; Mức thu thiếu nhiên liệu khi trả xe</h2>
             <p className="muted-copy">
-              Cấu hình đơn giá thị trường (Xăng, Dầu, Điện, Hybrid) và mức phụ thu mỗi 1% thiếu hụt khi
-              Check-out.
+              Cấu hình đơn giá thị trường (Xăng, Dầu, Điện, Xe lai xăng điện) và mức phụ thu mỗi 1% thiếu hụt
+              khi trả xe.
             </p>
           </div>
           <div className="dual-actions">
@@ -537,7 +537,7 @@ export function AdminFuelSuppliesView() {
             </label>
             <label className="check-label">
               <input name="isActive" type="checkbox" defaultChecked={editingFuel?.isActive ?? true} /> Kích
-              hoạt áp dụng khi tính phí Check-out
+              hoạt áp dụng khi tính phí trả xe
             </label>
             <Feedback error={error} />
             <button className="primary-button" disabled={busy}>

@@ -44,7 +44,7 @@ export function DriverHomeView({
     },
     {
       icon: ShieldAlert,
-      title: "Hỗ trợ khẩn cấp SOS 24/7",
+      title: "Hỗ trợ khẩn cấp (SOS) 24/7",
       desc: "Đường dây cứu hộ trực tiếp kết nối trung tâm điều hành. Luôn có đội phản ứng nhanh hỗ trợ khi gặp sự cố trên đường."
     },
     {
@@ -84,7 +84,7 @@ export function DriverHomeView({
       icon: BadgeCheck,
       items: [
         "Giấy phép lái xe hạng B2, C, D hoặc E còn hiệu lực tối thiểu 6 tháng.",
-        "Căn cước công dân gắn chip hợp lệ và đã hoàn tất KYC.",
+        "Căn cước công dân gắn chip hợp lệ và đã hoàn tất xác minh danh tính (KYC).",
         "Lý lịch tư pháp trong sạch, không có tiền án tiền sự."
       ]
     },
@@ -113,7 +113,7 @@ export function DriverHomeView({
   const faqs = [
     {
       q: "Tài xế có phải tự ứng tiền xăng xe hay vé cầu đường không?",
-      a: "Tùy thuộc vào gói thuê xe: Đối với gói thuê có tài xế trọn gói, chi phí xăng dầu và phí BOT cầu đường đã được tính toán trong hợp đồng hoặc khách hàng thanh toán trực tiếp. Nếu có phát sinh ngoài dự kiến, tài xế chỉ cần lưu lại hóa đơn VAT để hoàn tiền lại ngay trên hệ thống."
+      a: "Tùy thuộc vào gói thuê xe: Đối với gói thuê có tài xế trọn gói, chi phí xăng dầu và phí BOT cầu đường đã được tính toán trong hợp đồng hoặc khách hàng thanh toán trực tiếp. Nếu có phát sinh ngoài dự kiến, tài xế chỉ cần lưu lại hóa đơn thuế giá trị gia tăng (VAT) để hoàn tiền lại ngay trên hệ thống."
     },
     {
       q: "Tiền thù lao chuyến đi được tính và chi trả như thế nào?",
@@ -121,7 +121,7 @@ export function DriverHomeView({
     },
     {
       q: "Nếu xe gặp sự cố kỹ thuật hoặc va chạm trên đường thì tài xế phải làm gì?",
-      a: "Bạn chỉ cần giữ bình tĩnh, bấm nút 'Cảnh báo SOS' trên màn hình cổng Tài xế hoặc gọi ngay tổng đài khẩn cấp 1900 6868. Trung tâm điều hành GoRent sẽ điều xe cứu hộ đến hỗ trợ và cử đội phản ứng nhanh xử lý mọi thủ tục bảo hiểm thay bạn."
+      a: "Bạn chỉ cần giữ bình tĩnh, bấm nút 'Cảnh báo khẩn cấp (SOS)' trên màn hình cổng Tài xế hoặc gọi ngay tổng đài khẩn cấp 1900 6868. Trung tâm điều hành GoRent sẽ điều xe cứu hộ đến hỗ trợ và cử đội phản ứng nhanh xử lý mọi thủ tục bảo hiểm thay bạn."
     },
     {
       q: "Làm thế nào để nâng cao thu nhập và nhận được nhiều chuyến hơn?",
@@ -146,7 +146,7 @@ export function DriverHomeView({
           <p className="sigo-hero-subtitle">
             Cơ hội nghề nghiệp linh hoạt cho tài xế có bằng B2 trở lên. 100% không cần đặt cọc xe, tiếp nhận
             chuyến thuê có tài xế & nhiệm vụ giao nhận xe với mức thù lao minh bạch, hỗ trợ bảo hiểm và cứu hộ
-            SOS 24/7.
+            khẩn cấp (SOS) 24/7.
           </p>
 
           <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginTop: 20 }}>
@@ -207,7 +207,7 @@ export function DriverHomeView({
             <div className="sigo-trust-item">
               <ShieldAlert size={18} className="trust-icon" />
               <div>
-                <strong>Hỗ trợ SOS 24/7</strong>
+                <strong>Hỗ trợ khẩn cấp (SOS) 24/7</strong>
                 <span>Tổng đài luôn đồng hành</span>
               </div>
             </div>

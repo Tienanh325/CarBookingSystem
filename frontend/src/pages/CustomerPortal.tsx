@@ -1,5 +1,8 @@
+import { PortalDock } from "../components/PortalDock";
+import { currentTrips } from "../services/tripPriority";
+import { Car, CarFront, UserRound, BriefcaseBusiness, Wallet } from "lucide-react";
 import { RentalHistory, WalletHistory } from "../components/HistoryPanels";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useRef, useMemo, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { AddressInput } from "../components/AddressInput";
 import { CustomerKycTab, CustomerRentalsTab } from "../components/CustomerAccountViews";
@@ -20,6 +23,9 @@ import {
 import { resolveVehicleImage } from "../services/vehicleMedia";
 import {
   money,
+  labels,
+  date,
+  rentalVehicleTitle,
   type CustomerDocument,
   type CustomerWallet,
   type Page,
@@ -39,7 +45,8 @@ function defaultInputDateTime(hoursFromNow: number) {
 }
 
 function toIsoWithOffset(localValue: string) {
-  return new Date(`${localValue}:00+07:00`).toISOString();
+  const date = new Date(`${localValue}:00+07:00`);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : "";
 }
 
 export function CustomerPortal() {
@@ -68,8 +75,6 @@ export function CustomerPortal() {
   const [startAt, setStartAt] = useState(() => defaultInputDateTime(2));
   const [endAt, setEndAt] = useState(() => defaultInputDateTime(26));
   const [searchAddress, setSearchAddress] = useState<Point | null>({
-    lat: 10.7769,
-    lng: 106.7009,
     address: "TP. Hồ Chí Minh"
   });
   const [locationDraft, setLocationDraft] = useState("TP. Hồ Chí Minh");
@@ -106,10 +111,7 @@ export function CustomerPortal() {
   const [detailVehicleId, setDetailVehicleId] = useState<string | null>(null);
   const [preferredDriverId, setPreferredDriverId] = useState("");
   const [pickupMethod, setPickupMethod] = useState<"SELF_PICKUP" | "DELIVERY">("SELF_PICKUP");
-  const [deliveryOriginPoint, setDeliveryOriginPoint] = useState<Point | null>(null);
-  const [deliveryPoint, setDeliveryPoint] = useState<Point | null>({
-    address: "Quận 1, TP. Hồ Chí Minh"
-  });
+  const [deliveryPoint, setDeliveryPoint] = useState<Point | null>(null);
   const [includeInsurance, setIncludeInsurance] = useState(true);
   const [promotionCode, setPromotionCode] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<"WALLET" | "VIETQR" | "CASH">("VIETQR");
@@ -117,6 +119,7 @@ export function CustomerPortal() {
   const [quoteBusy, setQuoteBusy] = useState(false);
 
   // Selected active rental
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [selectedRentalId, setSelectedRentalId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -144,14 +147,18 @@ export function CustomerPortal() {
     return p.toString();
   }, [startAt, endAt, sourceFilter, vehicleTypeId, activeLocationQuery, isAllRegionsQuery]);
 
-  const vehiclesRes = useResource<Page<Vehicle>>(`/vehicles/available?${searchParams}`);
+  const vehiclesRes = useResource<Page<Vehicle>>(
+    startAt && endAt ? `/vehicles/available?${searchParams}` : null
+  );
 
   const detailRes = useResource<Vehicle>(
-    detailVehicleId
+    detailVehicleId && startAt && endAt
       ? `/vehicles/${detailVehicleId}?pickupAt=${encodeURIComponent(
           toIsoWithOffset(startAt)
         )}&returnAt=${encodeURIComponent(toIsoWithOffset(endAt))}`
-      : null
+      : detailVehicleId
+        ? `/vehicles/${detailVehicleId}`
+        : null
   );
 
   const rentalsRes = useResource<RentalBooking[]>(isAuthenticated ? "/rentals?as=customer" : null);
@@ -161,6 +168,8 @@ export function CustomerPortal() {
   const vehicles = useMemo(() => vehiclesRes.data?.items ?? [], [vehiclesRes.data]);
   const vehicleTypes = useMemo(() => typesRes.data ?? [], [typesRes.data]);
   const rentals = useMemo(() => rentalsRes.data ?? [], [rentalsRes.data]);
+  const ongoing = useMemo(() => currentTrips(rentals), [rentals]);
+  const nextTrip = ongoing[0];
 
   const locationVehicles = useMemo(() => {
     if (isAllRegionsQuery) return vehicles;
@@ -179,7 +188,7 @@ export function CustomerPortal() {
       if (sortBy === "PRICE_ASC") return Number(a.dailyRate) - Number(b.dailyRate);
       if (sortBy === "PRICE_DESC") return Number(b.dailyRate) - Number(a.dailyRate);
       if (sortBy === "YEAR_DESC") return Number(b.year || 2024) - Number(a.year || 2024);
-      return Number(b.ratingAvg || 5) - Number(a.ratingAvg || 5);
+      return Number(b.ratingAvg ?? 0) - Number(a.ratingAvg ?? 0);
     });
   }, [locationVehicles, sourcePlatform, sourcePartner, maxDailyRate, transmissionFilter, fuelFilter, sortBy]);
 
@@ -212,34 +221,31 @@ export function CustomerPortal() {
 
   useEffect(() => {
     if (!selectedRentalId && rentals.length > 0) {
-      setSelectedRentalId(rentals[0].id);
+      setSelectedRentalId(nextTrip?.id ?? rentals[0].id);
     }
-  }, [rentals, selectedRentalId]);
+  }, [rentals, selectedRentalId, nextTrip]);
 
   const activeRental = useResource<RentalBooking>(
     isAuthenticated && selectedRentalId ? `/rentals/${selectedRentalId}` : null
   );
 
-  useEffect(() => {
-    const v = detailRes.data;
-    if (v && v.id === detailVehicleId) {
-      const origin = {
-        address: v.pickupAddress,
-        lat: Number(v.pickupLat),
-        lng: Number(v.pickupLng)
-      };
-      setDeliveryOriginPoint((prev) => prev ?? origin);
-      setDeliveryPoint((prev) => (!prev || prev.address === "Quận 1, TP. Hồ Chí Minh" ? origin : prev));
-    }
-  }, [detailRes.data, detailVehicleId]);
-
+  const quoteRequest = useRef(0);
   async function calculateQuote(targetVehicleId?: string) {
     const vId = targetVehicleId ?? detailVehicleId;
-    if (!vId) return;
+    const request = ++quoteRequest.current;
+    setQuote(null);
+    if (
+      !vId ||
+      !startAt ||
+      !endAt ||
+      (pickupMethod === "DELIVERY" && (!deliveryPoint || deliveryPoint.address.trim().length < 3))
+    ) {
+      setQuoteBusy(false);
+      return;
+    }
     setQuoteBusy(true);
     setError("");
     try {
-      const hasOrigin = Boolean(deliveryOriginPoint && deliveryOriginPoint.address.trim().length >= 3);
       const hasDest = Boolean(deliveryPoint && deliveryPoint.address.trim().length >= 3);
       const q = await apiRequest<RentalQuote>("/rentals/estimate", {
         method: "POST",
@@ -250,26 +256,33 @@ export function CustomerPortal() {
           rentalMode,
           ...(rentalMode === "WITH_DRIVER" && preferredDriverId ? { preferredDriverId } : {}),
           pickupMethod,
-          ...(pickupMethod === "DELIVERY" && hasOrigin ? { deliveryOriginPoint } : {}),
           ...(pickupMethod === "DELIVERY" && hasDest ? { deliveryPoint } : {}),
           ...(promotionCode.trim() ? { promotionCode: promotionCode.trim().toUpperCase() } : {}),
           includeTripInsurance: includeInsurance
         })
       });
-      setQuote(q);
+      if (request === quoteRequest.current) setQuote(q);
     } catch (err) {
-      setError((err as Error).message);
+      if (request === quoteRequest.current) setError((err as Error).message);
     } finally {
-      setQuoteBusy(false);
+      if (request === quoteRequest.current) setQuoteBusy(false);
     }
   }
 
   useEffect(() => {
+    setQuote(null);
+    setQuoteBusy(false);
     if (tab !== "detail" || !detailVehicleId) return;
     const timer = window.setTimeout(() => {
       void calculateQuote(detailVehicleId);
     }, 250);
-    return () => window.clearTimeout(timer);
+    const invalidate = () => {
+      quoteRequest.current += 1;
+    };
+    return () => {
+      invalidate();
+      window.clearTimeout(timer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     tab,
@@ -280,8 +293,8 @@ export function CustomerPortal() {
     startAt,
     endAt,
     includeInsurance,
-    deliveryOriginPoint,
-    deliveryPoint
+    deliveryPoint,
+    promotionCode
   ]);
 
   async function submitVehicleBooking(e: FormEvent) {
@@ -290,12 +303,11 @@ export function CustomerPortal() {
       navigate("/login");
       return;
     }
-    if (!detailVehicleId) return;
+    if (!detailVehicleId || !quote || quoteBusy) return;
     setBusy(true);
     setError("");
     setNotice("");
     try {
-      const hasOrigin = Boolean(deliveryOriginPoint && deliveryOriginPoint.address.trim().length >= 3);
       const hasDest = Boolean(deliveryPoint && deliveryPoint.address.trim().length >= 3);
       const created = await mutate<RentalBooking>("/rentals", {
         vehicleId: detailVehicleId,
@@ -304,7 +316,6 @@ export function CustomerPortal() {
         rentalMode,
         ...(rentalMode === "WITH_DRIVER" && preferredDriverId ? { preferredDriverId } : {}),
         pickupMethod,
-        ...(pickupMethod === "DELIVERY" && hasOrigin ? { deliveryOriginPoint } : {}),
         ...(pickupMethod === "DELIVERY" && hasDest ? { deliveryPoint } : {}),
         ...(promotionCode.trim() ? { promotionCode: promotionCode.trim().toUpperCase() } : {}),
         includeTripInsurance: includeInsurance,
@@ -330,9 +341,10 @@ export function CustomerPortal() {
     try {
       await mutate(path, payload);
       setNotice(okMessage);
-      await Promise.all([rentalsRes.reload(), activeRental.reload()]);
+      await Promise.all([rentalsRes.reload(), activeRental.reload(), walletRes.reload()]);
     } catch (err) {
       setError((err as Error).message);
+      await Promise.all([rentalsRes.reload(), activeRental.reload()]);
     } finally {
       setBusy(false);
     }
@@ -376,7 +388,7 @@ export function CustomerPortal() {
       )
         throw new Error("Chưa tải được tệp lên kho. Vui lòng thử lại.");
       form.reset();
-      setNotice("Đã gửi hồ sơ KYC! Quản trị viên sẽ thẩm định trong ít phút.");
+      setNotice("Đã gửi hồ sơ xác minh (KYC)! Quản trị viên sẽ thẩm định trong ít phút.");
       await docsRes.reload();
     } catch (err) {
       setError((err as Error).message);
@@ -386,7 +398,6 @@ export function CustomerPortal() {
   }
 
   function openDetail(vehicleId: string) {
-    setDeliveryOriginPoint(null);
     setDeliveryPoint(null);
     setPreferredDriverId("");
     setDetailVehicleId(vehicleId);
@@ -404,26 +415,24 @@ export function CustomerPortal() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-surface text-on-surface">
+    <div className="min-h-screen flex flex-col bg-surface text-on-surface pb-20 xl:pb-0">
       {/* FIXED FROSTED HEADER MATCHING STITCH */}
       <header className="fixed top-0 left-0 right-0 z-50 bg-surface/90 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)]">
         <div className="h-20 w-full px-4 sm:px-6 flex items-center justify-between gap-4">
           <button
             type="button"
-            onClick={() => setTab("home")}
+            onClick={() => requireAuthTab("home")}
             className="flex items-center gap-3 text-left cursor-pointer shrink-0 whitespace-nowrap"
           >
             <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center shadow-sm shrink-0">
-              <span className="material-symbols-outlined text-secondary-fixed text-[22px]">
-                directions_car
-              </span>
+              <CarFront size={22} className="text-secondary-fixed" aria-hidden />
             </div>
             <div className="flex flex-col">
               <span className="font-title-lg text-title-lg tracking-tight text-on-surface leading-tight whitespace-nowrap">
-                GoRent<span className="text-secondary font-bold ml-1">Prestige</span>
+                GoRent<span className="hidden sm:inline text-secondary font-bold ml-1">Prestige</span>
               </span>
-              <span className="font-label-sm text-[9px] text-on-surface-variant uppercase tracking-widest leading-none whitespace-nowrap">
-                Accessible Luxury Fleet
+              <span className="hidden sm:block font-label-sm text-[9px] text-on-surface-variant uppercase tracking-widest leading-none whitespace-nowrap">
+                Dịch vụ thuê xe
               </span>
             </div>
           </button>
@@ -466,7 +475,7 @@ export function CustomerPortal() {
                   : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
               }`}
             >
-              <span className="material-symbols-outlined text-[16px]">badge</span>
+              <UserRound size={16} aria-hidden />
               <span>Tài xế riêng</span>
             </button>
           </nav>
@@ -475,96 +484,73 @@ export function CustomerPortal() {
             <button
               type="button"
               onClick={() => requireAuthTab("rentals")}
-              className={`hidden md:flex items-center gap-2 px-3.5 py-2 rounded-xl font-label-md text-sm transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`hidden xl:flex items-center gap-2 px-3.5 py-2 rounded-xl font-label-md text-sm transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 tab === "rentals"
                   ? "bg-primary-container text-secondary-fixed font-bold"
                   : "bg-surface-container hover:bg-surface-container-high text-on-surface"
               }`}
             >
-              <span className="material-symbols-outlined text-[18px] text-secondary">luggage</span>
-              <span>Chuyến đi của tôi ({rentals.length})</span>
+              <BriefcaseBusiness size={18} className="text-secondary" aria-hidden />
+              <span>Chuyến đi của tôi ({ongoing.length})</span>
             </button>
 
             <button
               type="button"
               onClick={() => requireAuthTab("kyc")}
-              className={`hidden md:flex items-center gap-1.5 px-3.5 py-2 rounded-xl font-label-md text-sm transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`hidden xl:flex items-center gap-1.5 px-3.5 py-2 rounded-xl font-label-md text-sm transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 tab === "kyc"
                   ? "bg-primary-container text-secondary-fixed font-bold"
                   : "bg-surface-container hover:bg-surface-container-high text-on-surface"
               }`}
             >
-              <span className="material-symbols-outlined text-[18px] text-secondary">verified_user</span>
-              <span>KYC &amp; Ví</span>
+              <Wallet size={18} className="text-secondary" aria-hidden />
+              <span>Xác minh (KYC) và ví</span>
             </button>
 
             <PortalUserMenu variant="compact" />
           </div>
         </div>
-
-        {/* Mobile quick nav */}
-        <div className="xl:hidden flex items-center gap-1.5 px-4 pb-2.5 overflow-x-auto no-scrollbar">
-          {[
-            {
-              id: "home" as const,
-              label: "Trang chủ",
-              onClick: () => setTab("home"),
-              active: tab === "home"
-            },
-            {
-              id: "self-drive" as const,
-              label: "Thuê xe tự lái",
-              onClick: () => {
-                setRentalMode("SELF_DRIVE");
-                setTab("search");
-              },
-              active: tab === "search" && rentalMode === "SELF_DRIVE"
-            },
-            {
-              id: "with-driver" as const,
-              label: "Xe có tài xế",
-              onClick: () => {
-                setRentalMode("WITH_DRIVER");
-                setTab("search");
-              },
-              active: tab === "search" && rentalMode === "WITH_DRIVER"
-            },
-            {
-              id: "private-driver" as const,
-              label: "Tài xế riêng",
-              onClick: () => setTab("private-driver"),
-              active: tab === "private-driver"
-            },
-            {
-              id: "rentals" as const,
-              label: "Chuyến đi",
-              onClick: () => requireAuthTab("rentals"),
-              active: tab === "rentals"
-            },
-            {
-              id: "kyc" as const,
-              label: "KYC & Ví",
-              onClick: () => requireAuthTab("kyc"),
-              active: tab === "kyc"
-            }
-          ].map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              onClick={m.onClick}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer ${
-                m.active
-                  ? "bg-primary-container text-secondary-fixed"
-                  : "bg-surface-container-low text-on-surface-variant"
-              }`}
-            >
-              {m.label}
-            </button>
-          ))}
-        </div>
       </header>
+      <PortalDock
+        customer
+        tab={tab}
+        items={[
+          {
+            label: "Tự lái",
+            icon: Car,
+            active: ["search", "detail"].includes(tab) && rentalMode === "SELF_DRIVE",
+            open: () => {
+              setRentalMode("SELF_DRIVE");
+              requireAuthTab("search");
+            }
+          },
+          {
+            label: "Có tài xế",
+            icon: CarFront,
+            active: ["search", "detail"].includes(tab) && rentalMode === "WITH_DRIVER",
+            open: () => {
+              setRentalMode("WITH_DRIVER");
+              requireAuthTab("search");
+            }
+          },
+          {
+            label: "Tài xế riêng",
+            icon: UserRound,
+            active: tab === "private-driver",
+            open: () => requireAuthTab("private-driver")
+          },
+          {
+            label: "Chuyến đi",
+            icon: BriefcaseBusiness,
+            active: tab === "rentals",
+            open: () => requireAuthTab("rentals"),
+            count: ongoing.length
+          },
+          { label: "Hồ sơ và ví", icon: Wallet, active: tab === "kyc", open: () => requireAuthTab("kyc") }
+        ]}
+      />
 
-      <main className="w-full pt-28 xl:pt-20 flex-1">
+      <main className="w-full pt-20 flex-1">
         {(notice || error) && (
           <div className="max-w-7xl mx-auto px-6 lg:px-12 pt-4 space-y-2">
             {notice && <p className="inline-success">{notice}</p>}
@@ -572,7 +558,28 @@ export function CustomerPortal() {
           </div>
         )}
 
-        {/* TAB 1: HOME LANDING */}
+        {tab === "home" && nextTrip && (
+          <div className="bg-slate-900 text-white">
+            <button
+              type="button"
+              className="max-w-7xl mx-auto w-full flex items-center justify-between gap-3 text-left px-5 py-3"
+              onClick={() => {
+                setSelectedRentalId(nextTrip.id);
+                requireAuthTab("rentals");
+              }}
+            >
+              <span className="min-w-0">
+                <strong className="block text-amber-200 text-sm">
+                  {labels[nextTrip.status]} · {nextTrip.bookingCode}
+                </strong>
+                <span className="block truncate text-sm">
+                  {rentalVehicleTitle(nextTrip)} · {date(nextTrip.pickupAt)}
+                </span>
+              </span>
+              <span className="shrink-0 text-sm font-semibold">Xem chuyến →</span>
+            </button>
+          </div>
+        )}
         {tab === "home" && (
           <CustomerHomeView
             vehicles={vehicles}
@@ -604,7 +611,7 @@ export function CustomerPortal() {
         {tab === "search" && (
           <div className="flex flex-col w-full bg-surface">
             {/* Sticky Search Strip / Top Filter Dock */}
-            <section className="sticky top-20 z-40 bg-surface/90 backdrop-blur-xl shadow-sm px-4 lg:px-10 py-3.5 transition-all">
+            <section className="relative lg:sticky lg:top-20 z-30 bg-surface/90 backdrop-blur-xl shadow-sm px-4 lg:px-10 py-3.5 transition-all">
               <div className="max-w-7xl mx-auto flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-3">
                 {/* Primary Inputs Group */}
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-2 flex-1 items-center">
@@ -734,7 +741,9 @@ export function CustomerPortal() {
                           </span>
                         </div>
                         <div className="font-title-md text-title-md text-on-surface truncate">
-                          {startAt.replace("T", " ").slice(5)} → {endAt.replace("T", " ").slice(5)}
+                          {[startAt, endAt]
+                            .map((value) => value.replace(/^\d{4}-(\d{2})-(\d{2})T/, "$2/$1 "))
+                            .join(" → ")}
                         </div>
                       </div>
                     </button>
@@ -776,7 +785,7 @@ export function CustomerPortal() {
                   </div>
 
                   {/* Service Sub-mode Tabs */}
-                  <div className="md:col-span-3 bg-surface-container-low p-1 rounded-xl flex items-center justify-between gap-1">
+                  <div className="md:col-span-3 bg-surface-container-low p-1 rounded-xl hidden md:flex items-center justify-between gap-1">
                     <button
                       type="button"
                       onClick={() => setRentalMode("SELF_DRIVE")}
@@ -797,7 +806,7 @@ export function CustomerPortal() {
                           : "text-on-surface-variant hover:text-on-surface"
                       }`}
                     >
-                      Có tài
+                      Có tài xế
                     </button>
                     <button
                       type="button"
@@ -811,6 +820,15 @@ export function CustomerPortal() {
 
                 {/* Action Cluster: Re-search CTA */}
                 <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    className="lg:hidden flex-1 p-3 rounded-xl bg-surface-container font-semibold"
+                    aria-expanded={filtersOpen}
+                    aria-controls="fleet-filters"
+                    onClick={() => setFiltersOpen(!filtersOpen)}
+                  >
+                    {filtersOpen ? "Ẩn bộ lọc" : "Bộ lọc nâng cao"}
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -833,7 +851,10 @@ export function CustomerPortal() {
             <div className="max-w-7xl mx-auto px-4 lg:px-10 py-8 w-full">
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
                 {/* LEFT COLUMN: ADVANCED FILTER RAIL (3 cols / 25%) */}
-                <aside className="lg:col-span-3 flex flex-col gap-6">
+                <aside
+                  id="fleet-filters"
+                  className={`lg:col-span-3 min-w-0 ${filtersOpen ? "flex" : "hidden"} lg:flex flex-col gap-6`}
+                >
                   <div className="bg-surface-container-lowest rounded-xl p-5 shadow-sm space-y-6">
                     {/* Filter Header */}
                     <div className="flex items-center justify-between pb-3">
@@ -865,9 +886,7 @@ export function CustomerPortal() {
                           />
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="font-title-md text-title-md text-on-surface">
-                                GoRent Official
-                              </span>
+                              <span className="font-title-md text-title-md text-on-surface">Xe công ty</span>
                               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-secondary-fixed/50 text-on-secondary-fixed text-[10px] font-bold tracking-tight">
                                 <span className="material-symbols-outlined text-[11px]">verified</span>
                                 SÀN
@@ -888,9 +907,7 @@ export function CustomerPortal() {
                           />
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="font-title-md text-title-md text-on-surface">
-                                Đối tác Partner
-                              </span>
+                              <span className="font-title-md text-title-md text-on-surface">Xe đối tác</span>
                               <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-[10px] font-bold">
                                 KIỂM DUYỆT
                               </span>
@@ -1168,7 +1185,7 @@ export function CustomerPortal() {
                 </aside>
 
                 {/* RIGHT COLUMN: FLEET GRID (9 cols / 75%) */}
-                <section className="lg:col-span-9 flex flex-col gap-6">
+                <section className="lg:col-span-9 min-w-0 flex flex-col gap-6">
                   {/* Results Bar: Count + Dynamic Sorter */}
                   <div className="bg-surface-container-lowest rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
                     <div className="flex items-center gap-2">
@@ -1183,22 +1200,23 @@ export function CustomerPortal() {
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-2 self-end sm:self-center">
+                    <div className="flex flex-wrap items-center gap-2 sm:self-center">
                       <span className="font-body-sm text-body-sm text-on-surface-variant whitespace-nowrap">
                         Sắp xếp theo:
                       </span>
-                      <div className="relative">
+                      <div className="relative min-w-0 max-w-full">
                         <select
+                          aria-label="Sắp xếp xe"
                           value={sortBy}
                           onChange={(e) =>
                             setSortBy(e.target.value as "RATING" | "PRICE_ASC" | "PRICE_DESC" | "YEAR_DESC")
                           }
-                          className="appearance-none bg-surface-container-low text-on-surface font-label-md text-label-md rounded-xl pl-3 pr-8 py-2 focus:outline-none cursor-pointer"
+                          className="max-w-full appearance-none bg-surface-container-low text-on-surface font-label-md text-label-md rounded-xl pl-3 pr-8 py-2 focus:outline-none cursor-pointer"
                         >
                           <option value="RATING">Đánh giá cao nhất</option>
                           <option value="PRICE_ASC">Giá: Thấp đến cao</option>
                           <option value="PRICE_DESC">Giá: Cao đến thấp</option>
-                          <option value="YEAR_DESC">Xe đời mới nhất (2023-2024)</option>
+                          <option value="YEAR_DESC">Xe đời mới nhất</option>
                         </select>
                         <span className="material-symbols-outlined absolute right-2 top-2.5 text-on-surface-variant pointer-events-none text-[18px]">
                           keyboard_arrow_down
@@ -1286,21 +1304,21 @@ export function CustomerPortal() {
                                   <span className="material-symbols-outlined text-[13px] text-secondary">
                                     verified
                                   </span>
-                                  GoRent Official
+                                  Xe công ty
                                 </span>
                               ) : (
                                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-lowest/90 backdrop-blur-md text-primary text-[11px] font-bold tracking-wide shadow-sm">
                                   <span className="material-symbols-outlined text-[13px] text-secondary">
                                     handshake
                                   </span>
-                                  Đối tác Partner
+                                  Xe đối tác
                                 </span>
                               )}
                               <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-surface-container-lowest/90 backdrop-blur-md text-on-surface text-[10px] font-semibold shadow-sm">
                                 {v.supportedModes === "BOTH"
-                                  ? "Tự lái / Có tài"
+                                  ? "Tự lái / Có tài xế"
                                   : v.supportedModes === "WITH_DRIVER"
-                                    ? "Có tài / VIP"
+                                    ? "Có tài xế"
                                     : "Tự lái"}
                               </span>
                             </div>
@@ -1325,10 +1343,10 @@ export function CustomerPortal() {
                                 star
                               </span>
                               <span className="font-label-sm text-label-sm text-on-surface font-bold">
-                                {Number(v.ratingAvg || 4.9).toFixed(1)}
+                                {v._count?.ratings ? Number(v.ratingAvg).toFixed(1) : "Chưa có đánh giá"}
                               </span>
                               <span className="text-[10px] text-on-surface-variant">
-                                ({v.totalRentals || 92})
+                                ({v.totalRentals ?? 0})
                               </span>
                             </div>
                           </div>
@@ -1424,7 +1442,10 @@ export function CustomerPortal() {
 
                   {/* Accessible Luxury Pagination Component */}
                   {filteredCatalog.length > 0 && (
-                    <nav aria-label="Pagination" className="flex items-center justify-center gap-2 pt-4 pb-8">
+                    <nav
+                      aria-label="Phân trang xe"
+                      className="flex flex-wrap items-center justify-center gap-2 pt-4 pb-8"
+                    >
                       <button
                         type="button"
                         disabled={catalogPage <= 1}
@@ -1491,8 +1512,6 @@ export function CustomerPortal() {
             endAt={endAt}
             onChangeStartAt={setStartAt}
             onChangeEndAt={setEndAt}
-            deliveryOriginPoint={deliveryOriginPoint}
-            onChangeDeliveryOriginPoint={setDeliveryOriginPoint}
             deliveryPoint={deliveryPoint}
             onChangeDeliveryPoint={setDeliveryPoint}
             promotionCode={promotionCode}
@@ -1531,29 +1550,47 @@ export function CustomerPortal() {
 
         {/* TAB 5: RENTALS & VIETQR */}
         {tab === "rentals" && (
-          <CustomerRentalsTab
-            rentals={rentals}
-            activeDetail={activeRental.data}
-            selectedId={selectedRentalId}
-            onSelect={setSelectedRentalId}
-            onAction={handleRentalAction}
-            busy={busy}
-          />
+          <>
+            <Feedback error={activeRental.error || rentalsRes.error} />
+            <CustomerRentalsTab
+              key={selectedRentalId}
+              rentals={rentals}
+              activeDetail={activeRental.data?.id === selectedRentalId ? activeRental.data : null}
+              selectedId={selectedRentalId}
+              onSelect={setSelectedRentalId}
+              onAction={handleRentalAction}
+              onRefresh={async () => {
+                await Promise.all([rentalsRes.reload(), activeRental.reload()]);
+              }}
+              busy={busy}
+            />
+          </>
         )}
 
         {/* TAB 6: KYC & ESCROW WALLET */}
         {tab === "kyc" && (
-          <CustomerKycTab
-            docs={docsRes.data ?? []}
-            wallet={walletRes.data}
-            onSubmit={handleKycSubmit}
-            onReloadWallet={async () => {
-              await walletRes.reload();
+          <>
+            <Feedback error={docsRes.error || walletRes.error} />
+            <CustomerKycTab
+              docs={docsRes.data ?? []}
+              wallet={walletRes.data}
+              onSubmit={handleKycSubmit}
+              onReloadWallet={async () => {
+                await walletRes.reload();
+              }}
+              busy={busy}
+            />
+          </>
+        )}
+        {tab === "rentals" && (
+          <RentalHistory
+            scope="customer"
+            onSelect={(id) => {
+              setSelectedRentalId(id);
+              window.scrollTo({ top: 0 });
             }}
-            busy={busy}
           />
         )}
-        {tab === "rentals" && <RentalHistory scope="customer" onSelect={setSelectedRentalId} />}
         {tab === "kyc" && <WalletHistory scope="customer" />}
       </main>
 

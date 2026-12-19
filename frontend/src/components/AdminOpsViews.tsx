@@ -1,3 +1,6 @@
+import { VehicleDossier } from "./VehicleDossier";
+import type { VehicleDocument } from "../types";
+import { VehiclePickupFields, pickupPayload } from "./VehiclePickupFields";
 import { useEffect, useState, type FormEvent } from "react";
 import { Check, Eye, PauseCircle, Pencil, Plus, RefreshCw, X } from "lucide-react";
 import { apiRequest, mutate } from "../services/api";
@@ -46,13 +49,17 @@ type VehicleReviewItem = {
   dailyRate?: string | number;
   securityDepositAmount?: string | number;
   pickupAddress?: string;
+  pickupLat?: number | string;
+  pickupLng?: number | string;
   registrationStatus: string;
   owner?: { id?: string; businessName?: string | null; user?: { fullName: string; phone?: string } } | null;
   vehicleType: { id?: string; name: string };
-  images?: { id: string; angle: string; imageUrl: string }[];
+  images?: { id: string; angle: string; imageUrl: string; objectKey?: string | null }[];
+  documents?: VehicleDocument[];
 };
 
 function AdminVehicleModal({
+  canReviewDocuments,
   vehicle,
   canReview,
   busy,
@@ -64,6 +71,7 @@ function AdminVehicleModal({
   onRequestReject
 }: {
   vehicle: VehicleReviewItem | null;
+  canReviewDocuments: boolean;
   canReview: boolean;
   busy: boolean;
   error: string;
@@ -91,16 +99,16 @@ function AdminVehicleModal({
       plateNumber: String(f.get("plateNumber")).trim().toUpperCase(),
       brand: String(f.get("brand")).trim(),
       model: String(f.get("model")).trim(),
-      year: Number(f.get("year") || 2024),
+      year: Number(f.get("year")),
       color: String(f.get("color") || "").trim() || undefined,
       transmission: String(f.get("transmission") || "AUTO"),
       fuelType: String(f.get("fuelType") || "GASOLINE"),
-      seats: Number(f.get("seats") || 5),
+      seats: Number(f.get("seats")),
       supportedModes: String(f.get("supportedModes") || "BOTH"),
-      hourlyRate: Number(f.get("hourlyRate") || 150000),
-      dailyRate: Number(f.get("dailyRate") || 950000),
-      securityDepositAmount: Number(f.get("securityDepositAmount") || 3000000),
-      pickupAddress: String(f.get("pickupAddress") || "").trim()
+      hourlyRate: Number(f.get("hourlyRate")),
+      dailyRate: Number(f.get("dailyRate")),
+      securityDepositAmount: Number(f.get("securityDepositAmount")),
+      ...pickupPayload(f)
     };
 
     try {
@@ -114,7 +122,7 @@ function AdminVehicleModal({
         await onSaved(`Đã thêm xe ${created.plateNumber}.`);
       } else {
         const updated = await mutate<VehicleReviewItem>(`/admin/vehicles/${vehicle.id}`, payload, "PATCH");
-        await onSaved(`Đã cập nhật thông tin xe ${updated.plateNumber}.`, updated);
+        await onSaved(`Đã cập nhật thông tin xe ${updated.plateNumber}.`, { ...vehicle, ...updated });
       }
     } catch (caught) {
       setFormError((caught as Error).message);
@@ -144,12 +152,20 @@ function AdminVehicleModal({
               <span>
                 Chủ sở hữu:{" "}
                 {vehicle.ownershipType === "PLATFORM"
-                  ? "Đội xe GoRent (B2C)"
+                  ? "Đội xe GoRent"
                   : (vehicle.owner?.businessName ?? vehicle.owner?.user?.fullName ?? "Chủ xe đối tác")}
                 {vehicle.owner?.user?.phone ? ` · ${vehicle.owner.user.phone}` : ""}
               </span>
             </div>
           </div>
+        )}
+        {vehicle?.ownershipType === "PARTNER" && (
+          <VehicleDossier
+            key={`dossier-${vehicle.id}`}
+            vehicle={vehicle}
+            canReview={canReviewDocuments}
+            reload={() => onSaved("Đã cập nhật hồ sơ.", vehicle)}
+          />
         )}
         {vehicle?.images && vehicle.images.length > 0 && (
           <div
@@ -192,7 +208,7 @@ function AdminVehicleModal({
                   defaultValue={owners.data?.items[0]?.id ?? ""}
                   disabled={disabled}
                 >
-                  <option value="">Đội xe GoRent (B2C)</option>
+                  <option value="">Đội xe GoRent</option>
                   {owners.data?.items.map((o) => (
                     <option key={o.id} value={o.id}>
                       {o.businessName ?? o.user?.fullName ?? "Chủ xe"}
@@ -202,7 +218,7 @@ function AdminVehicleModal({
                 </select>
               </label>
               <label>
-                Trạng thái duyệt
+                Trạng thái xe công ty (xe đối tác luôn chờ duyệt)
                 <select name="registrationStatus" defaultValue="APPROVED" disabled={disabled}>
                   <option value="APPROVED">Đã duyệt</option>
                   <option value="PENDING">Chờ duyệt</option>
@@ -271,7 +287,8 @@ function AdminVehicleModal({
                 type="number"
                 min={2000}
                 max={2030}
-                defaultValue={vehicle?.year ?? 2024}
+                required
+                defaultValue={vehicle?.year ?? ""}
                 disabled={disabled}
               />
             </label>
@@ -282,7 +299,8 @@ function AdminVehicleModal({
                 type="number"
                 min={1}
                 max={45}
-                defaultValue={vehicle?.seats ?? 5}
+                required
+                defaultValue={vehicle?.seats ?? ""}
                 disabled={disabled}
               />
             </label>
@@ -311,7 +329,7 @@ function AdminVehicleModal({
                 <option value="GASOLINE">Xăng</option>
                 <option value="ELECTRIC">Xe điện</option>
                 <option value="DIESEL">Dầu</option>
-                <option value="HYBRID">Hybrid</option>
+                <option value="HYBRID">Xe lai xăng điện</option>
               </select>
             </label>
             <label>
@@ -335,7 +353,7 @@ function AdminVehicleModal({
                 type="number"
                 min={10000}
                 required
-                defaultValue={Number(vehicle?.hourlyRate ?? 150000)}
+                defaultValue={vehicle?.hourlyRate ?? ""}
                 disabled={disabled}
               />
             </label>
@@ -346,7 +364,7 @@ function AdminVehicleModal({
                 type="number"
                 min={50000}
                 required
-                defaultValue={Number(vehicle?.dailyRate ?? 950000)}
+                defaultValue={vehicle?.dailyRate ?? ""}
                 disabled={disabled}
               />
             </label>
@@ -357,22 +375,12 @@ function AdminVehicleModal({
                 type="number"
                 min={0}
                 required
-                defaultValue={Number(vehicle?.securityDepositAmount ?? 3000000)}
+                defaultValue={vehicle?.securityDepositAmount ?? ""}
                 disabled={disabled}
               />
             </label>
           </div>
-          <label>
-            Địa điểm nhận xe
-            <input
-              name="pickupAddress"
-              required
-              minLength={5}
-              maxLength={191}
-              defaultValue={vehicle?.pickupAddress ?? "Quận 1, TP. Hồ Chí Minh"}
-              disabled={disabled}
-            />
-          </label>
+          <VehiclePickupFields key={vehicle?.id ?? "new"} vehicle={vehicle} disabled={disabled} />
           {notice && <p className="inline-success">{notice}</p>}
           <Feedback error={formError || error} />
           <div className="dual-actions">
@@ -482,7 +490,7 @@ export function KycReviewView({ canReview }: { canReview: boolean }) {
     <section className="data-panel">
       <div className="data-panel-heading">
         <div>
-          <h2>Duyệt hồ sơ KYC Khách thuê (CCCD & GPLX)</h2>
+          <h2>Xác minh căn cước và giấy phép lái xe của khách thuê</h2>
           <p className="muted-copy">
             Kiểm tra đối chiếu thông tin cá nhân & hạng bằng lái trước khi mở quyền tự lái.
           </p>
@@ -499,7 +507,7 @@ export function KycReviewView({ canReview }: { canReview: boolean }) {
         />
         <select
           className="select-control"
-          aria-label="Lọc trạng thái KYC"
+          aria-label="Lọc trạng thái xác minh"
           value={statusFilter}
           onChange={(e) => {
             setStatusFilter(e.target.value);
@@ -516,7 +524,7 @@ export function KycReviewView({ canReview }: { canReview: boolean }) {
           type="button"
           className="icon-button"
           title="Làm mới"
-          aria-label="Làm mới danh sách KYC"
+          aria-label="Làm mới danh sách xác minh"
           onClick={() => void resource.reload()}
         >
           <RefreshCw size={16} />
@@ -558,7 +566,7 @@ export function KycReviewView({ canReview }: { canReview: boolean }) {
                       className="secondary-button compact"
                       onClick={() => void viewKycFile(doc.id)}
                     >
-                      Xem ảnh
+                      Xem giấy tờ
                     </button>
                     {canReview && doc.status !== "APPROVED" && (
                       <button
@@ -586,16 +594,22 @@ export function KycReviewView({ canReview }: { canReview: boolean }) {
             ))}
             {resource.data && resource.data.items.length === 0 && (
               <tr className="empty-table-row">
-                <td colSpan={6}>Không có hồ sơ KYC phù hợp.</td>
+                <td colSpan={6}>Không có hồ sơ xác minh phù hợp.</td>
               </tr>
             )}
           </tbody>
         </table>
       </div>
-      <Pager page={page} total={total} pageSize={REVIEW_PAGE_SIZE} itemLabel="hồ sơ KYC" change={setPage} />
+      <Pager
+        page={page}
+        total={total}
+        pageSize={REVIEW_PAGE_SIZE}
+        itemLabel="hồ sơ xác minh"
+        change={setPage}
+      />
       {rejectId && (
         <ConfirmReasonModal
-          title="Từ chối hồ sơ KYC"
+          title="Từ chối hồ sơ xác minh"
           label="Lý do từ chối"
           placeholder="VD: Ảnh mờ hoặc số GPLX không khớp..."
           confirmLabel="Xác nhận từ chối"
@@ -612,7 +626,15 @@ export function KycReviewView({ canReview }: { canReview: boolean }) {
   );
 }
 
-export function AssetReviewView({ kind, canReview }: { kind: "documents" | "vehicles"; canReview: boolean }) {
+export function AssetReviewView({
+  kind,
+  canReview,
+  canReviewDocuments = false
+}: {
+  canReviewDocuments?: boolean;
+  kind: "documents" | "vehicles";
+  canReview: boolean;
+}) {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -656,9 +678,7 @@ export function AssetReviewView({ kind, canReview }: { kind: "documents" | "vehi
         kind === "documents" ? `/admin/driver-documents/${id}/review` : `/admin/vehicles/${id}/review`,
         {
           status,
-          ...(kind === "documents" && status === "REJECTED"
-            ? { reason: reason || "Tài liệu không đạt yêu cầu" }
-            : {})
+          ...(status === "REJECTED" ? { reason: reason?.trim() } : {})
         },
         "PATCH"
       );
@@ -689,7 +709,7 @@ export function AssetReviewView({ kind, canReview }: { kind: "documents" | "vehi
           <p className="muted-copy">
             {kind === "documents"
               ? "Xác minh bằng lái, CCCD và lý lịch tư pháp của tài xế."
-              : "Kiểm tra thông số và phê duyệt xe đối tác P2P lên sàn GoRent."}
+              : "Kiểm tra thông số và phê duyệt xe đối tác lên sàn GoRent."}
           </p>
         </div>
         {kind === "vehicles" && canReview && (
@@ -778,7 +798,7 @@ export function AssetReviewView({ kind, canReview }: { kind: "documents" | "vehi
                         )}
                       </>
                     ) : vehicle.ownershipType === "PLATFORM" ? (
-                      "Đội xe GoRent (B2C)"
+                      "Đội xe GoRent"
                     ) : (
                       (vehicle.owner?.businessName ?? vehicle.owner?.user?.fullName ?? "Đối tác")
                     )}
@@ -936,6 +956,7 @@ export function AssetReviewView({ kind, canReview }: { kind: "documents" | "vehi
       />
       {(detailVehicle || addingVehicle) && kind === "vehicles" && (
         <AdminVehicleModal
+          canReviewDocuments={canReviewDocuments}
           vehicle={addingVehicle ? null : detailVehicle}
           canReview={canReview}
           busy={busy}
@@ -1050,7 +1071,7 @@ export function AccessView() {
       <section className="data-panel">
         <div className="data-panel-heading">
           <div>
-            <h2>Ma trận Quyền theo Vai trò (RBAC)</h2>
+            <h2>Quyền của từng vai trò</h2>
             <p className="muted-copy">Bật/tắt quyền chi tiết cho từng vai trò trên hệ thống.</p>
           </div>
         </div>
@@ -1060,7 +1081,7 @@ export function AccessView() {
               <tr>
                 <th>Permission</th>
                 {resource.data?.roles.map((role) => (
-                  <th key={role.id}>{role.name}</th>
+                  <th key={role.id}>{labels[role.name] ?? role.name}</th>
                 ))}
               </tr>
             </thead>
@@ -1122,7 +1143,7 @@ export function AccessView() {
               <tr>
                 <th>Người dùng</th>
                 {resource.data?.roles.map((role) => (
-                  <th key={role.id}>{role.name}</th>
+                  <th key={role.id}>{labels[role.name] ?? role.name}</th>
                 ))}
               </tr>
             </thead>
@@ -1207,7 +1228,7 @@ export function AuditView() {
     <section className="data-panel">
       <div className="data-panel-heading">
         <div>
-          <h2>Nhật ký Kiểm toán Hệ thống (Audit Log)</h2>
+          <h2>Lịch sử thao tác quản trị</h2>
           <p className="muted-copy">
             Lưu vết bất biến mọi thao tác duyệt, phán quyết, đối soát tài chính và phân quyền.
           </p>

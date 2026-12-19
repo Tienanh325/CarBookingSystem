@@ -32,7 +32,7 @@ export function CustomerGuideSections() {
       num: "02",
       title: "Đặt xe & Đặt cọc giữ chỗ",
       icon: CalendarCheck,
-      desc: "Kiểm tra báo giá chi tiết gồm tiền thuê, bảo hiểm và VAT. Đặt cọc 30% giữ chỗ nhanh chóng qua Ví GoRent hoặc VietQR."
+      desc: "Kiểm tra báo giá chi tiết gồm tiền thuê, bảo hiểm và thuế giá trị gia tăng (VAT). Đặt cọc 30% giữ chỗ nhanh chóng qua Ví GoRent hoặc VietQR."
     },
     {
       num: "03",
@@ -55,7 +55,7 @@ export function CustomerGuideSections() {
       badge: "Bắt buộc",
       items: [
         "CCCD gắn chip còn thời hạn (hoặc Hộ chiếu hợp lệ).",
-        "Chụp ảnh mặt trước, mặt sau và ảnh chân dung xác thực trên cổng KYC của GoRent.",
+        "Chụp ảnh mặt trước, mặt sau và ảnh chân dung xác thực trên trang xác minh danh tính (KYC) của GoRent.",
         "Thông tin đối soát bảo mật theo tiêu chuẩn an toàn dữ liệu."
       ]
     },
@@ -85,12 +85,12 @@ export function CustomerGuideSections() {
     {
       icon: Car,
       title: "Hợp nhất 3-trong-1 tiện lợi",
-      desc: "Kết nối đội xe GoRent B2C duyệt ngay, xe đối tác P2P đa dạng mẫu mã và tài xế chuyên nghiệp khi bạn cần nghỉ ngơi."
+      desc: "Kết nối đội xe GoRent (B2C) duyệt ngay, xe đối tác (P2P) đa dạng mẫu mã và tài xế chuyên nghiệp khi bạn cần nghỉ ngơi."
     },
     {
       icon: ShieldCheck,
-      title: "Minh bạch cọc thế chấp & VAT",
-      desc: "Báo giá rõ ràng từng cấu phần, tiền cọc được giữ an toàn và xuất hóa đơn VAT điện tử đúng quy định pháp luật."
+      title: "Minh bạch cọc thế chấp và thuế giá trị gia tăng (VAT)",
+      desc: "Báo giá rõ ràng từng cấu phần, tiền cọc được giữ an toàn và xuất hóa đơn thuế giá trị gia tăng (VAT) điện tử đúng quy định pháp luật."
     },
     {
       icon: Truck,
@@ -99,7 +99,7 @@ export function CustomerGuideSections() {
     },
     {
       icon: Headphones,
-      title: "Bảo hiểm & Cứu hộ SOS 24/7",
+      title: "Bảo hiểm & cứu hộ khẩn cấp (SOS) 24/7",
       desc: "Mọi chuyến đi đều được hỗ trợ gói bảo hiểm thân vỏ & tai nạn cùng đường dây nóng cứu hộ khẩn cấp 1900 6868."
     }
   ];
@@ -107,7 +107,7 @@ export function CustomerGuideSections() {
   const faqs = [
     {
       q: "Thủ tục thuê xe tự lái trên GoRent gồm những gì?",
-      a: "Bạn chỉ cần có CCCD gắn chip (hoặc Hộ chiếu), Giấy phép lái xe phù hợp với loại xe thuê (hạng A1/A2 cho xe máy, B1/B2 cho ô tô) và khoản tiền cọc thế chấp (hoặc xe máy chính chủ tương đương). Toàn bộ thủ tục duyệt KYC được thực hiện trực tuyến nhanh chóng."
+      a: "Bạn chỉ cần có CCCD gắn chip (hoặc Hộ chiếu), Giấy phép lái xe phù hợp với loại xe thuê (hạng A1/A2 cho xe máy, B1/B2 cho ô tô) và khoản tiền cọc thế chấp (hoặc xe máy chính chủ tương đương). Toàn bộ thủ tục xác minh khách thuê (KYC) được thực hiện trực tuyến nhanh chóng."
     },
     {
       q: "Tiền cọc thế chấp và tiền cọc giữ chỗ khác nhau như thế nào?",
@@ -208,7 +208,7 @@ export function CustomerGuideSections() {
       <section className="guide-partner-banner">
         <div className="guide-partner-copy">
           <span className="eyebrow" style={{ color: "#a7f3d0" }}>
-            Hợp tác đối tác P2P
+            Hợp tác đối tác (P2P)
           </span>
           <h2>Bạn đang có xe nhàn rỗi?</h2>
           <p>

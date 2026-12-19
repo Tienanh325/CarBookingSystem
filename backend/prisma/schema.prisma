@@ -489,7 +489,8 @@ model OwnerProfile {
   commissionRate     Decimal?           @map("commission_rate") @db.Decimal(5, 4)
   verificationStatus VerificationStatus @default(PENDING) @map("verification_status")
   totalRentals       Int                @default(0) @map("total_rentals")
-  ratingAvg          Decimal            @default(5.0) @map("rating_avg") @db.Decimal(3, 2)
+  ratingAvg          Decimal            @default(0) @map("rating_avg") @db.Decimal(3, 2)
+  ratingCount        Int                @default(0) @map("rating_count")
   approvedAt         DateTime?          @map("approved_at")
   createdAt          DateTime           @default(now()) @map("created_at")
   updatedAt          DateTime           @updatedAt @map("updated_at")
@@ -514,7 +515,8 @@ model DriverProfile {
   employmentType        DriverEmploymentType @default(FREELANCE_PARTNER) @map("employment_type")
   verificationStatus    VerificationStatus   @default(PENDING) @map("verification_status")
   onlineStatus          DriverOnlineStatus   @default(OFFLINE) @map("online_status")
-  ratingAvg             Decimal              @default(5.0) @map("rating_avg") @db.Decimal(3, 2)
+  ratingAvg             Decimal              @default(0) @map("rating_avg") @db.Decimal(3, 2)
+  ratingCount           Int                  @default(0) @map("rating_count")
   totalRentals          Int                  @default(0) @map("total_rentals")
   experienceYears       Int                  @default(5) @map("experience_years")
   bio                   String?              @db.VarChar(500)
@@ -593,7 +595,8 @@ model Vehicle {
   features              Json?
   registrationStatus    VehicleRegistrationStatus @default(PENDING) @map("registration_status")
   isActive              Boolean                   @default(true) @map("is_active")
-  ratingAvg             Decimal                   @default(5.0) @map("rating_avg") @db.Decimal(3, 2)
+  ratingAvg             Decimal                   @default(0) @map("rating_avg") @db.Decimal(3, 2)
+  ratingCount           Int                       @default(0) @map("rating_count")
   totalRentals          Int                       @default(0) @map("total_rentals")
   createdAt             DateTime                  @default(now()) @map("created_at")
   updatedAt             DateTime                  @updatedAt @map("updated_at")
@@ -603,6 +606,7 @@ model Vehicle {
   images             VehicleImage[]
   documents          VehicleDocument[]
   availabilityBlocks VehicleAvailabilityBlock[]
+  legs               RentalLeg[]
   rentals            RentalBooking[]
   ratings            Rating[]
   expenses           OperatingExpense[]
@@ -788,7 +792,10 @@ model RentalBooking {
   payments          Payment[]
   invoice           Invoice?
   contract          RentalContract?
+  pdfs              RentalPdf[]
   operations        RentalOperation[]
+  legs              RentalLeg[]
+  fines             TrafficFine[]
   rating            Rating?
   supportTickets    SupportTicket[]
   sosAlerts         SosAlert[]
@@ -807,6 +814,97 @@ model RentalBooking {
   @@index([ownerId, status, pickupAt])
   @@index([status, pickupAt])
   @@map("rental_bookings")
+}
+
+enum FineStatus {
+  VERIFY
+  NOTIFIED
+  APPEALED
+  ACCEPTED
+  PAYMENT_REVIEW
+  SETTLED
+  DISMISSED
+}
+
+model TrafficFine {
+  id               String             @id @default(uuid()) @db.Char(36)
+  rentalId         String             @map("rental_id") @db.Char(36)
+  vehicleId        String             @map("vehicle_id") @db.Char(36)
+  plateNumber      String             @map("plate_number") @db.VarChar(32)
+  legSequence      Int?               @map("leg_sequence")
+  issuer           String             @db.VarChar(180)
+  noticeNo         String             @map("notice_no") @db.VarChar(100)
+  noticeKey        String             @unique @map("notice_key") @db.Char(64)
+  occurredAt       DateTime           @map("occurred_at")
+  location         String             @db.VarChar(255)
+  violation        String             @db.VarChar(500)
+  amount           Decimal            @db.Decimal(12, 2)
+  dueAmount        Decimal?           @map("due_amount") @db.Decimal(12, 2)
+  status           FineStatus         @default(VERIFY)
+  responsible      String?            @db.VarChar(20)
+  payee            String?            @db.VarChar(20)
+  paymentMethod    String?            @map("payment_method") @db.VarChar(20)
+  paymentRef       String?            @unique @map("payment_ref") @db.VarChar(120)
+  customerLedgerId String?            @unique @map("customer_ledger_id") @db.Char(36)
+  ownerLedgerId    String?            @unique @map("owner_ledger_id") @db.Char(36)
+  version          Int                @default(1)
+  createdAt        DateTime           @default(now()) @map("created_at")
+  updatedAt        DateTime           @updatedAt @map("updated_at")
+  settledAt        DateTime?          @map("settled_at")
+  rental           RentalBooking      @relation(fields: [rentalId], references: [id], onDelete: Cascade)
+  events           TrafficFineEvent[]
+
+  @@index([rentalId, createdAt])
+  @@index([status, updatedAt])
+  @@index([vehicleId, occurredAt])
+  @@map("traffic_fines")
+}
+
+model TrafficFineEvent {
+  id          String      @id @default(uuid()) @db.Char(36)
+  fineId      String      @map("fine_id") @db.Char(36)
+  version     Int
+  actorId     String      @map("actor_id") @db.Char(36)
+  role        String      @db.VarChar(20)
+  action      String      @db.VarChar(32)
+  status      FineStatus
+  note        String      @db.Text
+  amount      Decimal?    @db.Decimal(12, 2)
+  responsible String?     @db.VarChar(20)
+  payee       String?     @db.VarChar(20)
+  reference   String?     @db.VarChar(120)
+  objectKey   String?     @unique @map("object_key") @db.VarChar(400)
+  mimeType    String?     @map("mime_type") @db.VarChar(40)
+  createdAt   DateTime    @default(now()) @map("created_at")
+  fine        TrafficFine @relation(fields: [fineId], references: [id], onDelete: Cascade)
+
+  @@unique([fineId, version])
+  @@map("traffic_fine_events")
+}
+
+model RentalLeg {
+  id            String        @id @default(uuid()) @db.Char(36)
+  rentalId      String        @map("rental_id") @db.Char(36)
+  vehicleId     String        @map("vehicle_id") @db.Char(36)
+  vehicleLabel  String        @map("vehicle_label") @db.VarChar(500)
+  sequence      Int
+  startAt       DateTime      @map("start_at")
+  endAt         DateTime?     @map("end_at")
+  startKm       Int           @map("start_km")
+  endKm         Int?          @map("end_km")
+  startFuel     Int           @map("start_fuel")
+  endFuel       Int?          @map("end_fuel")
+  fuelUnitPrice Decimal?      @map("fuel_unit_price") @db.Decimal(12, 2)
+  rentalAmount  Decimal?      @map("rental_amount") @db.Decimal(14, 2)
+  extraAmount   Decimal?      @map("extra_amount") @db.Decimal(14, 2)
+  revenue       Decimal?      @db.Decimal(14, 2)
+  subsidy       Decimal?      @db.Decimal(14, 2)
+  rental        RentalBooking @relation(fields: [rentalId], references: [id], onDelete: Cascade)
+  vehicle       Vehicle       @relation(fields: [vehicleId], references: [id])
+
+  @@unique([rentalId, sequence])
+  @@index([vehicleId, startAt, endAt])
+  @@map("rental_legs")
 }
 
 model RentalOperation {
@@ -830,13 +928,36 @@ model RentalOperation {
   @@map("rental_operations")
 }
 
+enum RentalPdfKind {
+  contract
+  handover
+  return
+  invoice
+  bundle
+}
+
+model RentalPdf {
+  rentalId    String        @map("rental_id") @db.Char(36)
+  kind        RentalPdfKind
+  revision    String        @db.Char(36)
+  dueAt       DateTime?     @map("due_at")
+  generatedAt DateTime?     @map("generated_at")
+  sourceHash  String?       @map("source_hash") @db.Char(64)
+  content     Bytes?        @db.MediumBlob
+  rental      RentalBooking @relation(fields: [rentalId], references: [id], onDelete: Cascade)
+
+  @@id([rentalId, kind])
+  @@index([dueAt])
+  @@map("rental_pdfs")
+}
+
 model RentalContract {
   id               String        @id @default(uuid()) @db.Char(36)
   rentalId         String        @unique @map("rental_id") @db.Char(36)
   version          Int           @default(1)
   snapshot         Json
   contentHash      String        @map("content_hash") @db.Char(64)
-  issuedById       String        @map("issued_by_id") @db.Char(36)
+  issuedById       String?       @map("issued_by_id") @db.Char(36)
   issuedAt         DateTime      @default(now()) @map("issued_at")
   acknowledgedById String?       @map("acknowledged_by_id") @db.Char(36)
   acknowledgedAt   DateTime?     @map("acknowledged_at")
@@ -896,6 +1017,7 @@ model RentalInspectionPhoto {
 }
 
 model RentalExtraCharge {
+  legSequence    Int?                @map("leg_sequence")
   id             String              @id @default(uuid()) @db.Char(36)
   rentalId       String              @map("rental_id") @db.Char(36)
   category       ExtraChargeCategory
@@ -1441,15 +1563,21 @@ model WithdrawalRequest {
 }
 
 model Rating {
-  id           String   @id @default(uuid()) @db.Char(36)
-  rentalId     String   @unique @map("rental_id") @db.Char(36)
-  vehicleId    String?  @map("vehicle_id") @db.Char(36)
-  fromUserId   String   @map("from_user_id") @db.Char(36)
-  toUserId     String?  @map("to_user_id") @db.Char(36)
-  vehicleScore Int      @map("vehicle_score")
-  serviceScore Int      @default(5) @map("service_score")
-  comment      String?
-  createdAt    DateTime @default(now()) @map("created_at")
+  id            String   @id @default(uuid()) @db.Char(36)
+  rentalId      String   @unique @map("rental_id") @db.Char(36)
+  vehicleId     String?  @map("vehicle_id") @db.Char(36)
+  fromUserId    String   @map("from_user_id") @db.Char(36)
+  toUserId      String?  @map("to_user_id") @db.Char(36)
+  vehicleScore  Int?     @map("vehicle_score")
+  serviceScore  Int?     @map("service_score")
+  ownerId       String?  @map("owner_id") @db.Char(36)
+  driverId      String?  @map("driver_id") @db.Char(36)
+  ownerScore    Int?     @map("owner_score")
+  driverScore   Int?     @map("driver_score")
+  ownerComment  String?  @map("owner_comment") @db.VarChar(500)
+  driverComment String?  @map("driver_comment") @db.VarChar(500)
+  comment       String?  @db.VarChar(500)
+  createdAt     DateTime @default(now()) @map("created_at")
 
   rental   RentalBooking @relation(fields: [rentalId], references: [id], onDelete: Cascade)
   vehicle  Vehicle?      @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
@@ -1457,6 +1585,8 @@ model Rating {
   toUser   User?         @relation("RatingsReceived", fields: [toUserId], references: [id])
 
   @@index([vehicleId, createdAt])
+  @@index([ownerId])
+  @@index([driverId])
   @@map("ratings")
 }
 
@@ -1469,10 +1599,10 @@ model SupportTicket {
   driverId     String?        @map("driver_id") @db.Char(36)
   assignedToId String?        @map("assigned_to_id") @db.Char(36)
   subject      String
-  description  String
+  description  String         @db.Text
   status       TicketStatus   @default(OPEN)
   priority     TicketPriority @default(MEDIUM)
-  resolution   String?
+  resolution   String?        @db.Text
   createdAt    DateTime       @default(now()) @map("created_at")
   updatedAt    DateTime       @updatedAt @map("updated_at")
 

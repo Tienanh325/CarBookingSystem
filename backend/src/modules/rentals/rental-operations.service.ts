@@ -1,7 +1,9 @@
+import { queueRentalPdfs } from "./rental-pdf-queue";
+import { checkEnd, currentLeg, recordTransfer, swapLeg, type Transfer, type Handover } from "./rental-legs";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/prisma";
-import { emitAdmin, emitToRental, emitToUser } from "../../realtime/socket";
+import { emitAdmin, emitRentalUpdate } from "../../realtime/socket";
 import { ApiError } from "../../utils/api-error";
 import type { RoleName } from "../../utils/roles";
 import { verifyCustomerSelfDriveKyc } from "../kyc/kyc.service";
@@ -18,15 +20,15 @@ const isolationLevel = Prisma.TransactionIsolationLevel.ReadCommitted;
 async function publishOperations(id: string) {
   const rental = await prisma.rentalBooking.findUnique({
     where: { id },
-    include: { owner: true, driver: true }
+    select: {
+      id: true,
+      customerId: true,
+      owner: { select: { userId: true } },
+      driver: { select: { userId: true } }
+    }
   });
   if (!rental) return;
-  const payload = { rentalId: id };
-  emitToRental(id, "rental.operations.updated", payload);
-  for (const userId of new Set(
-    [rental.customerId, rental.owner?.userId, rental.driver?.userId].filter((id): id is string => !!id)
-  ))
-    emitToUser(userId, "rental.operations.updated", payload);
+  emitRentalUpdate(rental, "rental.operations.updated", { rentalId: id });
   emitAdmin();
 }
 async function lockRental(tx: Prisma.TransactionClient, id: string) {
@@ -42,6 +44,7 @@ async function audit(
   action: string,
   metadata: Prisma.InputJsonObject
 ) {
+  await queueRentalPdfs(tx, rentalId, "bundle");
   await tx.auditLog.create({ data: { actorId, action, entityType: "RENTAL", entityId: rentalId, metadata } });
 }
 
@@ -51,7 +54,20 @@ export async function rentalOperations(id: string, actor: { userId: string; role
     where: { rentalId: id },
     orderBy: { createdAt: "desc" }
   });
-  return { items, policy: operationsPolicy, isCustomer: rental.customerId === actor.userId };
+  return {
+    items,
+    policy: operationsPolicy,
+    isCustomer: rental.customerId === actor.userId,
+    status: rental.status,
+    canReplace:
+      !!rental.vehicleId &&
+      (beforeHandover(rental.status)
+        ? !rental.actualStartAt &&
+          rental.pickupAt > new Date() &&
+          !rental.inspections.some((i) => i.type === "CHECK_IN")
+        : rental.status === "IN_RENTAL" && !!rental.actualStartAt && rental.returnAt > new Date()),
+    legs: rental.legs
+  };
 }
 export async function operationQueue(page: number) {
   return prisma.$transaction(async (tx) => {
@@ -151,17 +167,29 @@ async function checkReplacement(
   tx: Prisma.TransactionClient,
   rental: Awaited<ReturnType<typeof lockRental>>,
   vehicleId: string,
-  now: Date
+  now: Date,
+  handover?: Transfer
 ) {
+  const underway = rental.status === "IN_RENTAL" && !!rental.actualStartAt && rental.returnAt > now;
   if (
-    !beforeHandover(rental.status) ||
-    rental.actualStartAt ||
-    rental.pickupAt <= now ||
+    !!handover !== underway ||
+    (!underway && (!beforeHandover(rental.status) || rental.actualStartAt || rental.pickupAt <= now)) ||
     !rental.vehicleId ||
     !rental.vehicle
   )
-    throw new ApiError(409, "REPLACEMENT_INVALID_STATUS", "Chỉ đổi xe trước giờ nhận và trước khi bàn giao");
-  if (await tx.rentalInspection.findFirst({ where: { rentalId: rental.id, type: "CHECK_IN" } }))
+    throw new ApiError(
+      409,
+      "REPLACEMENT_INVALID_STATUS",
+      "Chỉ đổi xe trước giờ nhận hoặc khi đang thuê còn thời hạn và có biên bản đổi xe."
+    );
+  if (handover) {
+    const leg = await currentLeg(tx, rental.id, rental.vehicleId, rental.actualStartAt!);
+    checkEnd(leg.startAt, leg.startKm, now, handover.outgoing.km);
+  }
+  if (
+    !underway &&
+    (await tx.rentalInspection.findFirst({ where: { rentalId: rental.id, type: "CHECK_IN" } }))
+  )
     throw new ApiError(
       409,
       "REPLACEMENT_INSPECTION_EXISTS",
@@ -204,7 +232,7 @@ async function checkReplacement(
   await assertVehicleAvailableTx(
     tx,
     vehicle.id,
-    rental.pickupAt,
+    underway ? now : rental.pickupAt,
     rental.returnAt,
     vehicle.bufferMinutes,
     rental.id
@@ -215,7 +243,7 @@ async function checkReplacement(
 export async function proposeReplacement(
   id: string,
   actorId: string,
-  input: { vehicleId: string; reason: string },
+  input: { vehicleId: string; reason: string; handover?: Handover },
   now = new Date()
 ) {
   const result = await prisma.$transaction(
@@ -224,8 +252,25 @@ export async function proposeReplacement(
       const pending = await tx.rentalOperation.findFirst({
         where: { rentalId: id, kind: "VEHICLE_CHANGE", status: "PENDING" }
       });
-      if (pending && pending.deadlineAt && pending.deadlineAt > now) {
-        if ((pending.payload as { newVehicleId?: string }).newVehicleId === input.vehicleId) return pending;
+      if (
+        pending &&
+        pending.deadlineAt &&
+        pending.deadlineAt > now &&
+        !!(pending.payload as { handover?: Transfer }).handover === (rental.status === "IN_RENTAL")
+      ) {
+        const previous = pending.payload as { newVehicleId: string; handover?: Transfer };
+        const match = (side: "incoming" | "outgoing") =>
+          previous.handover?.[side].km === input.handover?.[side].km &&
+          previous.handover?.[side].fuel === input.handover?.[side].fuel &&
+          previous.handover?.[side].photoKey === input.handover?.[side].photo.key;
+        if (
+          previous.newVehicleId === input.vehicleId &&
+          pending.reason === input.reason &&
+          previous.handover?.location === input.handover?.location &&
+          match("incoming") &&
+          match("outgoing")
+        )
+          return pending;
         throw new ApiError(409, "REPLACEMENT_PENDING", "Đang có đề nghị đổi xe chờ khách phản hồi");
       }
       if (pending)
@@ -233,7 +278,25 @@ export async function proposeReplacement(
           where: { id: pending.id },
           data: { status: "EXPIRED", resolvedAt: now }
         });
-      const vehicle = await checkReplacement(tx, rental, input.vehicleId, now);
+      const handover = input.handover ? recordTransfer(id, actorId, input.handover) : undefined;
+      if (handover) {
+        const past = await tx.rentalOperation.findMany({
+          where: { rentalId: id, kind: "VEHICLE_CHANGE", status: "APPROVED" },
+          select: { payload: true }
+        });
+        if (
+          past.some((row) => {
+            const old = (row.payload as { handover?: Transfer }).handover;
+            return (
+              old &&
+              (old.incoming.photoKey === handover.incoming.photoKey ||
+                old.outgoing.photoKey === handover.outgoing.photoKey)
+            );
+          })
+        )
+          throw new ApiError(409, "SWAP_PHOTO_USED", "Cần ảnh mới cho lần bàn giao này.");
+      }
+      const vehicle = await checkReplacement(tx, rental, input.vehicleId, now, handover);
       const label = (v: { brand: string; model: string; plateNumber: string }) =>
         `${v.brand} ${v.model} – ${v.plateNumber}`;
       const operation = await tx.rentalOperation.create({
@@ -245,7 +308,7 @@ export async function proposeReplacement(
           createdById: actorId,
           deadlineAt: new Date(
             Math.min(
-              rental.pickupAt.getTime(),
+              (handover ? rental.returnAt : rental.pickupAt).getTime(),
               now.getTime() + operationsPolicy.replacementResponseMinutes * 60_000
             )
           ),
@@ -256,7 +319,8 @@ export async function proposeReplacement(
             newVehicle: label(vehicle),
             pickupAt: rental.pickupAt.toISOString(),
             returnAt: rental.returnAt.toISOString(),
-            policyVersion: 1,
+            ...(handover ? { handover } : {}),
+            policyVersion: handover ? 2 : 1,
             priceUnchanged: true
           }
         }
@@ -309,6 +373,9 @@ export async function respondReplacement(
       if (accept) {
         const payload = operation.payload as {
           oldVehicleId: string;
+          oldVehicle: string;
+          newVehicle: string;
+          handover?: Transfer;
           newVehicleId: string;
           pickupAt: string;
           returnAt: string;
@@ -318,8 +385,18 @@ export async function respondReplacement(
           payload.pickupAt !== rental.pickupAt.toISOString() ||
           payload.returnAt !== rental.returnAt.toISOString()
         )
-          throw new ApiError(409, "REPLACEMENT_STALE", "Đơn đã thay đổi; cần đề nghị đổi xe mới");
-        await checkReplacement(tx, rental, payload.newVehicleId, now);
+          throw new ApiError(409, "REPLACEMENT_STALE", "Đơn đã thay đổi. Cần đề nghị đổi xe mới");
+        const replacement = await checkReplacement(tx, rental, payload.newVehicleId, now, payload.handover);
+        if (
+          payload.newVehicle !==
+          [replacement.brand, replacement.model].join(" ") + " – " + replacement.plateNumber
+        )
+          throw new ApiError(409, "REPLACEMENT_STALE", "Thông tin xe đã đổi. Hãy lập đề nghị mới.");
+        if (payload.handover)
+          await swapLeg(tx, id, rental.vehicle!, rental.actualStartAt!, now, {
+            ...payload,
+            handover: payload.handover
+          });
         await tx.rentalBooking.update({ where: { id }, data: { vehicleId: payload.newVehicleId } });
         await tx.rentalStatusLog.create({
           data: {
@@ -401,12 +478,14 @@ export async function processOperationDeadlines(now = new Date()) {
               rentalId: row.id,
               kind: "VEHICLE_CHANGE",
               status: "PENDING",
-              ...(beforeHandover(rental.status) && !rental.actualStartAt ? { deadlineAt: { lte: now } } : {})
+              ...((beforeHandover(rental.status) && !rental.actualStartAt) || rental.status === "IN_RENTAL"
+                ? { deadlineAt: { lte: now } }
+                : {})
             },
             data: {
               status: "EXPIRED",
               resolvedAt: now,
-              resolution: "Hết hạn phản hồi hoặc đơn không còn chờ bàn giao"
+              resolution: "Đã hết hạn hoặc đơn không còn đủ điều kiện đổi xe"
             }
           });
           const latest = await tx.rentalStatusLog.findFirst({

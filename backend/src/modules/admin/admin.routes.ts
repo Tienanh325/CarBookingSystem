@@ -1,3 +1,7 @@
+import * as fines from "../fines/fine.controller";
+import { fineParams, decisionSchema, reconcileSchema } from "../fines/fine-policy";
+import { evidenceBody } from "../../integrations/evidence";
+import { uploadInspection } from "../rentals/inspection-upload";
 import { Router } from "express";
 import { performanceQuery, vehiclePerformance } from "./vehicle-performance";
 import * as operations from "../rentals/rental-operations.controller";
@@ -85,6 +89,19 @@ import {
 export const adminRouter = Router();
 
 adminRouter.use(requireAuth);
+adminRouter.get("/fines", fines.list(true));
+adminRouter.post(
+  "/rentals/:id/fines/:fineId/review",
+  authorizePermission("rentals.manage", ROLES.ADMIN),
+  validate({ params: fineParams, body: decisionSchema }),
+  fines.act
+);
+adminRouter.post(
+  "/rentals/:id/fines/:fineId/reconcile",
+  authorizePermission("finance.manage", ROLES.ADMIN),
+  validate({ params: fineParams, body: reconcileSchema }),
+  fines.act
+);
 adminRouter.get(
   "/reports/vehicles",
   authorizePermission("finance.view", ROLES.ADMIN),
@@ -373,7 +390,16 @@ adminRouter.patch(
   authorizePermission("vehicles.review", ROLES.ADMIN),
   validate({ params: assetIdSchema, body: reviewVehicleSchema }),
   asyncHandler(async (req, res) =>
-    res.json(ok(await driverAssets.reviewVehicle(req.params.id as string, req.body.status)))
+    res.json(
+      ok(
+        await driverAssets.reviewVehicle(
+          req.params.id as string,
+          req.body.status,
+          req.auth!.userId,
+          req.body.reason
+        )
+      )
+    )
   )
 );
 adminRouter.get(
@@ -382,6 +408,16 @@ adminRouter.get(
   validate({ query: assetListSchema }),
   asyncHandler(async (req, res) =>
     res.json(ok(await driverAssets.listAllAssets("vehicle-documents", req.query as never)))
+  )
+);
+adminRouter.get(
+  "/vehicle-documents/:id/download-url",
+  authorizePermission("documents.view", ROLES.ADMIN),
+  validate({ params: assetIdSchema }),
+  asyncHandler(async (req, res) =>
+    res
+      .set("Cache-Control", "no-store")
+      .json(ok(await driverAssets.vehicleDocumentDownload(String(req.params.id))))
   )
 );
 adminRouter.patch(
@@ -412,6 +448,12 @@ adminRouter.post(
   authorizePermission("rentals.manage", ROLES.ADMIN),
   validate({ params: idParamSchema, body: assignDriverSchema }),
   controller.assignDriver
+);
+adminRouter.post(
+  "/rentals/:id/photos/:stage",
+  authorizePermission("rentals.manage", ROLES.ADMIN),
+  evidenceBody,
+  uploadInspection("STAFF")
 );
 adminRouter.post(
   "/rentals/:id/check-in",

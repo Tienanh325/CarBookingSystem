@@ -19,11 +19,11 @@ async function rentalAccess(rentalId: string, userId: string, roles: RoleName[],
       vehicle: { include: { vehicleType: true } }
     }
   });
-  if (!rental) throw new ApiError(404, "RENTAL_NOT_FOUND", "Khong tim thay don thue xe");
+  if (!rental) throw new ApiError(404, "RENTAL_NOT_FOUND", "Không tìm thấy đơn thuê xe.");
   const participant =
     rental.customerId === userId || rental.owner?.userId === userId || rental.driver?.userId === userId;
   if (!participant && !(staff && roles.some((role) => staffRoles.includes(role)))) {
-    throw new ApiError(403, "RENTAL_ACCESS_DENIED", "Khong co quyen truy cap don thue");
+    throw new ApiError(403, "RENTAL_ACCESS_DENIED", "Bạn không có quyền xem đơn thuê này.");
   }
   return rental;
 }
@@ -49,7 +49,7 @@ export async function createEmergencyContact(
 export async function deleteEmergencyContact(userId: string, id: string) {
   const deleted = await prisma.emergencyContact.deleteMany({ where: { id, userId } });
   if (!deleted.count)
-    throw new ApiError(404, "EMERGENCY_CONTACT_NOT_FOUND", "Khong tim thay lien he khan cap");
+    throw new ApiError(404, "EMERGENCY_CONTACT_NOT_FOUND", "Không tìm thấy liên hệ khẩn cấp.");
   return { deleted: true };
 }
 
@@ -105,8 +105,9 @@ export async function listSos(query: {
 
 export async function updateSosStatus(id: string, status: "ACKNOWLEDGED" | "RESOLVED", actorId: string) {
   const current = await prisma.sosAlert.findUnique({ where: { id } });
-  if (!current) throw new ApiError(404, "SOS_NOT_FOUND", "Khong tim thay canh bao SOS");
-  if (current.status === "RESOLVED") throw new ApiError(409, "SOS_ALREADY_RESOLVED", "SOS da duoc xu ly");
+  if (!current) throw new ApiError(404, "SOS_NOT_FOUND", "Không tìm thấy cảnh báo khẩn cấp.");
+  if (current.status === "RESOLVED")
+    throw new ApiError(409, "SOS_ALREADY_RESOLVED", "Cảnh báo này đã được xử lý.");
   const alert = await prisma.sosAlert.update({
     where: { id },
     data: {
@@ -166,7 +167,7 @@ export async function getSharedRental(token: string) {
     }
   });
   if (!link || link.revokedAt || link.expiresAt <= new Date()) {
-    throw new ApiError(404, "RENTAL_SHARE_NOT_FOUND", "Lien ket chia se khong ton tai hoac da het han");
+    throw new ApiError(404, "RENTAL_SHARE_NOT_FOUND", "Liên kết chia sẻ không tồn tại hoặc đã hết hạn.");
   }
   const rental = link.rental;
   const customerCar = rental.customerVehicleInfo as {

@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import type { Prisma, Notification } from "@prisma/client";
 import webPush from "web-push";
 import { env } from "../../config/env";
 import { prisma } from "../../config/prisma";
@@ -61,7 +61,11 @@ export async function createStoredNotification(input: {
     }
   });
 
-  if (input.push && pushConfigured) {
+  return input.push ? deliverStoredNotification(notification) : notification;
+}
+export async function deliverStoredNotification(notification: Notification) {
+  const input = notification;
+  if (pushConfigured) {
     const subscriptions = await prisma.pushSubscription.findMany({ where: { userId: input.userId } });
     let delivered = false;
     await Promise.all(

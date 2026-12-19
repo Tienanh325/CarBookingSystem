@@ -92,7 +92,7 @@ export function SharedRidePage() {
             {driverCoords && (
               <div className="p-4 rounded-2xl bg-surface-container-low space-y-1 text-xs">
                 <p className="font-semibold text-on-surface">
-                  Tọa độ GPS tài xế mới nhất: {driverCoords.lat.toFixed(5)}, {driverCoords.lng.toFixed(5)}
+                  Vị trí tài xế mới nhất (GPS): {driverCoords.lat.toFixed(5)}, {driverCoords.lng.toFixed(5)}
                 </p>
                 <p className="text-on-surface-variant">
                   Cập nhật lúc: {new Date(rental.latestLocation!.recordedAt).toLocaleString("vi-VN")}

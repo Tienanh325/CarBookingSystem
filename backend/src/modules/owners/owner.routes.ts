@@ -1,3 +1,8 @@
+import { asyncHandler } from "../../utils/async-handler";
+import { ok } from "../../utils/response";
+import { uploadVehicleFile } from "./owner.service";
+import { evidenceBody } from "../../integrations/evidence";
+import { uploadInspection } from "../rentals/inspection-upload";
 import { paginationSchema } from "../../utils/pagination";
 import { Router } from "express";
 import { authorize, requireAuth } from "../../middlewares/auth.middleware";
@@ -27,6 +32,23 @@ ownerRouter.use(requireAuth);
 ownerRouter.post("/register", validate({ body: registerOwnerSchema }), controller.register);
 
 ownerRouter.use(authorize(ROLES.OWNER, ROLES.ADMIN));
+ownerRouter.post(
+  "/me/vehicles/:id/files/:kind",
+  evidenceBody,
+  asyncHandler(async (req, res) =>
+    res.json(
+      ok(
+        await uploadVehicleFile(
+          req.auth!.userId,
+          String(req.params.id),
+          String(req.params.kind),
+          req.body,
+          req.header("content-type") ?? ""
+        )
+      )
+    )
+  )
+);
 ownerRouter.get("/me", controller.getMe);
 ownerRouter.patch("/me", validate({ body: updateOwnerSchema }), controller.updateMe);
 ownerRouter.get("/me/vehicles", controller.listVehicles);
@@ -69,6 +91,7 @@ ownerRouter.post(
   validate({ params: idParamSchema, body: reviewExtensionSchema }),
   controller.reviewExtension
 );
+ownerRouter.post("/rentals/:id/photos/:stage", evidenceBody, uploadInspection("OWNER"));
 ownerRouter.post(
   "/rentals/:id/check-in",
   validate({ params: idParamSchema, body: checkInPayloadSchema }),

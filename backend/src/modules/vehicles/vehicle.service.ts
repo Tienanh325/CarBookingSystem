@@ -1,3 +1,4 @@
+import { dossierValidThrough } from "./vehicle-dossier";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/prisma";
 import { ApiError } from "../../utils/api-error";
@@ -68,7 +69,7 @@ export async function listAvailableVehicles(query: {
   }
 
   const now = new Date();
-  const andClauses: Prisma.VehicleWhereInput[] = [];
+  const andClauses: Prisma.VehicleWhereInput[] = [dossierValidThrough(query.returnAt ?? now)];
 
   if (query.location) {
     const locationKeywords = buildLocationKeywords(query.location);
@@ -116,6 +117,14 @@ export async function listAvailableVehicles(query: {
         }
       },
       {
+        legs: {
+          none: {
+            startAt: { lt: new Date(end.getTime() + 60 * 60000) },
+            endAt: { gt: new Date(start.getTime() - 60 * 60000) }
+          }
+        }
+      },
+      {
         rentals: {
           none: {
             ...activeRentalLockWhere(now),
@@ -137,6 +146,7 @@ export async function listAvailableVehicles(query: {
       where,
       include: {
         vehicleType: true,
+        _count: { select: { ratings: true } },
         images: { orderBy: { sortOrder: "asc" } },
         owner: { include: { user: { select: { id: true, fullName: true } } } }
       },
@@ -162,12 +172,14 @@ export async function getVehicleDetails(id: string) {
           id: true,
           businessName: true,
           ratingAvg: true,
+          ratingCount: true,
           totalRentals: true,
           user: { select: { id: true, fullName: true } }
         }
       },
+      _count: { select: { ratings: true } },
       ratings: {
-        include: { fromUser: { select: { id: true, fullName: true } } },
+        select: { id: true, vehicleScore: true, comment: true, createdAt: true },
         orderBy: { createdAt: "desc" },
         take: 20
       },

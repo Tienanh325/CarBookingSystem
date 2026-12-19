@@ -78,8 +78,13 @@ export const disputeReturn = asyncHandler(async (req: Request, res: Response) =>
 export const cancelRental = asyncHandler(async (req: Request, res: Response) => {
   res.json(
     ok(
-      await service.cancelRentalByCustomer(req.params.id as string, req.auth!.userId, req.body.reason),
-      "Huy don thue thanh cong"
+      await service.cancelRentalByCustomer(
+        req.params.id as string,
+        req.auth!.userId,
+        req.body.reason,
+        req.body.expectedFee
+      ),
+      "Đã hủy đơn thuê"
     )
   );
 });
@@ -94,7 +99,7 @@ export const rateRental = asyncHandler(async (req: Request, res: Response) => {
     .json(
       created(
         await service.rateRental(req.params.id as string, req.auth!.userId, req.body),
-        "Danh gia thanh cong"
+        "Đã ghi nhận đánh giá."
       )
     );
 });

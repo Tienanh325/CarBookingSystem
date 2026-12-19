@@ -1,6 +1,7 @@
 import { prisma } from "../../config/prisma";
 import { emitAdmin, emitToRental, notifyRental } from "../../realtime/socket";
 import { ApiError } from "../../utils/api-error";
+import { lockRentalForChange } from "../rentals/rental-lock";
 import { rentalInclude } from "../rentals/rental.service";
 import { activeRentalLockWhere } from "../vehicles/vehicle.service";
 import { getDriverWallet } from "../wallets/wallet.service";
@@ -38,6 +39,7 @@ export async function listAvailableDrivers(query: {
       employmentType: true,
       onlineStatus: true,
       ratingAvg: true,
+      ratingCount: true,
       totalRentals: true,
       experienceYears: true,
       bio: true,
@@ -121,7 +123,11 @@ export async function setOnline(userId: string, online: boolean) {
       throw new ApiError(403, "DRIVER_NOT_APPROVED", "Ho so tai xe chua duoc duyet");
     }
     if (online && (!driver.location || Date.now() - driver.location.updatedAt.getTime() > 2 * 60_000)) {
-      throw new ApiError(422, "DRIVER_LOCATION_REQUIRED", "Hay bat chia se GPS truoc khi Online");
+      throw new ApiError(
+        422,
+        "DRIVER_LOCATION_REQUIRED",
+        "Vui lòng cập nhật vị trí (GPS) trong vòng 2 phút trước khi bật trực tuyến."
+      );
     }
     const changed = await tx.driverProfile.updateMany({
       where: { id: driver.id, onlineStatus: { not: "BUSY" } },
@@ -194,12 +200,13 @@ export async function listAssignments(userId: string) {
 export async function acceptAssignment(userId: string, rentalId: string) {
   const driver = await getMe(userId);
   const updated = await prisma.$transaction(async (tx) => {
+    await lockRentalForChange(tx, rentalId);
     const rental = await tx.rentalBooking.findFirst({
       where: { id: rentalId, driverId: driver.id }
     });
     if (!rental) throw new ApiError(404, "RENTAL_NOT_FOUND", "Khong tim thay nhiem vu duoc gan");
     if (!["CONFIRMED", "DRIVER_ASSIGNED"].includes(rental.status)) {
-      throw new ApiError(409, "RENTAL_INVALID_STATUS", "Trang thai don khong hop le");
+      throw new ApiError(409, "RENTAL_INVALID_STATUS", "Đơn không còn ở trạng thái có thể nhận chuyến.");
     }
     const res = await tx.rentalBooking.update({
       where: { id: rentalId },
@@ -224,11 +231,16 @@ export async function acceptAssignment(userId: string, rentalId: string) {
 export async function markHeadingToHandover(userId: string, rentalId: string) {
   const driver = await getMe(userId);
   const updated = await prisma.$transaction(async (tx) => {
+    await lockRentalForChange(tx, rentalId);
     const rental = await tx.rentalBooking.findFirst({
       where: { id: rentalId, driverId: driver.id }
     });
     if (!rental || !["CONFIRMED", "DRIVER_ASSIGNED"].includes(rental.status)) {
-      throw new ApiError(409, "RENTAL_INVALID_STATUS", "Don chua o trang thai san sang di giao/don");
+      throw new ApiError(
+        409,
+        "RENTAL_INVALID_STATUS",
+        "Đơn không còn ở trạng thái có thể đi giao xe hoặc đón khách."
+      );
     }
     const res = await tx.rentalBooking.update({
       where: { id: rentalId },

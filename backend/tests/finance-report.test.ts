@@ -41,9 +41,9 @@ describe("finance report window", () => {
   });
 
   it("rejects impossible or incorrectly shaped dates", () => {
-    expect(() => reportWindow("day", "2026-02-31")).toThrow("Ngay bao cao khong hop le");
-    expect(() => reportWindow("day", "2026-10")).toThrow("Ngay bao cao khong hop le");
-    expect(() => reportWindow("month", "2026-13")).toThrow("Ngay bao cao khong hop le");
+    expect(() => reportWindow("day", "2026-02-31")).toThrow("Ngày báo cáo không hợp lệ.");
+    expect(() => reportWindow("day", "2026-10")).toThrow("Ngày báo cáo không hợp lệ.");
+    expect(() => reportWindow("month", "2026-13")).toThrow("Ngày báo cáo không hợp lệ.");
   });
 });
 

@@ -21,6 +21,7 @@ export type UserProfileDetails = User & {
     taxCode?: string | null;
     taxProfileType: "INDIVIDUAL" | "BUSINESS";
     verificationStatus: string;
+    ratingCount?: number;
     ratingAvg: string | number;
     totalRentals: number;
   } | null;
@@ -32,6 +33,7 @@ export type UserProfileDetails = User & {
     employmentType: "COMPANY_STAFF" | "FREELANCE_PARTNER";
     verificationStatus: string;
     onlineStatus: string;
+    ratingCount?: number;
     ratingAvg: string | number;
     totalRentals: number;
   } | null;
@@ -57,7 +59,18 @@ export type VehicleType = {
   isActive: boolean;
 };
 
+export type VehicleDocument = {
+  id: string;
+  type: string;
+  createdAt: string;
+  objectKey?: string | null;
+  status: string;
+  expiresAt?: string | null;
+  rejectionReason?: string | null;
+  originalName?: string | null;
+};
 export type VehicleImage = {
+  objectKey?: string | null;
   id: string;
   angle: string;
   imageUrl: string;
@@ -74,6 +87,8 @@ export type VehicleAvailabilityBlock = {
 };
 
 export type Vehicle = {
+  _count?: { ratings: number };
+  ratings?: { id: string; vehicleScore: number; comment?: string | null; createdAt: string }[];
   id: string;
   ownershipType: "PLATFORM" | "PARTNER";
   ownerId?: string | null;
@@ -106,11 +121,20 @@ export type Vehicle = {
   description?: string | null;
   features?: string[] | null;
   registrationStatus: string;
+  vehicleRejectionReason?: string | null;
   isActive: boolean;
+  ratingCount?: number;
   ratingAvg: string | number;
   totalRentals: number;
   images?: VehicleImage[];
-  owner?: { id: string; businessName?: string | null; user?: { id: string; fullName: string } } | null;
+  documents?: VehicleDocument[];
+  owner?: {
+    id: string;
+    ratingAvg?: number | string;
+    ratingCount?: number;
+    businessName?: string | null;
+    user?: { id: string; fullName: string };
+  } | null;
   busyIntervals?: { startAt: string; endAt: string; source: string }[];
 };
 
@@ -168,7 +192,7 @@ export type RentalInspection = {
   customerConfirmedAt?: string | null;
   createdAt: string;
   inspector?: { id: string; fullName: string };
-  photos?: { id: string; angle: string; fileUrl: string }[];
+  photos?: { id: string; angle: string; fileUrl: string; objectKey?: string | null }[];
 };
 
 export type RentalExtraCharge = {
@@ -222,6 +246,7 @@ export type OwnerProfile = {
   commissionRate?: string | number | null;
   verificationStatus: "PENDING" | "APPROVED" | "REJECTED";
   totalRentals: number;
+  ratingCount?: number;
   ratingAvg: string | number;
   approvedAt?: string | null;
   user?: User;
@@ -237,6 +262,7 @@ export type Driver = {
   employmentType: "COMPANY_STAFF" | "FREELANCE_PARTNER";
   verificationStatus: string;
   onlineStatus: string;
+  ratingCount?: number;
   ratingAvg: string | number;
   totalRentals: number;
   experienceYears?: number;
@@ -276,6 +302,7 @@ export type AvailableDriver = {
   licenseClass?: string | null;
   employmentType: "COMPANY_STAFF" | "FREELANCE_PARTNER";
   onlineStatus: string;
+  ratingCount?: number;
   ratingAvg: string | number;
   totalRentals: number;
   experienceYears: number;
@@ -288,7 +315,24 @@ export type AvailableDriver = {
   user: { id: string; fullName: string; avatarUrl?: string | null };
 };
 
+export type TripRating = {
+  id: string;
+  vehicleScore?: number | null;
+  ownerScore?: number | null;
+  driverScore?: number | null;
+  comment?: string | null;
+  ownerComment?: string | null;
+  driverComment?: string | null;
+  feedback?: { ticketNo: string; status: string; resolution?: string | null } | null;
+};
+export function ratingText(profile?: { ratingAvg?: string | number; ratingCount?: number } | null) {
+  return profile?.ratingCount && Number(profile.ratingAvg) > 0
+    ? Number(profile.ratingAvg).toFixed(2) + "/5 · " + profile.ratingCount + " lượt đánh giá"
+    : "Chưa có đánh giá";
+}
 export type RentalBooking = {
+  legs?: import("./components/RentalLegs").Leg[];
+  paymentExpiresAt?: string | null;
   id: string;
   bookingCode: string;
   customerId: string;
@@ -331,6 +375,7 @@ export type RentalBooking = {
   extraTaxableTotal: string | number;
   extraVatAmount: string | number;
   extraPassthroughTotal: string | number;
+  cancellationFeePreview?: number;
   cancellationFee: string | number;
   finalTotal?: string | number | null;
   depositDeductedAmount: string | number;
@@ -351,11 +396,17 @@ export type RentalBooking = {
   driver?: Driver | null;
   payments?: Payment[];
   invoice?: RentalInvoice | null;
-  rating?: { vehicleScore: number; serviceScore: number; comment?: string | null } | null;
+  rating?: TripRating | null;
   inspections?: RentalInspection[];
   extraCharges?: RentalExtraCharge[];
   extensions?: RentalExtension[];
-  statusLogs?: { id: string; toStatus: string; note?: string | null; createdAt: string }[];
+  statusLogs?: {
+    id: string;
+    fromStatus?: string;
+    toStatus: string;
+    note?: string | null;
+    createdAt: string;
+  }[];
 };
 
 export type RentalQuote = {
@@ -589,8 +640,8 @@ export const labels: Record<string, string> = {
   BOTH: "Tự lái & Có tài xế",
   SELF_PICKUP: "Nhận tại bãi/nhà xe",
   DELIVERY: "Giao xe tận nơi",
-  PLATFORM: "Xe Công ty (B2C)",
-  PARTNER: "Xe Đối tác (P2P)",
+  PLATFORM: "Xe Công ty",
+  PARTNER: "Xe Đối tác",
   MOTORBIKE: "Xe máy",
   CAR: "Ô tô",
   AUTO: "Số tự động",
@@ -598,7 +649,7 @@ export const labels: Record<string, string> = {
   GASOLINE: "Xăng",
   DIESEL: "Dầu",
   ELECTRIC: "Xe điện",
-  HYBRID: "Hybrid",
+  HYBRID: "Xe lai xăng điện",
   INDIVIDUAL: "Cá nhân",
   BUSINESS: "Doanh nghiệp",
   COMPANY_STAFF: "Tài xế công ty",
@@ -628,6 +679,42 @@ export const labels: Record<string, string> = {
   OTHER: "Chi phí khác",
   IDENTITY: "CCCD / Hộ chiếu",
   DRIVER_LICENSE: "Giấy phép lái xe",
+  OPEN: "Mới tiếp nhận",
+  IN_PROGRESS: "Đang xử lý",
+  CLOSED: "Đã đóng",
+  ACKNOWLEDGED: "Đã tiếp nhận",
+  ADMIN: "Quản trị viên",
+  CUSTOMER: "Khách thuê",
+  OWNER: "Chủ xe",
+  DRIVER: "Tài xế",
+  CASH: "Tiền mặt",
+  CARD: "Thẻ ngân hàng",
+  WALLET: "Ví điện tử",
+  VIETQR: "Chuyển khoản VietQR",
+  RENTAL_INITIAL: "Thanh toán ban đầu",
+  EXTENSION: "Gia hạn thuê",
+  EXTRA_SETTLEMENT: "Thanh toán phụ phí",
+  CRIMINAL_RECORD: "Lý lịch tư pháp",
+  HEALTH_CHECK: "Giấy khám sức khỏe",
+  OUTPUT_VAT: "Thuế giá trị gia tăng (VAT) đầu ra",
+  PARTNER_VAT_WITHHOLD: "Thuế giá trị gia tăng (VAT) khấu trừ hộ",
+  PARTNER_PIT_WITHHOLD: "Thuế thu nhập cá nhân khấu trừ hộ",
+  DRIVER_PIT_WITHHOLD: "Thuế thu nhập tài xế",
+  PLATFORM_REVENUE: "Doanh thu nền tảng",
+  INDIVIDUAL_PARTNER: "Chủ xe cá nhân",
+  FREELANCE_DRIVER: "Tài xế đối tác",
+  PROPOSED: "Chờ xác nhận",
+  WAIVED: "Đã miễn phí",
+  EXTENSION_FEE: "Phí gia hạn",
+  CANCELLATION_FEE: "Phí hủy đơn",
+  DRIVER_WITHHOLDING: "Thuế khấu trừ hộ tài xế",
+  WEATHER: "Thời tiết",
+  LATE_NIGHT: "Đêm khuya",
+  WEEKEND: "Cuối tuần",
+  HOLIDAY: "Ngày lễ",
+  PEAK_HOUR: "Giờ cao điểm",
+  OUT_OF_HOURS: "Ngoài giờ",
+  DELETED: "Đã xóa",
   // Generic
   PENDING: "Chờ duyệt",
   APPROVED: "Đã duyệt",
@@ -664,7 +751,7 @@ export const labels: Record<string, string> = {
   EXACT: "Nhận đúng",
   UNDERPAID: "Nhận thiếu",
   OVERPAID: "Nhận thừa",
-  REFERENCE_NOT_FOUND: "Không tìm thấy reference",
+  REFERENCE_NOT_FOUND: "Không tìm thấy mã tham chiếu",
   DUPLICATE: "Trùng giao dịch",
   EXPIRED_WEBHOOK: "Giao dịch quá hạn",
   REVIEW_REQUIRED: "Cần đối soát",

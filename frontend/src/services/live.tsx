@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { io, type Socket } from "socket.io-client";
 import type { AuthResult } from "../types";
-import { API_URL, apiRequest, refreshSession, saveSession, session } from "./api";
+import { API_URL, apiRequest, refreshSession, session } from "./api";
+import { watchRentalRoom } from "./rentalRooms";
 
 import {
   affectsResource,
@@ -46,10 +47,46 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       return;
     }
     const origin = API_URL.startsWith("http") ? new URL(API_URL).origin : window.location.origin;
+    // A local WebSocket can go straight to the API without an extra TCP connection
+    // through Vite. Keep polling on the same origin, including when upgrade fails.
+    const localPort =
+      import.meta.env.DEV &&
+      API_URL === "/api" &&
+      window.location.protocol === "http:" &&
+      ["127.0.0.1", "localhost"].includes(window.location.hostname)
+        ? import.meta.env.GORENT_LOCAL_WS_PORT
+        : undefined;
     const client = io(origin, {
+      autoConnect: false,
+      forceNew: true,
       auth: { token: accessToken },
-      transports: ["websocket", "polling"]
+      transports: ["websocket", "polling"],
+      transportOptions: localPort ? { websocket: { hostname: "127.0.0.1", port: localPort } } : {},
+      tryAllTransports: true
     });
+    let disposed = false;
+    let suspended = false;
+    const current = () => !disposed && !suspended && session()?.tokens.accessToken === accessToken;
+    const connect = () => {
+      if (current() && !client.active) client.connect();
+    };
+    const recoverSession = () => {
+      if (current())
+        void refreshSession()
+          .then(connect)
+          .catch(() => {
+            // The API clears revoked sessions. Transient failures retry on the next reconciliation.
+          });
+    };
+    const pause = () => {
+      suspended = true;
+      client.disconnect();
+    };
+    const resume = () => {
+      suspended = false;
+      connect();
+    };
+    setConnected(false);
     setSocket(client);
     const changed = () => listeners.current.forEach((listener) => listener({ name: "reconnect" }));
     client.on("connect", () => {
@@ -58,11 +95,11 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     });
     client.on("disconnect", (reason) => {
       setConnected(false);
-      if (reason === "io server disconnect") void refreshSession().catch(() => saveSession(null));
+      if (reason === "io server disconnect") recoverSession();
     });
     client.on("connect_error", (error) => {
       setConnected(false);
-      if (error.message === "AUTH_INVALID_TOKEN") void refreshSession().catch(() => saveSession(null));
+      if (error.message === "AUTH_INVALID_TOKEN") recoverSession();
     });
     [
       "data.changed",
@@ -71,6 +108,10 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       "rental.documents.updated",
       "rental.operations.updated",
       "rental.status.changed",
+      "rental.fine.updated",
+      "rental.dispute.opened",
+      "rental.dispute.updated",
+      "rental.rating.updated",
       "rental.inspection.submitted",
       "rental.settled",
       "driver.location.updated",
@@ -85,21 +126,32 @@ export function LiveProvider({ children }: { children: ReactNode }) {
         listeners.current.forEach((listener) => listener({ ...payload, name }));
       })
     );
-    const timer = window.setInterval(() => {
-      if (!client.connected) changed();
-    }, 60_000);
+    const retry = () => {
+      if (!current() || client.connected) return;
+      connect();
+      changed();
+    };
+    // A StrictMode setup immediately followed by cleanup must not open a transport.
+    queueMicrotask(connect);
+    const timer = window.setInterval(retry, 60_000);
     // Low-frequency reconciliation also covers administrative changes without a domain event.
     const reconcile = window.setInterval(() => {
       if (client.connected) changed();
     }, 5 * 60_000);
-    const renew = window.setInterval(() => void refreshSession().catch(() => {}), 10 * 60_000);
-    window.addEventListener("online", changed);
+    const renew = window.setInterval(recoverSession, 10 * 60_000);
+    window.addEventListener("online", retry);
+    window.addEventListener("pagehide", pause);
+    window.addEventListener("pageshow", resume);
     return () => {
+      disposed = true;
+      client.removeAllListeners();
       client.disconnect();
       clearInterval(timer);
       clearInterval(reconcile);
       clearInterval(renew);
-      window.removeEventListener("online", changed);
+      window.removeEventListener("online", retry);
+      window.removeEventListener("pagehide", pause);
+      window.removeEventListener("pageshow", resume);
     };
   }, [accessToken]);
 
@@ -108,8 +160,6 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   );
 }
 
-const roomReferences = new WeakMap<Socket, Map<string, number>>();
-
 export function useResource<T>(path: string | null) {
   const { subscribe, socket, auth } = useLive();
   const userId = auth?.user.id;
@@ -117,11 +167,13 @@ export function useResource<T>(path: string | null) {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const sequence = useRef(0);
-  const pending = useRef<AbortController | null>(null);
+  type ResourceRequest = { controller: AbortController; refresh?: () => Promise<void> };
+  const pending = useRef<ResourceRequest | null>(null);
 
   const reload = useCallback(async () => {
     const request = ++sequence.current;
-    pending.current?.abort();
+    pending.current?.controller.abort();
+    pending.current = null;
     if (!path) {
       setData(null);
       setLoading(false);
@@ -130,7 +182,8 @@ export function useResource<T>(path: string | null) {
     }
     setLoading(true);
     const controller = new AbortController();
-    pending.current = controller;
+    const active: ResourceRequest = { controller };
+    pending.current = active;
     const timeout = window.setTimeout(() => controller.abort(), 15000);
     try {
       const value = await apiRequest<T>(path, { signal: controller.signal });
@@ -142,7 +195,11 @@ export function useResource<T>(path: string | null) {
       if (request === sequence.current) setError((e as Error).message);
     } finally {
       window.clearTimeout(timeout);
-      if (request === sequence.current) setLoading(false);
+      if (request === sequence.current) {
+        pending.current = null;
+        setLoading(false);
+        void active.refresh?.();
+      }
     }
   }, [path]);
 
@@ -153,43 +210,39 @@ export function useResource<T>(path: string | null) {
     void reload();
     return () => {
       requestSequence.current++;
-      pendingRequest.current?.abort();
+      pendingRequest.current?.controller.abort();
     };
   }, [reload, userId]);
 
   useEffect(() => {
     if (!path) return;
-    const batch = coalesceReload(() => void reload());
+    let atEvent = sequence.current;
+    const batch = coalesceReload(() => {
+      // A newer manual request already covers this event. An older request may
+      // still have useful results, so let it finish and refresh once afterwards.
+      if (atEvent !== sequence.current) return;
+      if (pending.current) pending.current.refresh = reload;
+      else void reload();
+    });
     const unsubscribe = subscribe((event) => {
       if (affectsResource(path, event)) {
         if (event.name === "driver.location.updated") setData((value) => patchRentalLocation(value, event));
-        else batch.schedule();
+        else {
+          atEvent = sequence.current;
+          batch.schedule();
+        }
       }
     });
     return () => {
       unsubscribe();
       batch.cancel();
     };
-  }, [path, reload, subscribe]);
+  }, [path, reload, subscribe, userId]);
 
   useEffect(() => {
     const id = path && rentalRoom(path);
     if (!id || !socket) return;
-    // Room subscriptions are shared by detail and chat consumers.
-    const refs = roomReferences.get(socket) ?? new Map<string, number>();
-    roomReferences.set(socket, refs);
-    refs.set(id, (refs.get(id) ?? 0) + 1);
-    const join = () => socket.emit("join:rental", id);
-    if (refs.get(id) === 1) join();
-    socket.on("connect", join);
-    return () => {
-      socket.off("connect", join);
-      const count = (refs.get(id) ?? 1) - 1;
-      if (count === 0) {
-        refs.delete(id);
-        socket.emit("leave:rental", id);
-      } else refs.set(id, count);
-    };
+    return watchRentalRoom(socket, id);
   }, [path, socket]);
 
   return { data, error, loading, reload };

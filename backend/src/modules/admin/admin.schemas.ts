@@ -33,6 +33,10 @@ export const assignDriverSchema = z.object({
 });
 
 export const resolveDisputeSchema = z.object({
+  version: z.number().int().nonnegative(),
+  responsibility: z.enum(["CUSTOMER", "OWNER", "DRIVER", "PLATFORM", "SHARED", "NONE"]),
+  cashReceived: z.boolean().optional(),
+  missingResponseReason: z.string().trim().min(5).max(500).optional(),
   note: z.string().trim().min(3).max(500),
   resolutions: z
     .array(

@@ -516,7 +516,6 @@ async function main() {
       employmentType: "COMPANY_STAFF",
       verificationStatus: "APPROVED",
       onlineStatus: "ONLINE",
-      ratingAvg: 4.92,
       totalRentals: 145,
       experienceYears: 6,
       bio: "Tài xế công ty chuyên phục vụ đưa đón sân bay, đi tỉnh & giao nhận xe chuẩn 5 sao.",
@@ -579,7 +578,6 @@ async function main() {
       employmentType: "FREELANCE_PARTNER",
       verificationStatus: "APPROVED",
       onlineStatus: "ONLINE",
-      ratingAvg: 4.98,
       totalRentals: 280,
       experienceYears: 8,
       bio: "8 năm cầm lái Mercedes, Porsche, Land Rover; tác phong Vest VIP, thông thạo tiếng Anh & ký NDA.",
@@ -636,7 +634,6 @@ async function main() {
       features: ["Pin 87.7kWh", "Camera 360", "ADAS", "Sạc nhanh 250kW", "VETC"],
       registrationStatus: "APPROVED" as const,
       isActive: true,
-      ratingAvg: 4.96,
       totalRentals: 58,
       imageUrl: "/vehicles/vinfast-vf8.jpg"
     },
@@ -672,7 +669,6 @@ async function main() {
       features: ["Pin 37.23kWh", "Quãng đường 326km", "Cảm biến lùi", "Cruise Control", "Apple CarPlay"],
       registrationStatus: "APPROVED" as const,
       isActive: true,
-      ratingAvg: 4.89,
       totalRentals: 42,
       imageUrl: "/vehicles/vinfast-vf5.jpg"
     },
@@ -708,7 +704,6 @@ async function main() {
       features: ["7 chỗ", "Hybrid", "Cửa sổ trời", "Apple CarPlay", "Camera lùi"],
       registrationStatus: "APPROVED" as const,
       isActive: true,
-      ratingAvg: 4.95,
       totalRentals: 63,
       imageUrl: "/vehicles/toyota-innova-cross.jpg"
     },
@@ -750,7 +745,6 @@ async function main() {
       ],
       registrationStatus: "APPROVED" as const,
       isActive: true,
-      ratingAvg: 4.94,
       totalRentals: 31,
       imageUrl: "/vehicles/hyundai-santafe.jpg"
     },
@@ -792,7 +786,6 @@ async function main() {
       ],
       registrationStatus: "APPROVED" as const,
       isActive: true,
-      ratingAvg: 4.93,
       totalRentals: 47,
       imageUrl: "/vehicles/mazda-cx5.jpg"
     },
@@ -828,7 +821,6 @@ async function main() {
       features: ["ABS", "Smartkey", "2 Mũ bảo hiểm", "Cổng sạc USB"],
       registrationStatus: "APPROVED" as const,
       isActive: true,
-      ratingAvg: 4.98,
       totalRentals: 72,
       imageUrl: "/vehicles/honda-sh160i.jpg"
     },
@@ -870,7 +862,6 @@ async function main() {
       ],
       registrationStatus: "APPROVED" as const,
       isActive: true,
-      ratingAvg: 4.88,
       totalRentals: 39,
       imageUrl: "/vehicles/vinfast-evo200.jpg"
     },
@@ -905,7 +896,6 @@ async function main() {
       features: ["Honda Sensing", "Camera hành trình", "Cruise Control", "Bluetooth"],
       registrationStatus: "APPROVED" as const,
       isActive: true,
-      ratingAvg: 4.9,
       totalRentals: 46,
       imageUrl: "/vehicles/honda-city.jpg"
     },
@@ -940,7 +930,6 @@ async function main() {
       features: ["4x4", "Nắp thùng cuộn", "Camera 360", "Cảm biến va chạm"],
       registrationStatus: "APPROVED" as const,
       isActive: true,
-      ratingAvg: 4.95,
       totalRentals: 36,
       imageUrl: "/vehicles/ford-ranger.jpg"
     },
@@ -982,7 +971,6 @@ async function main() {
       ],
       registrationStatus: "APPROVED" as const,
       isActive: true,
-      ratingAvg: 4.97,
       totalRentals: 29,
       imageUrl: "/vehicles/kia-carnival.jpg"
     },
@@ -1018,7 +1006,6 @@ async function main() {
       features: ["7 chỗ gầm cao 225mm", "Phanh tay điện tử Auto Hold", "Apple CarPlay", "Camera lùi"],
       registrationStatus: "APPROVED" as const,
       isActive: true,
-      ratingAvg: 4.88,
       totalRentals: 51,
       imageUrl: "/vehicles/mitsubishi-xpander.jpg"
     },
@@ -1060,7 +1047,6 @@ async function main() {
       ],
       registrationStatus: "APPROVED" as const,
       isActive: true,
-      ratingAvg: 5.0,
       totalRentals: 24,
       imageUrl: "/vehicles/mercedes-c200.jpg"
     },
@@ -1102,7 +1088,6 @@ async function main() {
       ],
       registrationStatus: "APPROVED" as const,
       isActive: true,
-      ratingAvg: 5.0,
       totalRentals: 21,
       imageUrl: "/vehicles/vinfast-vf9.jpg"
     },
@@ -1144,7 +1129,6 @@ async function main() {
       ],
       registrationStatus: "APPROVED" as const,
       isActive: true,
-      ratingAvg: 4.92,
       totalRentals: 37,
       imageUrl: "/vehicles/toyota-corolla-cross.jpg"
     },
@@ -1186,7 +1170,6 @@ async function main() {
       ],
       registrationStatus: "APPROVED" as const,
       isActive: true,
-      ratingAvg: 4.86,
       totalRentals: 53,
       imageUrl: "/vehicles/toyota-vios.jpg"
     },
@@ -1222,7 +1205,6 @@ async function main() {
       features: ["Pin LFP 3.5kWh", "Vận tốc 78km/h", "Chống nước IP67", "Đèn full LED", "Cốp 25L"],
       registrationStatus: "APPROVED" as const,
       isActive: true,
-      ratingAvg: 4.91,
       totalRentals: 32,
       imageUrl: "/vehicles/vinfast-feliz.jpg"
     },
@@ -1258,7 +1240,6 @@ async function main() {
       features: ["Động cơ 155cc VVA", "Phanh ABS", "Kết nối Y-Connect", "Khóa Smartkey", "Cổng sạc"],
       registrationStatus: "APPROVED" as const,
       isActive: true,
-      ratingAvg: 4.9,
       totalRentals: 40,
       imageUrl: "/vehicles/yamaha-nvx155.jpg"
     },
@@ -1300,7 +1281,6 @@ async function main() {
       ],
       registrationStatus: "APPROVED" as const,
       isActive: true,
-      ratingAvg: 5.0,
       totalRentals: 25,
       imageUrl: "/vehicles/honda-cb500x.jpg"
     },

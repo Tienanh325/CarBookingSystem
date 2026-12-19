@@ -25,7 +25,13 @@ export async function operationsSchedule(query: z.infer<typeof scheduleQuerySche
       const margin = maxBuffer * 60000;
       const where: Prisma.RentalBookingWhereInput = {
         ...(query.includeInactive ? {} : activeRentalLockWhere(now)),
-        ...(query.vehicleId ? { vehicleId: query.vehicleId } : {}),
+        ...(query.vehicleId
+          ? {
+              AND: [
+                { OR: [{ vehicleId: query.vehicleId }, { legs: { some: { vehicleId: query.vehicleId } } }] }
+              ]
+            }
+          : {}),
         ...(query.driverId ? { driverId: query.driverId } : {}),
         pickupAt: { lt: new Date(query.endAt.getTime() + margin) },
         returnAt: { gt: new Date(query.startAt.getTime() - margin) }
@@ -41,6 +47,7 @@ export async function operationsSchedule(query: z.infer<typeof scheduleQuerySche
         select: {
           id: true,
           bookingCode: true,
+          legs: { orderBy: { sequence: "asc" }, include: { vehicle: { select: { bufferMinutes: true } } } },
           pickupAt: true,
           returnAt: true,
           status: true,
@@ -56,7 +63,13 @@ export async function operationsSchedule(query: z.infer<typeof scheduleQuerySche
         ...(query.vehicleId
           ? { vehicleId: query.vehicleId }
           : query.driverId
-            ? { vehicleId: { in: rentals.flatMap((rental) => (rental.vehicleId ? [rental.vehicleId] : [])) } }
+            ? {
+                vehicleId: {
+                  in: rentals.flatMap((r) =>
+                    r.legs.length ? r.legs.map((l) => l.vehicleId) : r.vehicleId ? [r.vehicleId] : []
+                  )
+                }
+              }
             : {}),
         startAt: { lt: new Date(query.endAt.getTime() + margin) },
         endAt: { gt: new Date(query.startAt.getTime() - margin) }
@@ -75,27 +88,31 @@ export async function operationsSchedule(query: z.infer<typeof scheduleQuerySche
         orderBy: [{ startAt: "asc" }, { id: "asc" }]
       });
       const events: ScheduleEvent[] = [
-        ...rentals.map((rental) => ({
-          id: `rental:${rental.id}`,
-          recordId: rental.id,
-          kind: "RENTAL" as const,
-          startAt: rental.pickupAt,
-          endAt: rental.returnAt,
-          vehicleId: rental.vehicleId,
-          driverId: rental.driverId,
-          bufferMinutes: rental.vehicle?.bufferMinutes ?? 0,
-          locking:
-            (RENTAL_LOCKING_STATUSES as readonly string[]).includes(rental.status) &&
-            !(
-              rental.status === "PENDING_PAYMENT" &&
-              rental.paymentExpiresAt &&
-              rental.paymentExpiresAt <= now
-            ),
-          label: rental.bookingCode,
-          status: rental.status,
-          vehicleLabel: vehicleName(rental.vehicle),
-          driverLabel: rental.driver?.user.fullName ?? "Chưa phân công / không áp dụng"
-        })),
+        ...rentals.flatMap((rental) =>
+          (rental.legs.length ? rental.legs : [null])
+            .filter((l) => !query.vehicleId || !l || l.vehicleId === query.vehicleId)
+            .map((leg) => ({
+              id: `rental:${rental.id}` + (leg ? ":" + leg.sequence : ""),
+              recordId: rental.id,
+              kind: "RENTAL" as const,
+              startAt: leg?.startAt ?? rental.pickupAt,
+              endAt: leg?.endAt ?? rental.returnAt,
+              vehicleId: leg?.vehicleId ?? rental.vehicleId,
+              driverId: rental.driverId,
+              bufferMinutes: leg?.vehicle.bufferMinutes ?? rental.vehicle?.bufferMinutes ?? 0,
+              locking:
+                (RENTAL_LOCKING_STATUSES as readonly string[]).includes(rental.status) &&
+                !(
+                  rental.status === "PENDING_PAYMENT" &&
+                  rental.paymentExpiresAt &&
+                  rental.paymentExpiresAt <= now
+                ),
+              label: rental.bookingCode + (leg ? " · Chặng " + leg.sequence : ""),
+              status: rental.status,
+              vehicleLabel: leg?.vehicleLabel ?? vehicleName(rental.vehicle),
+              driverLabel: rental.driver?.user.fullName ?? "Chưa phân công / không áp dụng"
+            }))
+        ),
         ...blocks.map((block) => ({
           id: `block:${block.id}`,
           recordId: block.id,

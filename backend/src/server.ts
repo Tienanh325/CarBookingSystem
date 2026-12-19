@@ -1,3 +1,4 @@
+import { startPdfWorker } from "./modules/rentals/rental-pdf.service";
 import http from "http";
 import { createApp } from "./app";
 import { env } from "./config/env";
@@ -13,7 +14,8 @@ async function bootstrap() {
   const app = createApp();
   const server = http.createServer(app);
 
-  await registerSocketServer(server);
+  const io = await registerSocketServer(server);
+  const stopPdfWorker = startPdfWorker();
   const stopSchedulerWorker = startRentalSchedulerWorker();
   const stopReconciliationWorker = startReconciliationWorker();
   const stopOperationsWorker = await startOperationsWorker();
@@ -25,9 +27,12 @@ async function bootstrap() {
   const shutdown = async () => {
     stopSchedulerWorker();
     stopReconciliationWorker();
+    // Socket.IO closes upgraded connections as well as the HTTP listener.
+    await io.close();
+    await stopPdfWorker();
     await stopOperationsWorker();
     await prisma.$disconnect();
-    server.close(() => process.exit(0));
+    process.exit(0);
   };
 
   process.on("SIGINT", shutdown);

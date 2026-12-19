@@ -541,7 +541,6 @@ export function buildExtraSeedVehicles(typeMap: Map<string, string>, partnerOwne
       const color = template.colors[i % template.colors.length];
       const year = 2023 + (i % 3);
       const rateAdjust = (i % 4) * (isMoto ? 5000 : 30000);
-      const ratingAvg = Number((4.82 + ((i * 3) % 18) * 0.01).toFixed(2));
       const totalRentals = 12 + ((i * 9 + region.blockOffset) % 64);
 
       result.push({
@@ -575,7 +574,6 @@ export function buildExtraSeedVehicles(typeMap: Map<string, string>, partnerOwne
         features: template.features,
         registrationStatus: "APPROVED" as const,
         isActive: true,
-        ratingAvg,
         totalRentals,
         imageUrl: template.imageUrl
       });

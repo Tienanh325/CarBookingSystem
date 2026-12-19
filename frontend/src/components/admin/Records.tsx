@@ -1,3 +1,4 @@
+import { ratingText } from "../../types";
 import { useState, type FormEvent } from "react";
 import { Lock, Pencil, Plus, RefreshCw, Unlock } from "lucide-react";
 
@@ -372,7 +373,7 @@ export function RecordsView({
       {section === "users" && (
         <div className="data-panel-heading">
           <div>
-            <h2>Quản lý Tài khoản Người dùng &amp; Admin</h2>
+            <h2>Quản lý tài khoản người dùng và quản trị viên</h2>
             <p className="muted-copy">
               Quản lý tài khoản đăng nhập (username / SĐT) cho Khách hàng và Quản trị viên.
             </p>
@@ -437,7 +438,16 @@ export function RecordsView({
             ? ["PENDING", "APPROVED", "REJECTED"]
             : section === "users"
               ? ["ACTIVE", "LOCKED"]
-              : ["PENDING", "AUTHORIZED", "PAID", "PARTIALLY_PAID", "REFUNDED"]
+              : [
+                  "PENDING",
+                  "AUTHORIZED",
+                  "PAID",
+                  "PARTIALLY_PAID",
+                  "REFUND_PENDING",
+                  "REFUNDED",
+                  "FAILED",
+                  "VOIDED"
+                ]
           ).map((s) => (
             <option key={s} value={s}>
               {labels[s] ?? s}
@@ -544,7 +554,8 @@ export function RecordsView({
                     <small className="record-id mono">{p.rental?.bookingCode ?? p.rentalId}</small>
                   </td>
                   <td className="tabular">
-                    <strong>{money(p.amount)}</strong> · {p.method} ({p.purpose})
+                    <strong>{money(p.amount)}</strong> · {labels[p.method] ?? p.method} (
+                    {labels[p.purpose] ?? p.purpose})
                     <small className="record-id">Cọc giữ: {money(p.depositHoldAmount)}</small>
                   </td>
                   <td>
@@ -583,8 +594,8 @@ export function RecordsView({
                         </div>
                       </div>
                       <span>
-                        SĐT: <span className="mono">{driver.user.phone}</span> · ★{" "}
-                        {Number(driver.ratingAvg ?? 5).toFixed(1)} · {driver.totalRentals} chuyến
+                        SĐT: <span className="mono">{driver.user.phone}</span> · {ratingText(driver)} ·{" "}
+                        {driver.totalRentals} chuyến
                       </span>
                     </div>
                   </div>
@@ -654,7 +665,7 @@ export function RecordsView({
         </Modal>
       )}
       {addingUser && section === "users" && (
-        <Modal title="Tạo tài khoản (Khách hàng / Admin)" close={() => setAddingUser(false)}>
+        <Modal title="Tạo tài khoản khách hàng hoặc quản trị viên" close={() => setAddingUser(false)}>
           <form
             key="create-user-form"
             autoComplete="off"
@@ -678,7 +689,7 @@ export function RecordsView({
                 Loại tài khoản
                 <select name="roleName" defaultValue="CUSTOMER">
                   <option value="CUSTOMER">Khách hàng</option>
-                  <option value="ADMIN">Quản trị viên (Admin)</option>
+                  <option value="ADMIN">Quản trị viên</option>
                 </select>
               </label>
             </div>

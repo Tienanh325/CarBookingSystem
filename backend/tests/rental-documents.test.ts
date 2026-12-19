@@ -40,7 +40,16 @@ describe("rental document integrity and export", () => {
       { contentHash: "a".repeat(64), acknowledged: false }
     ])
       expect(acknowledgeSchema.safeParse(input).success).toBe(false);
-    expect(exportSchema.parse({})).toEqual({ format: "html" });
+  });
+  it("preserves the default HTML bundle and allows individual documents only as PDFs", () => {
+    expect(exportSchema.parse({})).toEqual({ format: "html", type: "bundle" });
+    expect(exportSchema.parse({ format: "pdf" })).toEqual({ format: "pdf", type: "bundle" });
+    for (const type of ["contract", "handover", "return", "invoice"]) {
+      expect(exportSchema.safeParse({ format: "pdf", type }).success).toBe(true);
+      expect(exportSchema.safeParse({ format: "html", type }).success).toBe(false);
+      expect(exportSchema.safeParse({ format: "json", type }).success).toBe(false);
+    }
+    expect(exportSchema.safeParse({ format: "pdf", type: "other" }).success).toBe(false);
     expect(exportSchema.safeParse({ format: "exe" }).success).toBe(false);
   });
 });

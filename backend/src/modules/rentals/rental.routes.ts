@@ -1,3 +1,8 @@
+import * as fines from "../fines/fine.controller";
+import { fileParams, fineParams, noticeSchema, responseSchema } from "../fines/fine-policy";
+import * as dispute from "./dispute.controller";
+import { evidenceBody } from "../../integrations/evidence";
+import { viewInspection } from "./inspection-upload";
 import { Router } from "express";
 import { authorize, requireAuth } from "../../middlewares/auth.middleware";
 import { validate } from "../../middlewares/validate.middleware";
@@ -23,6 +28,28 @@ export const rentalRouter = Router();
 rentalRouter.post("/estimate", validate({ body: estimateRentalSchema }), controller.estimateRental);
 
 rentalRouter.use(requireAuth);
+rentalRouter.get("/fines", fines.list(false));
+rentalRouter.get("/:id/fines", validate({ params: rentalIdParamSchema }), fines.inspect);
+rentalRouter.post("/:id/fines/files/:kind", validate({ params: fileParams }), evidenceBody, fines.upload);
+rentalRouter.post("/:id/fines", validate({ params: rentalIdParamSchema, body: noticeSchema }), fines.create);
+rentalRouter.post(
+  "/:id/fines/:fineId/respond",
+  validate({ params: fineParams, body: responseSchema }),
+  fines.act
+);
+rentalRouter.get("/:id/dispute", validate({ params: rentalIdParamSchema }), dispute.access, dispute.history);
+rentalRouter.post(
+  "/:id/dispute/files",
+  validate({ params: rentalIdParamSchema }),
+  evidenceBody,
+  dispute.upload
+);
+rentalRouter.post(
+  "/:id/dispute/evidence",
+  validate({ params: rentalIdParamSchema, body: dispute.statement }),
+  dispute.submit
+);
+rentalRouter.get("/:id/photos/:photoId", viewInspection);
 rentalRouter.post(
   "/",
   authorize(ROLES.CUSTOMER),

@@ -37,6 +37,7 @@ describe("rental availability, KYC license rank, and schema validation", () => {
 
     const blockedTx = {
       vehicle: { update: vi.fn().mockResolvedValue({ bufferMinutes: 60 }) },
+      rentalLeg: { findMany: vi.fn().mockResolvedValue([]) },
       vehicleAvailabilityBlock: { findMany: vi.fn().mockResolvedValue([{ id: "blk-1" }]) },
       rentalBooking: { findMany: vi.fn().mockResolvedValue([]) }
     } as never;
@@ -48,11 +49,13 @@ describe("rental availability, KYC license rank, and schema validation", () => {
 
     const conflictTx = {
       vehicle: { update: vi.fn().mockResolvedValue({ bufferMinutes: 60 }) },
+      rentalLeg: { findMany: vi.fn().mockResolvedValue([]) },
       vehicleAvailabilityBlock: { findMany: vi.fn().mockResolvedValue([]) },
       rentalBooking: {
         findMany: vi.fn().mockResolvedValue([
           {
             id: "r-existing",
+            legs: [],
             bookingCode: "GRT-261127-AAAA",
             pickupAt,
             returnAt
@@ -78,6 +81,33 @@ describe("rental availability, KYC license rank, and schema validation", () => {
     );
   });
 
+  it("5.5 keeps turnaround time on the returned car after a swap", async () => {
+    const start = new Date("2026-12-18T09:30:00Z"),
+      end = new Date("2026-12-18T11:00:00Z");
+    const tx = {
+      vehicle: { update: vi.fn().mockResolvedValue({ bufferMinutes: 60 }) },
+      rentalBooking: { findMany: vi.fn().mockResolvedValue([]) },
+      vehicleAvailabilityBlock: { findMany: vi.fn().mockResolvedValue([]) },
+      rentalLeg: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            rentalId: "prior",
+            rental: { bookingCode: "A" },
+            startAt: new Date("2026-12-18T08:00:00Z"),
+            endAt: new Date("2026-12-18T09:00:00Z")
+          }
+        ])
+      }
+    };
+    await expect(assertVehicleAvailableTx(tx as never, "car", start, end, 60)).rejects.toMatchObject({
+      code: "VEHICLE_SCHEDULE_CONFLICT"
+    });
+    expect(tx.rentalLeg.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ vehicleId: "car", endAt: { gt: new Date("2026-12-18T08:30:00Z") } })
+      })
+    );
+  });
   it("rejects unapproved or double-booked drivers", async () => {
     const tx = {
       driverProfile: { update: vi.fn().mockResolvedValue({ verificationStatus: "PENDING" }) },

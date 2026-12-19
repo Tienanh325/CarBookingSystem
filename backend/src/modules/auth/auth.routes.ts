@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { env } from "../../config/env";
 import { validate } from "../../middlewares/validate.middleware";
 import { requireAuth } from "../../middlewares/auth.middleware";
 import rateLimit from "express-rate-limit";
@@ -29,13 +30,13 @@ authRouter.post(
 authRouter.use(
   rateLimit({
     windowMs: 60000,
-    limit: 30,
+    limit: env.authRateLimit,
     standardHeaders: true,
     legacyHeaders: false,
     handler: (_req, res) =>
       res.status(429).json({
         success: false,
-        error: { code: "AUTH_RATE_LIMITED", message: "Qua nhieu yeu cau dang nhap. Vui long thu lai sau." }
+        error: { code: "AUTH_RATE_LIMITED", message: "Quá nhiều yêu cầu xác thực. Vui lòng thử lại sau." }
       })
   })
 );

@@ -1,3 +1,4 @@
+import { ratingText } from "../types";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { apiRequest } from "../services/api";
 import { mutate } from "../services/api";
@@ -12,8 +13,6 @@ const PACKAGES: {
   id: PackageId;
   title: string;
   desc: string;
-  priceText: string;
-  unit: string;
   icon: string;
   defaultHours: number;
   badge?: string;
@@ -22,8 +21,6 @@ const PACKAGES: {
     id: "HOURLY",
     title: "Theo giờ / Đô thị",
     desc: "Tối thiểu 3 tiếng. Thích hợp đi tiệc, tiếp khách, di chuyển nội đô.",
-    priceText: "150.000đ",
-    unit: "/giờ",
     icon: "schedule",
     defaultHours: 4,
     badge: "Phổ biến"
@@ -32,8 +29,6 @@ const PACKAGES: {
     id: "DAILY",
     title: "Trọn gói theo ngày",
     desc: "Khung 8 - 10 tiếng làm việc. Dành cho công tác & họp đối tác.",
-    priceText: "1.200.000đ",
-    unit: "/ngày",
     icon: "today",
     defaultHours: 10
   },
@@ -41,8 +36,6 @@ const PACKAGES: {
     id: "INTERCITY",
     title: "Đường dài / Đi tỉnh",
     desc: "Tài xế giàu kinh nghiệm cao tốc, đèo dốc & lưu trú an toàn.",
-    priceText: "1.500.000đ",
-    unit: "/ngày+",
     icon: "distance",
     defaultHours: 24
   }
@@ -63,9 +56,6 @@ const QUICK_HUBS: { label: string; point: Point }[] = [
   }
 ];
 
-const FALLBACK_DRIVER_IMG =
-  "https://lh3.googleusercontent.com/aida-public/AB6AXuDSEju6DDvC7MRJAAZm9dsPsybPYPjCZsQHbg_MGVaQsqmLga457MVDcULxYqIy_yXJqutltWlzb5H7w1vUXQKjsfcg942v3_WQ2XqN867MYc7YHsN-ywsThwz9tb1WUvoRwHkD4PWRjB4Ut90z8CKnflcahcWgTsGqf3whYHTxuXsz3hz8SgsdrckdN3iVbJnR65n2IiM56LqMt74fHIIl5EWgiwg5ttTuMj0ph18";
-
 function defaultDateValue(offsetHours: number) {
   const target = new Date(Date.now() + offsetHours * 3_600_000 + 7 * 3_600_000);
   return target.toISOString().slice(0, 10);
@@ -77,6 +67,7 @@ function addHoursToLocal(dateStr: string, timeStr: string, hours: number) {
 }
 
 function formatHourEnd(dateStr: string, timeStr: string, hours: number) {
+  if (!dateStr || !timeStr) return "Chưa chọn thời gian";
   const end = new Date(addHoursToLocal(dateStr, timeStr, hours).getTime() + 7 * 3_600_000);
   const hh = String(end.getUTCHours()).padStart(2, "0");
   const mm = String(end.getUTCMinutes()).padStart(2, "0");
@@ -93,21 +84,19 @@ export function PrivateDriverView({
   onBooked: (rental: RentalBooking) => void;
 }) {
   const [pkg, setPkg] = useState<PackageId>("HOURLY");
-  const [pickupPoint, setPickupPoint] = useState<Point | null>(initialPickup ?? QUICK_HUBS[0].point);
-  const [returnPoint, setReturnPoint] = useState<Point | null>({
-    address: "Khách sạn Caravelle Saigon, 19 Công Trường Lam Sơn, Q.1",
-    lat: 10.7765,
-    lng: 106.7037
-  });
-  const [showMultistop, setShowMultistop] = useState(true);
+  const [pickupPoint, setPickupPoint] = useState<Point | null>(initialPickup ?? null);
+  const [returnPoint, setReturnPoint] = useState<Point | null>(null);
+  const [showMultistop, setShowMultistop] = useState(false);
   const [pickupDate, setPickupDate] = useState(() => defaultDateValue(3));
-  const [startTime, setStartTime] = useState("18:30");
+  const [startTime, setStartTime] = useState(() =>
+    new Date(Date.now() + 10 * 3600000).toISOString().slice(11, 16)
+  );
   const [durationHours, setDurationHours] = useState(4);
   const [transmission, setTransmission] = useState<"AUTO" | "MANUAL">("AUTO");
-  const [modelName, setModelName] = useState("Mercedes-Benz E300 AMG (2023)");
-  const [segment, setSegment] = useState("Sedan Hạng Sang (Mercedes E/S, BMW 5/7, Lexus ES/LS)");
-  const [licensePlate, setLicensePlate] = useState("51K - 889.99");
-  const [color, setColor] = useState("Đen Obsidian");
+  const [modelName, setModelName] = useState("");
+  const [segment, setSegment] = useState("");
+  const [licensePlate, setLicensePlate] = useState("");
+  const [color, setColor] = useState("");
 
   const [vipAttire, setVipAttire] = useState(true);
   const [nonSmoking, setNonSmoking] = useState(true);
@@ -127,11 +116,12 @@ export function PrivateDriverView({
   const [submitError, setSubmitError] = useState("");
 
   const pickupIso = useMemo(
-    () => new Date(`${pickupDate}T${startTime}:00+07:00`).toISOString(),
+    () => (pickupDate && startTime ? new Date(`${pickupDate}T${startTime}:00+07:00`).toISOString() : ""),
     [pickupDate, startTime]
   );
   const returnIso = useMemo(
-    () => addHoursToLocal(pickupDate, startTime, durationHours).toISOString(),
+    () =>
+      pickupDate && startTime ? addHoursToLocal(pickupDate, startTime, durationHours).toISOString() : "",
     [pickupDate, startTime, durationHours]
   );
 
@@ -141,7 +131,9 @@ export function PrivateDriverView({
     transmission,
     ...(englishSpeaking ? { englishSpeaking: "true" } : {})
   });
-  const availableDrivers = useResource<AvailableDriver[]>(`/drivers/available?${driverQuery}`);
+  const availableDrivers = useResource<AvailableDriver[]>(
+    pickupIso && returnIso ? `/drivers/available?${driverQuery}` : null
+  );
   const drivers = useMemo(() => availableDrivers.data ?? [], [availableDrivers.data]);
   const selectedDriver = drivers.find((d) => d.id === preferredDriverId) ?? drivers[0] ?? null;
 
@@ -152,8 +144,10 @@ export function PrivateDriverView({
   }, [drivers, preferredDriverId]);
 
   useEffect(() => {
-    if (!pickupPoint) {
-      setQuote(null);
+    setQuote(null);
+    setQuoteError("");
+    setQuoteBusy(false);
+    if (!pickupPoint || pickupPoint.address.trim().length < 3 || !pickupIso || !returnIso) {
       return;
     }
     let cancelled = false;
@@ -201,6 +195,11 @@ export function PrivateDriverView({
       setSubmitError("Vui lòng chọn điểm đón / vị trí đậu xe của bạn.");
       return;
     }
+    if (!quote || quoteBusy || !pickupIso || !returnIso) return;
+    if (showMultistop && !returnPoint?.address.trim()) {
+      setSubmitError("Vui lòng nhập điểm đến.");
+      return;
+    }
     if (!modelName.trim() || !licensePlate.trim()) {
       setSubmitError("Vui lòng nhập đầy đủ dòng xe và biển số xe cá nhân.");
       return;
@@ -243,8 +242,6 @@ export function PrivateDriverView({
   }
 
   const activePkgInfo = PACKAGES.find((p) => p.id === pkg) ?? PACKAGES[0];
-  const fallbackBase =
-    pkg === "HOURLY" ? durationHours * 150_000 : pkg === "DAILY" ? 1_200_000 : 1_500_000;
 
   return (
     <div className="flex flex-col w-full bg-surface">
@@ -255,7 +252,10 @@ export function PrivateDriverView({
 
         <div className="max-w-7xl mx-auto px-6 lg:px-margin relative z-10">
           {/* Breadcrumb */}
-          <nav aria-label="Breadcrumb" className="flex items-center gap-space-xs text-on-surface-variant mb-space-sm">
+          <nav
+            aria-label="Breadcrumb"
+            className="flex items-center gap-space-xs text-on-surface-variant mb-space-sm"
+          >
             <button
               type="button"
               onClick={onGoHome}
@@ -275,7 +275,7 @@ export function PrivateDriverView({
               <div className="inline-flex items-center gap-space-xs px-space-sm py-1 rounded-full bg-secondary-fixed/30 mb-space-xs">
                 <span className="w-2 h-2 rounded-full bg-secondary animate-pulse" />
                 <span className="font-label-sm text-label-sm uppercase tracking-wider text-secondary">
-                  GoRent Chauffeur Drive
+                  Dịch vụ tài xế riêng
                 </span>
               </div>
               <h1 className="font-headline-lg text-headline-lg-mobile md:text-headline-lg text-on-surface tracking-tight font-extrabold mb-space-xs">
@@ -286,73 +286,9 @@ export function PrivateDriverView({
                 khi quý khách cần hoàn toàn thảnh thơi trên chính chiếc xe thân quen của mình.
               </p>
             </div>
-
-            {/* Emergency Chauffeur Dispatch Hotline Badge */}
-            <div className="flex items-center gap-space-sm bg-surface-container-low p-space-sm rounded-xl self-start lg:self-auto">
-              <div className="w-10 h-10 rounded-lg bg-primary-container text-secondary-fixed flex items-center justify-center shadow-sm">
-                <span className="material-symbols-outlined text-[22px]">bolt</span>
-              </div>
-              <div className="flex flex-col">
-                <span className="font-label-sm text-label-sm uppercase text-on-surface-variant font-bold">
-                  Cần tài xế gấp trong 30 phút?
-                </span>
-                <a
-                  className="font-title-md text-title-md font-bold text-on-surface hover:text-secondary transition-colors"
-                  href="tel:19008899"
-                >
-                  1900 8899 • Nhánh 1
-                </a>
-              </div>
-            </div>
-          </div>
-
-          {/* Trust Badges Strip */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-space-md mt-space-lg pt-space-md bg-surface-container-lowest">
-            <div className="flex items-center gap-space-sm p-space-sm rounded-xl bg-surface-container-low/70">
-              <div className="w-9 h-9 rounded-lg bg-surface-container-highest flex items-center justify-center text-primary-container shrink-0">
-                <span className="material-symbols-outlined text-[20px]">military_tech</span>
-              </div>
-              <div className="flex flex-col">
-                <span className="font-title-md text-title-md text-on-surface leading-tight">
-                  Tài xế &gt;5 năm kinh nghiệm
-                </span>
-                <span className="font-body-sm text-body-sm text-on-surface-variant">
-                  Thành thạo siêu xe &amp; dòng xe Đức/Nhật
-                </span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-space-sm p-space-sm rounded-xl bg-surface-container-low/70">
-              <div className="w-9 h-9 rounded-lg bg-surface-container-highest flex items-center justify-center text-secondary shrink-0">
-                <span className="material-symbols-outlined text-[20px]">verified_user</span>
-              </div>
-              <div className="flex flex-col">
-                <span className="font-title-md text-title-md text-on-surface leading-tight">
-                  Xác minh tư pháp &amp; Ký NDA
-                </span>
-                <span className="font-body-sm text-body-sm text-on-surface-variant">
-                  Bảo mật thông tin cuộc gọi &amp; hành trình
-                </span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-space-sm p-space-sm rounded-xl bg-surface-container-low/70">
-              <div className="w-9 h-9 rounded-lg bg-surface-container-highest flex items-center justify-center text-primary-container shrink-0">
-                <span className="material-symbols-outlined text-[20px]">shield</span>
-              </div>
-              <div className="flex flex-col">
-                <span className="font-title-md text-title-md text-on-surface leading-tight">
-                  Bảo hiểm trách nhiệm 2 chiều
-                </span>
-                <span className="font-body-sm text-body-sm text-on-surface-variant">
-                  Định mức bồi thường tới 2.000.000.000đ
-                </span>
-              </div>
-            </div>
           </div>
         </div>
       </section>
-
       {/* Two-Column Form & Summary Workspace */}
       <section className="w-full py-space-xl bg-surface">
         <div className="max-w-7xl mx-auto px-6 lg:px-margin">
@@ -417,12 +353,6 @@ export function PrivateDriverView({
                             {item.title}
                           </div>
                           <div className="font-body-sm text-body-sm text-on-surface-variant">{item.desc}</div>
-                          <div className="mt-space-md pt-space-xs font-title-md text-title-md text-on-surface font-bold">
-                            {item.priceText}
-                            <span className="font-body-sm text-body-sm text-on-surface-variant font-normal">
-                              {item.unit}
-                            </span>
-                          </div>
                         </button>
                       );
                     })}
@@ -449,6 +379,7 @@ export function PrivateDriverView({
                         </span>
                       </div>
                       <AddressInput
+                        allowCoordinates
                         label=""
                         value={pickupPoint}
                         onChange={setPickupPoint}
@@ -490,6 +421,7 @@ export function PrivateDriverView({
                       </div>
                       {showMultistop && (
                         <AddressInput
+                          allowCoordinates
                           label=""
                           value={returnPoint}
                           onChange={setReturnPoint}
@@ -674,6 +606,7 @@ export function PrivateDriverView({
                           onChange={(e) => setSegment(e.target.value)}
                           className="w-full bg-surface-container-low pl-10 pr-space-md py-3 rounded-xl font-body-md text-body-md text-on-surface focus:bg-surface-container-lowest focus:outline-none focus:shadow-md transition-all appearance-none"
                         >
+                          <option value="">Chọn phân khúc xe</option>
                           <option value="Sedan Hạng Sang (Mercedes E/S, BMW 5/7, Lexus ES/LS)">
                             Sedan Hạng Sang (Mercedes E/S, BMW 5/7, Lexus ES/LS)
                           </option>
@@ -836,7 +769,7 @@ export function PrivateDriverView({
                         )}
                         {drivers.map((d) => (
                           <option key={d.id} value={d.id}>
-                            {d.user.fullName} · ★ {Number(d.ratingAvg).toFixed(1)} ({d.experienceYears} năm KN)
+                            {d.user.fullName} · {ratingText(d)} ({d.experienceYears} năm KN)
                           </option>
                         ))}
                       </select>
@@ -928,48 +861,34 @@ export function PrivateDriverView({
                 {/* Price Breakdown */}
                 <div className="flex flex-col gap-space-xs py-space-xs">
                   {quoteBusy && (
-                    <span className="text-xs text-on-surface-variant">Đang tính báo giá chuẩn từ hệ thống...</span>
+                    <span className="text-xs text-on-surface-variant">
+                      Đang tính báo giá chuẩn từ hệ thống...
+                    </span>
                   )}
                   {quoteError && <Feedback error={quoteError} />}
-                  <div className="flex items-center justify-between font-body-md text-body-md text-on-surface-variant">
-                    <span>
-                      Đơn giá cơ bản ({durationHours} giờ x{" "}
-                      {pkg === "HOURLY" ? "150.000đ" : activePkgInfo.priceText})
-                    </span>
-                    <span className="text-on-surface font-medium">
-                      {quote ? money(quote.driverFee) : money(fallbackBase)}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between font-body-md text-body-md text-on-surface-variant">
-                    <span className="flex items-center gap-1">
-                      Phụ phí ngoài giờ (sau 22:00)
-                      <span
-                        className="material-symbols-outlined text-[14px] text-outline"
-                        title="Miễn phí 30 phút đầu tiên sau 22h"
-                      >
-                        info
-                      </span>
-                    </span>
-                    <span className="text-secondary font-medium">0đ (Tặng 30p)</span>
-                  </div>
-                  <div className="flex items-center justify-between font-body-md text-body-md text-on-surface-variant">
-                    <span className="flex items-center gap-1">
-                      Bảo hiểm trách nhiệm GoRent Care
-                      <span className="material-symbols-outlined text-[14px] text-secondary">verified</span>
-                    </span>
-                    <span className="text-secondary font-medium">Bao gồm (0đ)</span>
-                  </div>
-                  {quote && Number(quote.platformServiceFee) > 0 && (
-                    <div className="flex items-center justify-between font-body-md text-body-md text-on-surface-variant">
-                      <span>Phí vận hành &amp; nền tảng</span>
-                      <span className="text-on-surface font-medium">{money(quote.platformServiceFee)}</span>
-                    </div>
-                  )}
-                  {quote && Number(quote.discountAmount) > 0 && (
-                    <div className="flex items-center justify-between font-body-md text-body-md text-on-surface-variant">
-                      <span>Mã ưu đãi {appliedPromo}</span>
-                      <span className="text-error font-medium">−{money(quote.discountAmount)}</span>
-                    </div>
+                  {quote ? (
+                    <>
+                      {[
+                        ["Phí tài xế", quote.driverFee],
+                        ["Tiền thuê", quote.baseRentalFee],
+                        ["Phụ phí", quote.surchargeAmount],
+                        ["Phí dịch vụ", quote.platformServiceFee],
+                        ["Phí giao xe", quote.deliveryFee],
+                        ["Bảo hiểm chuyến đi", quote.tripInsuranceFee],
+                        ["Giảm giá", -quote.discountAmount],
+                        ["Thuế giá trị gia tăng (VAT)", quote.vatAmount]
+                      ].map(
+                        ([label, amount]) =>
+                          Number(amount) !== 0 && (
+                            <div key={label} className="flex justify-between">
+                              <span>{label}</span>
+                              {money(Number(amount))}
+                            </div>
+                          )
+                      )}
+                    </>
+                  ) : (
+                    !quoteBusy && !quoteError && <p>Nhập điểm đón và thời gian để xem báo giá.</p>
                   )}
                 </div>
 
@@ -1003,12 +922,12 @@ export function PrivateDriverView({
                       Tổng chi phí dự tính
                     </span>
                     <span className="font-label-sm text-label-sm text-on-surface-variant">
-                      Đã gồm VAT &amp; bảo hiểm lái xe
+                      Đã gồm thuế giá trị gia tăng (VAT) &amp; bảo hiểm lái xe
                     </span>
                   </div>
                   <div className="text-right">
                     <span className="font-headline-md text-headline-md font-extrabold text-on-surface tracking-tight">
-                      {quote ? money(quote.estimatedRentalTotal) : money(fallbackBase)}
+                      {quote ? money(quote.estimatedRentalTotal) : "—"}
                     </span>
                   </div>
                 </div>
@@ -1018,7 +937,7 @@ export function PrivateDriverView({
                 {/* Main Luxury CTA */}
                 <button
                   type="submit"
-                  disabled={submitBusy}
+                  disabled={submitBusy || quoteBusy || !quote}
                   className="w-full py-3.5 px-space-md rounded-xl bg-primary-container text-on-primary hover:bg-on-surface transition-all duration-300 font-title-md text-title-md font-bold flex items-center justify-center gap-space-xs shadow-lg group cursor-pointer"
                 >
                   <span className="text-secondary-fixed font-bold">
@@ -1028,115 +947,18 @@ export function PrivateDriverView({
                     arrow_forward
                   </span>
                 </button>
-
-                {/* Guarantees Bullet points under CTA */}
-                <div className="flex flex-wrap items-center justify-between gap-y-1 text-on-surface-variant font-label-sm text-label-sm pt-space-xs">
-                  <span className="flex items-center gap-1">
-                    <span className="text-secondary">✓</span> Hủy miễn phí trước 2 tiếng
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <span className="text-secondary">✓</span> Có mặt trước 15 phút
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <span className="text-secondary">✓</span> Hỗ trợ 24/7
-                  </span>
-                </div>
               </div>
-
-              {/* Representative Chauffeur Profile Card */}
-              <div className="bg-surface-container-lowest rounded-2xl shadow-sm p-space-md flex flex-col gap-space-sm">
-                <div className="flex items-center justify-between">
-                  <span className="font-label-sm text-label-sm text-secondary uppercase font-bold tracking-wider">
-                    Tài xế tiêu biểu điều phối
-                  </span>
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-container font-label-sm text-label-sm text-on-surface">
-                    <span className="w-1.5 h-1.5 rounded-full bg-secondary" /> Sẵn sàng nhận chuyến
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-space-md pt-space-xs">
-                  <div className="relative w-16 h-16 rounded-xl overflow-hidden shadow-sm shrink-0">
-                    <img
-                      src={selectedDriver?.user.avatarUrl || FALLBACK_DRIVER_IMG}
-                      alt={selectedDriver?.user.fullName ?? "Nguyễn Văn Hùng"}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                  <div className="flex flex-col flex-1 min-w-0">
-                    <div className="flex items-center gap-1">
-                      <h4 className="font-title-md text-title-md font-bold text-on-surface truncate">
-                        {selectedDriver?.user.fullName ?? "Nguyễn Văn Hùng"}
-                      </h4>
-                      <span
-                        className="material-symbols-outlined text-secondary text-[18px]"
-                        title="Xác minh chính danh GoRent"
-                      >
-                        verified
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-space-xs mt-0.5">
-                      <div className="flex items-center text-secondary">
-                        <span className="material-symbols-outlined ms-fill text-[16px]">star</span>
-                        <span className="font-title-md text-title-md font-bold ml-0.5">
-                          {selectedDriver ? Number(selectedDriver.ratingAvg).toFixed(2) : "4.98"}
-                        </span>
-                      </div>
-                      <span className="text-on-surface-variant font-body-sm text-body-sm">
-                        • {selectedDriver?.totalRentals ?? 280}+ chuyến VIP
-                      </span>
-                    </div>
-                    <span className="font-body-sm text-body-sm text-on-surface-variant truncate mt-0.5">
-                      {selectedDriver?.experienceYears ?? 8} năm cầm lái Mercedes, Porsche, Land Rover
-                    </span>
-                  </div>
-                </div>
-
-                {/* Chauffeur Safety Commitments */}
-                <div className="bg-surface-container-low rounded-xl p-space-sm flex flex-col gap-space-xs mt-space-xs">
-                  <div className="flex items-start gap-space-xs font-body-sm text-body-sm">
-                    <span className="material-symbols-outlined text-secondary text-[16px] mt-0.5">
-                      check_circle
-                    </span>
-                    <span className="text-on-surface">
-                      100% Lý lịch tư pháp trong sạch, xét nghiệm độc chất định kỳ.
-                    </span>
-                  </div>
-                  <div className="flex items-start gap-space-xs font-body-sm text-body-sm">
-                    <span className="material-symbols-outlined text-secondary text-[16px] mt-0.5">
-                      check_circle
-                    </span>
-                    <span className="text-on-surface">
-                      Thuần thục tính năng an toàn xe sang, công nghệ hỗ trợ lái ADAS.
-                    </span>
-                  </div>
-                  <div className="flex items-start gap-space-xs font-body-sm text-body-sm">
-                    <span className="material-symbols-outlined text-secondary text-[16px] mt-0.5">
-                      check_circle
-                    </span>
-                    <span className="text-on-surface">
-                      Tuân thủ nghiêm ngặt tác phong đỗ xe, mở cửa và giữ kín đời tư.
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Corporate NDA & Direct Assistance Notice */}
-              <div className="p-space-sm rounded-xl bg-surface-container-low flex items-center justify-between">
-                <div className="flex items-center gap-space-xs">
-                  <span className="material-symbols-outlined text-on-surface-variant text-[20px]">
-                    assignment_turned_in
-                  </span>
-                  <span className="font-body-sm text-body-sm text-on-surface-variant">
-                    Cần hợp đồng doanh nghiệp xuất hoá đơn đỏ?
-                  </span>
-                </div>
-                <a
-                  href="tel:19008899"
-                  className="font-label-md text-label-md text-on-surface font-bold hover:text-secondary transition-colors underline"
-                >
-                  Báo giá B2B
-                </a>
-              </div>
+              <section className="p-4">
+                <h3>Tài xế dự kiến</h3>
+                {selectedDriver ? (
+                  <p>
+                    {selectedDriver.user.fullName} · {selectedDriver.totalRentals ?? 0} chuyến{" "}
+                    {selectedDriver.licenseClass && "· Bằng " + selectedDriver.licenseClass}
+                  </p>
+                ) : (
+                  <p>Chưa chọn tài xế</p>
+                )}
+              </section>
             </div>
           </form>
         </div>

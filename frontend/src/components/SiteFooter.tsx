@@ -91,7 +91,9 @@ export function SiteFooter({
             </div>
 
             <div className="flex flex-col gap-space-md">
-              <h4 className="font-title-md text-title-md text-white font-semibold">Chính sách &amp; Hỗ trợ</h4>
+              <h4 className="font-title-md text-title-md text-white font-semibold">
+                Chính sách &amp; Hỗ trợ
+              </h4>
               <ul className="flex flex-col gap-space-sm">
                 <li
                   onClick={() => onNavigateTab?.("rentals")}
@@ -103,7 +105,7 @@ export function SiteFooter({
                   onClick={() => onNavigateTab?.("kyc")}
                   className="font-body-sm text-body-sm text-on-primary-container hover:text-white transition-colors cursor-pointer"
                 >
-                  Xác thực eKYC &amp; Ví Escrow
+                  Xác minh danh tính (KYC) và ví
                 </li>
                 <li>
                   <Link
@@ -271,7 +273,7 @@ export function SiteFooter({
                   onClick={() => onNavigateTab?.("kyc")}
                   className="hover:text-on-surface transition-colors text-left cursor-pointer"
                 >
-                  Xác thực eKYC &amp; Ví Escrow
+                  Xác minh danh tính (KYC) và ví
                 </button>
               </li>
               <li>

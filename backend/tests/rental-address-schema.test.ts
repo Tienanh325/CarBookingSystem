@@ -16,10 +16,10 @@ describe("Direct address rental schemas and 2-point km delivery calculation", ()
   it("rejects unknown, ambiguous and incomplete locations instead of generating distance", () => {
     expect(() =>
       calculateTwoPointDeliveryDistanceKm({ address: "unknown street" }, { address: "unknown destination" })
-    ).toThrow(/Chua xac dinh/);
+    ).toThrow(/Chưa xác định/);
     expect(() =>
       calculateTwoPointDeliveryDistanceKm({ address: "1 ABC Quận 7" }, { address: "2 XYZ Quận 7" })
-    ).toThrow(/cung khu vuc/);
+    ).toThrow(/cùng khu vực/);
     for (const coordinates of [
       { lat: 10 },
       { lat: NaN, lng: 106 },
@@ -31,7 +31,7 @@ describe("Direct address rental schemas and 2-point km delivery calculation", ()
           { address: "A", ...coordinates },
           { address: "B", lat: 10, lng: 106 }
         )
-      ).toThrow(/toa do hop le/);
+      ).toThrow(/kinh độ hợp lệ/);
     }
   });
   it("is symmetric, ignores address spelling with coordinates, and returns zero only for co-located coordinates", () => {
@@ -143,4 +143,23 @@ describe("Direct address rental schemas and 2-point km delivery calculation", ()
     );
     expect(km).toBe(0);
   });
+});
+it("requires a known location for delivery and private driver estimates", () => {
+  for (const rentalMode of ["DRIVER_ONLY", "SELF_DRIVE"]) {
+    const base = {
+      rentalMode,
+      vehicleId: "550e8400-e29b-41d4-a716-446655440000",
+      pickupMethod: "DELIVERY",
+      pickupAt: "2027-01-01T00:00:00Z",
+      returnAt: "2027-01-01T03:00:00Z"
+    };
+    expect(estimateRentalSchema.safeParse(base).success).toBe(false);
+    for (const deliveryPoint of [{ address: "Địa chỉ xyz không rõ" }, { address: "Hà Nội", lat: 21 }]) {
+      expect(estimateRentalSchema.safeParse({ ...base, deliveryPoint }).success).toBe(false);
+    }
+    expect(
+      estimateRentalSchema.safeParse({ ...base, deliveryPoint: { address: "Bãi xe xyz", lat: 21, lng: 105 } })
+        .success
+    ).toBe(true);
+  }
 });

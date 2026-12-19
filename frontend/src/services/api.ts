@@ -29,29 +29,35 @@ export class ApiRequestError extends Error {
     super(message);
   }
 }
-let refreshing: Promise<AuthResult> | null = null;
+let refreshing: { token: string; result: Promise<AuthResult> } | null = null;
 export async function refreshSession() {
-  if (!refreshing)
-    refreshing = (async () => {
-      const current = session();
-      if (!current) throw new ApiRequestError("Vui lòng đăng nhập", 401);
-      const res = await fetch(API_URL + "/auth/refresh-token", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refreshToken: current.tokens.refreshToken }),
-        signal: AbortSignal.timeout(12000)
-      });
-      const payload = await res.json();
-      if (!res.ok) {
-        saveSession(null);
-        throw new ApiRequestError("Phiên đăng nhập đã hết hạn", 401);
-      }
-      saveSession(payload.data);
-      return payload.data as AuthResult;
-    })().finally(() => {
-      refreshing = null;
+  const token = session()?.tokens.refreshToken;
+  if (!token) throw new ApiRequestError("Vui lòng đăng nhập", 401);
+  if (refreshing?.token === token) return refreshing.result;
+  const result = (async () => {
+    const res = await fetch(API_URL + "/auth/refresh-token", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refreshToken: token }),
+      signal: AbortSignal.timeout(12000)
     });
-  return refreshing;
+    const payload = await res.json().catch(() => null);
+    // A response from an old socket must never restore or clear a newer session.
+    if (session()?.tokens.refreshToken !== token)
+      throw new ApiRequestError("Phiên đăng nhập đã thay đổi.", 401);
+    if (res.status === 401) {
+      saveSession(null);
+      throw new ApiRequestError("Phiên đăng nhập đã hết hạn", 401);
+    }
+    if (!res.ok || !payload?.data?.tokens?.accessToken || !payload.data.tokens.refreshToken)
+      throw new ApiRequestError("Chưa thể làm mới phiên đăng nhập. Vui lòng thử lại.", res.status);
+    saveSession(payload.data);
+    return payload.data as AuthResult;
+  })().finally(() => {
+    if (refreshing?.result === result) refreshing = null;
+  });
+  refreshing = { token, result };
+  return result;
 }
 export async function apiRequest<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
   const current = session();

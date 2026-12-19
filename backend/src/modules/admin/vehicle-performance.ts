@@ -56,8 +56,13 @@ async function report(q: Query) {
             subsidy: Prisma.Decimal;
           }[]
         >`
-      SELECT vehicle_id id,COUNT(*) trips,SUM(final_total) gmv,SUM(platform_net_revenue) revenue,SUM(promo_platform_cost) subsidy
-      FROM rental_bookings WHERE status='COMPLETED' AND completed_at>=${start} AND completed_at<${end} GROUP BY vehicle_id`,
+      SELECT COALESCE(l.vehicle_id,b.vehicle_id) id,COUNT(DISTINCT b.id) trips,
+        SUM(COALESCE(l.rental_amount+l.extra_amount,b.final_total)) gmv,
+        SUM(COALESCE(l.revenue,b.platform_net_revenue)) revenue,
+        SUM(COALESCE(l.subsidy,b.promo_platform_cost)) subsidy
+      FROM rental_bookings b LEFT JOIN rental_legs l ON l.rental_id=b.id
+      WHERE b.status='COMPLETED' AND b.completed_at>=${start} AND b.completed_at<${end}
+      GROUP BY COALESCE(l.vehicle_id,b.vehicle_id)`,
         tx.$queryRaw<{ id: string | null; expenses: Prisma.Decimal }[]>`
       SELECT COALESCE(e.vehicle_id,b.vehicle_id) id,SUM(e.amount) expenses
       FROM operating_expenses e LEFT JOIN rental_bookings b ON b.id=e.rental_id

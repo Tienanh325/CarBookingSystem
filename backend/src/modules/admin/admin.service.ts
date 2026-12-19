@@ -1,10 +1,10 @@
+import { decideCharges, type Decision } from "./dispute-policy";
 import { lockRentalForChange } from "../rentals/rental-lock";
 import { DriverOnlineStatus, PaymentStatus, Prisma, RentalStatus, VerificationStatus } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { prisma } from "../../config/prisma";
 import { emitAdmin, notifyRental } from "../../realtime/socket";
 import { ApiError } from "../../utils/api-error";
-import { resolvePointFromAddress } from "../../utils/geo";
 import {
   assertDriverAvailableTx,
   finalizeRentalSettlementTx,
@@ -51,7 +51,7 @@ async function resolveOrCreatePartnerUserTx(
   if (email) {
     const emailConflict = await tx.user.findUnique({ where: { email }, select: { id: true } });
     if (emailConflict && emailConflict.id !== existing?.id) {
-      throw new ApiError(409, "EMAIL_ALREADY_EXISTS", "Email da duoc su dung");
+      throw new ApiError(409, "EMAIL_ALREADY_EXISTS", "Địa chỉ thư điện tử này đã được sử dụng.");
     }
   }
 
@@ -302,12 +302,12 @@ export async function createUserByAdmin(
   });
   if (conflict) {
     if (conflict.username === username) {
-      throw new ApiError(409, "USERNAME_ALREADY_EXISTS", "Ten tai khoan da duoc su dung");
+      throw new ApiError(409, "USERNAME_ALREADY_EXISTS", "Tên tài khoản đã được sử dụng.");
     }
     if (conflict.phone === phone) {
-      throw new ApiError(409, "PHONE_ALREADY_EXISTS", "So dien thoai da duoc su dung");
+      throw new ApiError(409, "PHONE_ALREADY_EXISTS", "Số điện thoại đã được sử dụng.");
     }
-    throw new ApiError(409, "EMAIL_ALREADY_EXISTS", "Email da duoc su dung");
+    throw new ApiError(409, "EMAIL_ALREADY_EXISTS", "Địa chỉ thư điện tử này đã được sử dụng.");
   }
 
   const passwordHash = await bcrypt.hash(input.password, 12);
@@ -438,18 +438,18 @@ export async function updateOwner(
     where: { id },
     include: { user: true }
   });
-  if (!existing) throw new ApiError(404, "OWNER_NOT_FOUND", "Khong tim thay chu xe");
+  if (!existing) throw new ApiError(404, "OWNER_NOT_FOUND", "Không tìm thấy chủ xe.");
 
   const nextPhone = input.phone?.trim();
   const nextEmail = input.email === undefined ? undefined : input.email?.trim().toLowerCase() || null;
 
   if (nextPhone && nextPhone !== existing.user.phone) {
     const conflict = await prisma.user.findUnique({ where: { phone: nextPhone }, select: { id: true } });
-    if (conflict) throw new ApiError(409, "PHONE_ALREADY_EXISTS", "So dien thoai da duoc su dung");
+    if (conflict) throw new ApiError(409, "PHONE_ALREADY_EXISTS", "Số điện thoại đã được sử dụng.");
   }
   if (nextEmail && nextEmail !== existing.user.email) {
     const conflict = await prisma.user.findUnique({ where: { email: nextEmail }, select: { id: true } });
-    if (conflict) throw new ApiError(409, "EMAIL_ALREADY_EXISTS", "Email da duoc su dung");
+    if (conflict) throw new ApiError(409, "EMAIL_ALREADY_EXISTS", "Địa chỉ thư điện tử này đã được sử dụng.");
   }
 
   const userPatch = {
@@ -519,7 +519,7 @@ export async function getDriver(id: string) {
     where: { id },
     include: { user: true, documents: true, wallet: true, location: true }
   });
-  if (!driver) throw new ApiError(404, "DRIVER_NOT_FOUND", "Khong tim thay tai xe");
+  if (!driver) throw new ApiError(404, "DRIVER_NOT_FOUND", "Không tìm thấy tài xế.");
   return driver;
 }
 
@@ -548,18 +548,18 @@ export async function updateDriver(
     where: { id },
     include: { user: true }
   });
-  if (!existing) throw new ApiError(404, "DRIVER_NOT_FOUND", "Khong tim thay tai xe");
+  if (!existing) throw new ApiError(404, "DRIVER_NOT_FOUND", "Không tìm thấy tài xế.");
 
   const nextPhone = input.phone?.trim();
   const nextEmail = input.email === undefined ? undefined : input.email?.trim().toLowerCase() || null;
 
   if (nextPhone && nextPhone !== existing.user.phone) {
     const conflict = await prisma.user.findUnique({ where: { phone: nextPhone }, select: { id: true } });
-    if (conflict) throw new ApiError(409, "PHONE_ALREADY_EXISTS", "So dien thoai da duoc su dung");
+    if (conflict) throw new ApiError(409, "PHONE_ALREADY_EXISTS", "Số điện thoại đã được sử dụng.");
   }
   if (nextEmail && nextEmail !== existing.user.email) {
     const conflict = await prisma.user.findUnique({ where: { email: nextEmail }, select: { id: true } });
-    if (conflict) throw new ApiError(409, "EMAIL_ALREADY_EXISTS", "Email da duoc su dung");
+    if (conflict) throw new ApiError(409, "EMAIL_ALREADY_EXISTS", "Địa chỉ thư điện tử này đã được sử dụng.");
   }
 
   const userPatch = {
@@ -636,7 +636,7 @@ export async function createOwner(
       roleLabel: "Chu xe doi tac"
     });
     if (user.ownerProfile) {
-      throw new ApiError(409, "OWNER_PROFILE_EXISTS", "So dien thoai nay da co ho so chu xe");
+      throw new ApiError(409, "OWNER_PROFILE_EXISTS", "Số điện thoại này đã có hồ sơ chủ xe.");
     }
     const status =
       input.verificationStatus === "APPROVED" ? VerificationStatus.APPROVED : VerificationStatus.PENDING;
@@ -716,7 +716,7 @@ export async function createDriver(
       roleLabel: "Tai xe / Giao nhan"
     });
     if (user.driverProfile) {
-      throw new ApiError(409, "DRIVER_PROFILE_EXISTS", "So dien thoai nay da co ho so tai xe");
+      throw new ApiError(409, "DRIVER_PROFILE_EXISTS", "Số điện thoại này đã có hồ sơ tài xế.");
     }
     const status =
       input.verificationStatus === "APPROVED" ? VerificationStatus.APPROVED : VerificationStatus.PENDING;
@@ -764,8 +764,12 @@ export async function rejectDriver(id: string, reason: string, actorId: string) 
     });
     if (!changed.count) {
       const exists = await tx.driverProfile.findUnique({ where: { id }, select: { id: true } });
-      if (!exists) throw new ApiError(404, "DRIVER_NOT_FOUND", "Khong tim thay tai xe");
-      throw new ApiError(409, "DRIVER_BUSY", "Khong the tu choi tai xe dang phuc vu don");
+      if (!exists) throw new ApiError(404, "DRIVER_NOT_FOUND", "Không tìm thấy tài xế.");
+      throw new ApiError(
+        409,
+        "DRIVER_BUSY",
+        "Tài xế đang thực hiện chuyến xe. Vui lòng thử lại sau khi chuyến đi kết thúc."
+      );
     }
     const driver = await tx.driverProfile.findUniqueOrThrow({ where: { id } });
     await tx.auditLog.create({
@@ -800,22 +804,19 @@ export async function createPlatformVehicle(input: any, actorId: string) {
   const effectiveOwnership = ownerId ? "PARTNER" : (ownershipType ?? "PLATFORM");
   if (effectiveOwnership === "PARTNER") {
     if (!ownerId) {
-      throw new ApiError(400, "OWNER_REQUIRED", "Vui long chon chu xe doi tac");
+      throw new ApiError(400, "OWNER_REQUIRED", "Vui lòng chọn chủ xe đối tác.");
     }
     const owner = await prisma.ownerProfile.findUnique({ where: { id: ownerId }, select: { id: true } });
     if (!owner) {
-      throw new ApiError(404, "OWNER_NOT_FOUND", "Khong tim thay ho so chu xe");
+      throw new ApiError(404, "OWNER_NOT_FOUND", "Không tìm thấy hồ sơ chủ xe.");
     }
   }
-  const resolved = resolvePointFromAddress(String(data.pickupAddress ?? ""));
   const created = await prisma.vehicle.create({
     data: {
       ...data,
-      pickupLat: data.pickupLat ?? resolved.lat,
-      pickupLng: data.pickupLng ?? resolved.lng,
       ownershipType: effectiveOwnership,
       ownerId: effectiveOwnership === "PARTNER" ? ownerId : null,
-      registrationStatus: registrationStatus ?? "APPROVED",
+      registrationStatus: effectiveOwnership === "PARTNER" ? "PENDING" : (registrationStatus ?? "APPROVED"),
       isActive: true,
       ...(imageUrl ? { images: { create: { angle: "EXTERIOR", imageUrl, sortOrder: 0 } } } : {})
     },
@@ -836,16 +837,9 @@ export async function createPlatformVehicle(input: any, actorId: string) {
 
 export async function updatePlatformVehicle(id: string, input: any, actorId: string) {
   const { imageUrl: _ignored, ...data } = input;
-  const resolvedCoords =
-    data.pickupAddress && data.pickupLat === undefined && data.pickupLng === undefined
-      ? resolvePointFromAddress(String(data.pickupAddress))
-      : null;
   const updated = await prisma.vehicle.update({
     where: { id },
-    data: {
-      ...data,
-      ...(resolvedCoords ? { pickupLat: resolvedCoords.lat, pickupLng: resolvedCoords.lng } : {})
-    },
+    data,
     include: { vehicleType: true, images: true, owner: { include: { user: true } } }
   });
   await prisma.auditLog.create({
@@ -892,7 +886,7 @@ export async function listRentals(query: ListQuery) {
 
 export async function getRental(id: string) {
   const rental = await prisma.rentalBooking.findUnique({ where: { id }, include: rentalInclude });
-  if (!rental) throw new ApiError(404, "RENTAL_NOT_FOUND", "Khong tim thay don thue xe");
+  if (!rental) throw new ApiError(404, "RENTAL_NOT_FOUND", "Không tìm thấy đơn thuê xe.");
   return rental;
 }
 
@@ -903,9 +897,13 @@ export async function assignDriverToRental(rentalId: string, driverId: string, a
       if (!found) throw new ApiError(404, "RENTAL_NOT_FOUND", "Không tìm thấy đơn thuê");
       await tx.rentalBooking.update({ where: { id: rentalId }, data: { updatedAt: new Date() } });
       const rental = await tx.rentalBooking.findUniqueOrThrow({ where: { id: rentalId } });
-      if (!rental) throw new ApiError(404, "RENTAL_NOT_FOUND", "Khong tim thay don thue");
+      if (!rental) throw new ApiError(404, "RENTAL_NOT_FOUND", "Không tìm thấy đơn thuê.");
       if (!["CONFIRMED", "DRIVER_ASSIGNED", "PENDING_CONFIRMATION"].includes(rental.status)) {
-        throw new ApiError(409, "RENTAL_INVALID_STATUS", "Khong the gan tai xe o trang thai hien tai");
+        throw new ApiError(
+          409,
+          "RENTAL_INVALID_STATUS",
+          "Trạng thái hiện tại của đơn không cho phép phân công tài xế."
+        );
       }
       await assertDriverAvailableTx(tx, driverId, rental.pickupAt, rental.returnAt, rentalId);
       const nextStatus =
@@ -921,7 +919,7 @@ export async function assignDriverToRental(rentalId: string, driverId: string, a
           fromStatus: rental.status,
           toStatus: nextStatus,
           changedById: actorId,
-          note: `Dieu phoi gan tai xe ${driverId}`
+          note: `Phân công tài xế ${driverId}`
         }
       });
       await tx.auditLog.create({
@@ -941,64 +939,103 @@ export async function assignDriverToRental(rentalId: string, driverId: string, a
   return updated;
 }
 
-export async function resolveRentalDispute(
-  rentalId: string,
-  actorId: string,
-  input: {
-    note: string;
-    resolutions: {
-      chargeId: string;
-      status: "CONFIRMED" | "WAIVED" | "RESOLVED";
-      adjustedAmount?: number;
-      note?: string;
-    }[];
-  }
-) {
+export async function resolveRentalDispute(rentalId: string, actorId: string, input: Decision) {
   const settled = await prisma.$transaction(
     async (tx) => {
       await lockRentalForChange(tx, rentalId);
       const rental = await tx.rentalBooking.findUnique({ where: { id: rentalId } });
-      if (!rental || !["DISPUTED", "RETURN_INSPECTION"].includes(rental.status)) {
-        throw new ApiError(409, "RENTAL_NOT_DISPUTED", "Don thue khong o trang thai tranh chap");
+      if (!rental || rental.status !== "DISPUTED") {
+        throw new ApiError(409, "RENTAL_NOT_DISPUTED", "Đơn thuê không còn trong trạng thái tranh chấp.");
       }
       const taxSnap = (rental.taxSnapshot ?? {}) as { vatRate?: number };
       const vatRate = Number(taxSnap.vatRate ?? rental.vatRate ?? 0.1);
 
-      for (const item of input.resolutions) {
-        const charge = await tx.rentalExtraCharge.findFirst({
-          where: { id: item.chargeId, rentalId }
-        });
-        if (!charge) continue;
-        const newAmount = item.adjustedAmount ?? Number(charge.amount);
-        const newVat = charge.taxable ? Math.round(newAmount - newAmount / (1 + vatRate)) : 0;
+      const openCharges = await tx.rentalExtraCharge.findMany({
+        where: { rentalId, status: { in: ["PROPOSED", "DISPUTED"] } }
+      });
+      const decisions = decideCharges(openCharges, input);
+      if (rental.paymentMethod === "CASH" && !input.cashReceived)
+        throw new ApiError(422, "CASH_UNCONFIRMED", "Hãy xác nhận đã thực nhận đủ tiền mặt trước khi chốt.");
+      const evidence = await tx.auditLog.findMany({
+        where: { entityType: "RENTAL", entityId: rentalId, action: "RENTAL_DISPUTE_EVIDENCE" },
+        select: { metadata: true }
+      });
+      if (input.version !== evidence.length)
+        throw new ApiError(
+          409,
+          "DISPUTE_CHANGED",
+          "Hồ sơ vừa có phản hồi mới. Hãy tải lại và xem trước khi quyết định."
+        );
+      const roles = evidence.map((row) => (row.metadata as Prisma.JsonObject).role);
+      if (
+        ((rental.ownerId && !roles.includes("OWNER")) || (rental.driverId && !roles.includes("DRIVER"))) &&
+        !input.missingResponseReason
+      )
+        throw new ApiError(
+          422,
+          "DISPUTE_RESPONSE_MISSING",
+          "Chưa đủ phản hồi từ đối tác. Hãy chờ hoặc ghi rõ lý do xử lý khi thiếu phản hồi."
+        );
+      if (
+        (input.responsibility === "DRIVER" && !rental.driverId) ||
+        (input.responsibility === "OWNER" && !rental.ownerId)
+      )
+        throw new ApiError(422, "DISPUTE_PARTY_INVALID", "Bên chịu trách nhiệm không thuộc chuyến này.");
+      for (const item of decisions) {
+        const charge = openCharges.find((c) => c.id === item.chargeId)!;
         await tx.rentalExtraCharge.update({
-          where: { id: charge.id },
+          where: { id: item.chargeId },
           data: {
             status: item.status,
-            amount: newAmount,
-            vatAmount: newVat,
+            amount: item.amount,
+            vatAmount: charge.taxable ? Math.round(item.amount - item.amount / (1 + vatRate)) : 0,
             resolvedById: actorId,
-            resolutionNote: item.note ?? input.note
+            resolutionNote: item.note
           }
         });
       }
-
-      await tx.rentalExtraCharge.updateMany({
-        where: { rentalId, status: { in: ["PROPOSED", "DISPUTED"] } },
-        data: { status: "CONFIRMED", resolvedById: actorId, resolutionNote: input.note }
+      const result = await finalizeRentalSettlementTx(
+        tx,
+        rentalId,
+        actorId,
+        "Đã giải quyết tranh chấp. " + input.note.slice(0, 150)
+      );
+      const ledger = await tx.customerWalletTransaction.aggregate({
+        where: { rentalId, type: { in: ["CAPTURE", "RECEIVABLE"] } },
+        _sum: { availableDelta: true, platformReceivableDelta: true }
       });
-
+      await tx.supportTicket.updateMany({
+        where: { rentalId, ticketNo: { startsWith: "TK-DSP-" } },
+        data: { assignedToId: actorId, status: "RESOLVED", resolution: input.note }
+      });
       await tx.auditLog.create({
         data: {
           actorId,
           action: "RENTAL_DISPUTE_RESOLVED",
           entityType: "RENTAL",
           entityId: rentalId,
-          metadata: { note: input.note }
+          metadata: {
+            role: "ADMIN",
+            responsibility: input.responsibility,
+            version: input.version,
+            note: input.note,
+            missingResponseReason: input.missingResponseReason ?? null,
+            decisions,
+            settlement: {
+              method: result.paymentMethod,
+              cashReceived: result.paymentMethod === "CASH" && input.cashReceived === true,
+              extraCaptured: Math.max(0, -Number(ledger._sum.availableDelta ?? 0)),
+              receivable: Number(ledger._sum.platformReceivableDelta ?? 0),
+              held: Number(result.depositHeldAmount),
+              deducted: Number(result.depositDeductedAmount),
+              refundable: Number(result.depositRefundedAmount),
+              extras: Number(result.extraChargesTotal),
+              total: Number(result.finalTotal)
+            }
+          }
         }
       });
-
-      return finalizeRentalSettlementTx(tx, rentalId, actorId, `Admin phan xu tranh chap: ${input.note}`);
+      return result;
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
   );
@@ -1011,16 +1048,23 @@ export async function cancelRental(id: string, reason: string, actorId: string) 
   const updated = await prisma.$transaction(async (tx) => {
     await lockRentalForChange(tx, id);
     const rental = await tx.rentalBooking.findUnique({ where: { id } });
-    if (!rental) throw new ApiError(404, "RENTAL_NOT_FOUND", "Khong tim thay don thue");
+    if (!rental) throw new ApiError(404, "RENTAL_NOT_FOUND", "Không tìm thấy đơn thuê.");
     const nonCancellable: RentalStatus[] = [
+      "DISPUTED",
       "COMPLETED",
       "CANCELLED_BY_CUSTOMER",
       "CANCELLED_BY_OWNER",
       "CANCELLED_BY_SYSTEM",
       "EXPIRED"
     ];
+    if (await tx.rentalLeg.count({ where: { rentalId: id } }))
+      throw new ApiError(
+        409,
+        "LEGS_REQUIRE_SETTLEMENT",
+        "Đơn đã đổi xe giữa chuyến. Hãy lập biên bản trả xe để quyết toán các chặng."
+      );
     if (nonCancellable.includes(rental.status)) {
-      throw new ApiError(409, "RENTAL_INVALID_STATUS", "Khong the huy don o trang thai hien tai");
+      throw new ApiError(409, "RENTAL_INVALID_STATUS", "Không thể hủy đơn ở trạng thái hiện tại.");
     }
     const cancelled = await tx.rentalBooking.update({
       where: { id },
@@ -1139,7 +1183,7 @@ export async function createOperatingExpense(input: any, actorId: string) {
 export async function deleteOperatingExpense(id: string, actorId: string) {
   await prisma.$transaction(async (tx) => {
     const deleted = await tx.operatingExpense.deleteMany({ where: { id } });
-    if (!deleted.count) throw new ApiError(404, "EXPENSE_NOT_FOUND", "Khong tim thay chi phi");
+    if (!deleted.count) throw new ApiError(404, "EXPENSE_NOT_FOUND", "Không tìm thấy khoản chi phí.");
     await tx.auditLog.create({
       data: { actorId, action: "OPERATING_EXPENSE_DELETED", entityType: "OPERATING_EXPENSE", entityId: id }
     });

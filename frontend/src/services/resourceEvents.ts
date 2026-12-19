@@ -31,7 +31,7 @@ export function patchRentalLocation<T>(value: T | null, event: ResourceEvent): T
 
 export function rentalRoom(path: string): string | undefined {
   const id = path.split("?")[0].match(/^\/(?:admin\/|safety\/)?rentals\/([^/]+)/)?.[1];
-  return id && !["history", "estimate"].includes(id) ? id : undefined;
+  return id && !["history", "estimate", "fines"].includes(id) ? id : undefined;
 }
 
 export function affectsResource(path: string, event: ResourceEvent): boolean {
@@ -40,10 +40,20 @@ export function affectsResource(path: string, event: ResourceEvent): boolean {
   if (name === "reconnect") return true;
   if (name === "schedule.updated")
     return route.startsWith("/admin/operations/") || route.includes("/vehicles");
-  if (name === "data.changed") return route.startsWith("/admin/");
+  if (name === "data.changed")
+    return route.startsWith("/admin/") || (route.endsWith("/fines") && !!rentalRoom(path));
   if (name === "notification.created") return route.startsWith("/notifications");
+  if (name === "rental.fine.updated")
+    return (
+      route === "/rentals/fines" ||
+      route === "/admin/fines" ||
+      (!!rentalId &&
+        rentalRoom(path) === rentalId &&
+        (route.endsWith("/fines") || route.endsWith("/documents")))
+    );
   if (name === "rental.operations.updated" && route.startsWith("/notifications")) return true;
-  if (name === "support.ticket.updated") return route.includes("/support/");
+  if (name === "support.ticket.updated")
+    return route.includes("/support/") || Boolean(rentalId && rentalRoom(path) === rentalId);
   if (name === "safety.sos.created") return route.includes("/sos");
   if (name === "rental.message.created") return route.endsWith("/messages") && rentalRoom(path) === rentalId;
   if (name === "driver.location.updated")
@@ -53,6 +63,11 @@ export function affectsResource(path: string, event: ResourceEvent): boolean {
   if (name === "wallet.updated") return route.includes("/wallet") || route.includes("/withdrawals");
   if (name === "payment.updated")
     return route.includes("/wallet") || route.includes("/payments") || route.includes("/rentals");
+  if (
+    name === "rental.rating.updated" &&
+    ["/owners/me", "/drivers/me", "/drivers/available", "/auth/me"].includes(route)
+  )
+    return true;
   if (name.startsWith("rental.")) {
     const id = rentalRoom(path);
     if (id && rentalId && id !== rentalId) return false;

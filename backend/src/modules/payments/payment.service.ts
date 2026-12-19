@@ -1,3 +1,4 @@
+import { issueConfirmedContractTx } from "../rentals/rental-documents.service";
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import {
   Prisma,
@@ -151,6 +152,7 @@ export async function activateRentalAfterPaymentTx(tx: Prisma.TransactionClient,
       depositHeldAmount: Number(rental.securityDepositAmount)
     }
   });
+  if (nextStatus !== "PENDING_CONFIRMATION") await issueConfirmedContractTx(tx, rentalId);
   await tx.rentalStatusLog.create({
     data: {
       rentalId: rental.id,

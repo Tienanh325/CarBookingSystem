@@ -1,3 +1,4 @@
+import { requireCurrentDossier } from "../vehicles/vehicle-dossier";
 import { Prisma } from "@prisma/client";
 import { env } from "../../config/env";
 import { prisma } from "../../config/prisma";
@@ -220,6 +221,7 @@ export async function estimateRentalQuote(
   if (!vehicle || !vehicle.isActive || vehicle.registrationStatus !== "APPROVED") {
     throw new ApiError(404, "VEHICLE_NOT_FOUND", "Xe khong ton tai hoac chua san sang cho thue");
   }
+  if (vehicle.ownershipType === "PARTNER") await requireCurrentDossier(db, vehicle.id, input.returnAt);
   if (input.pickupMethod === "DELIVERY" && !vehicle.supportsDelivery) {
     throw new ApiError(422, "DELIVERY_UNSUPPORTED", "Xe nay chi ho tro nhan tai diem co dinh");
   }

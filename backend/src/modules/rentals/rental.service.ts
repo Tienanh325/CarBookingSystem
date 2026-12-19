@@ -1,3 +1,8 @@
+import { issueConfirmedContractTx } from "./rental-documents.service";
+import { queueRentalPdfs } from "./rental-pdf-queue";
+import { checkEnd, fuelRate, splitSettlement } from "./rental-legs";
+import { requireCurrentDossier } from "../vehicles/vehicle-dossier";
+import { inspectionPhotos, type InspectionUpload } from "../../integrations/evidence";
 import { lockRentalForChange } from "./rental-lock";
 import { vehicleConflicts, driverConflicts } from "../scheduling/schedule-conflicts";
 import { randomBytes } from "node:crypto";
@@ -14,7 +19,7 @@ import { env } from "../../config/env";
 import { prisma } from "../../config/prisma";
 import { emitAdmin, notifyRental } from "../../realtime/socket";
 import { ApiError } from "../../utils/api-error";
-import { resolvePointFromAddress } from "../../utils/geo";
+import { deliveryPoint } from "../../utils/geo";
 import type { RoleName } from "../../utils/roles";
 import { verifyCustomerSelfDriveKyc } from "../kyc/kyc.service";
 import { decoratePaymentWithVietQr } from "../payments/payment.service";
@@ -34,6 +39,22 @@ import { rentalStartPin, verifyRentalPin } from "./rental-pin";
 const contactSelect = { id: true, fullName: true, phone: true, avatarUrl: true } as const;
 
 export const rentalInclude = {
+  legs: {
+    orderBy: { sequence: "asc" },
+    select: {
+      sequence: true,
+      vehicleId: true,
+      vehicleLabel: true,
+      startAt: true,
+      endAt: true,
+      startKm: true,
+      endKm: true,
+      startFuel: true,
+      endFuel: true,
+      rentalAmount: true,
+      extraAmount: true
+    }
+  },
   customer: { select: contactSelect },
   vehicle: {
     include: {
@@ -52,7 +73,16 @@ export const rentalInclude = {
   },
   payments: { orderBy: { createdAt: "asc" } },
   invoice: true,
-  rating: true,
+  rating: {
+    select: {
+      id: true,
+      vehicleScore: true,
+      ownerScore: true,
+      driverScore: true,
+      comment: true,
+      createdAt: true
+    }
+  },
   inspections: {
     include: { photos: true, inspector: { select: contactSelect } },
     orderBy: { createdAt: "asc" }
@@ -64,9 +94,20 @@ export const rentalInclude = {
 
 type RentalWithPayments = Prisma.RentalBookingGetPayload<{ include: typeof rentalInclude }>;
 
+const customerCancellable: RentalStatus[] = [
+  "PENDING_PAYMENT",
+  "PENDING_CONFIRMATION",
+  "CONFIRMED",
+  "DRIVER_ASSIGNED",
+  "READY_FOR_HANDOVER"
+];
+
 function decorateRental(rental: RentalWithPayments, includePin = false) {
   return {
     ...rental,
+    ...(includePin && customerCancellable.includes(rental.status)
+      ? { cancellationFeePreview: cancellationFeeAmount(rental) }
+      : {}),
     payments: rental.payments.map(decoratePaymentWithVietQr),
     ...(includePin ? { startPin: rentalStartPin(rental.id) } : {})
   };
@@ -89,13 +130,14 @@ export async function assertVehicleAvailableTx(
     where: { id: vehicleId },
     data: { updatedAt: new Date() }
   });
+  if (lockedVehicle.ownershipType === "PARTNER") await requireCurrentDossier(tx, vehicleId, returnAt);
   bufferMinutes = lockedVehicle.bufferMinutes;
   const conflicts = await vehicleConflicts(tx, vehicleId, pickupAt, returnAt, bufferMinutes, {
     excludeRentalId
   });
   const block = conflicts.blocks[0];
   if (block) {
-    throw new ApiError(409, "VEHICLE_BLOCKED", "Xe dang co lich bao duong hoac lich ban trong khung gio nay");
+    throw new ApiError(409, "VEHICLE_BLOCKED", "Xe có lịch bảo dưỡng hoặc lịch bận trong khung giờ này.");
   }
 
   const conflict = conflicts.rentals[0];
@@ -103,7 +145,7 @@ export async function assertVehicleAvailableTx(
     throw new ApiError(
       409,
       "VEHICLE_SCHEDULE_CONFLICT",
-      `Xe da co lich dat (${conflict.bookingCode}) trong khoang thoi gian nay`
+      `Xe đã có đơn ${conflict.bookingCode} trong khung giờ này.`
     );
   }
 }
@@ -232,34 +274,16 @@ export async function createRental(
           ? Number(vehicle.owner?.commissionRate ?? env.platformCommissionRate)
           : 0;
 
-      const defaultLat = Number(vehicle?.pickupLat ?? 10.7769);
-      const defaultLng = Number(vehicle?.pickupLng ?? 106.7009);
-      const resolvedDeliveryCoords = normalizedDeliveryPoint
-        ? resolvePointFromAddress(normalizedDeliveryPoint.address, { lat: defaultLat, lng: defaultLng })
-        : { lat: defaultLat, lng: defaultLng };
+      const atDepot = vehicle && input.pickupMethod === "SELF_PICKUP" && input.rentalMode !== "DRIVER_ONLY";
       const pickupAddr =
-        (input.pickupMethod === "DELIVERY" || input.rentalMode === "DRIVER_ONLY") && normalizedDeliveryPoint
-          ? {
-              address: normalizedDeliveryPoint.address,
-              lat: normalizedDeliveryPoint.lat ?? resolvedDeliveryCoords.lat,
-              lng: normalizedDeliveryPoint.lng ?? resolvedDeliveryCoords.lng
-            }
-          : vehicle
-            ? {
-                address: vehicle.pickupAddress,
-                lat: Number(vehicle.pickupLat),
-                lng: Number(vehicle.pickupLng)
-              }
-            : { address: "TP. Hồ Chí Minh", lat: 10.7769, lng: 106.7009 };
-      const resolvedReturnCoords = normalizedReturnPoint
-        ? resolvePointFromAddress(normalizedReturnPoint.address, { lat: pickupAddr.lat, lng: pickupAddr.lng })
-        : { lat: pickupAddr.lat, lng: pickupAddr.lng };
+        atDepot && vehicle
+          ? { address: vehicle.pickupAddress, lat: Number(vehicle.pickupLat), lng: Number(vehicle.pickupLng) }
+          : normalizedDeliveryPoint
+            ? { address: normalizedDeliveryPoint.address, ...deliveryPoint(normalizedDeliveryPoint) }
+            : null;
+      if (!pickupAddr) throw new ApiError(422, "DELIVERY_ADDRESS_REQUIRED", "Vui lòng chọn điểm nhận xe.");
       const returnAddr = normalizedReturnPoint
-        ? {
-            address: normalizedReturnPoint.address,
-            lat: normalizedReturnPoint.lat ?? resolvedReturnCoords.lat,
-            lng: normalizedReturnPoint.lng ?? resolvedReturnCoords.lng
-          }
+        ? { address: normalizedReturnPoint.address, ...deliveryPoint(normalizedReturnPoint) }
         : pickupAddr;
 
       const booking = await tx.rentalBooking.create({
@@ -360,6 +384,7 @@ export async function createRental(
         method: input.paymentMethod
       });
 
+      if (booking.confirmedAt) await issueConfirmedContractTx(tx, booking.id);
       return tx.rentalBooking.findUniqueOrThrow({ where: { id: booking.id }, include: rentalInclude });
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted }
@@ -402,6 +427,24 @@ export async function rentalHistory(
       const items = await tx.rentalBooking.findMany({
         where,
         include: {
+          extraCharges: {
+            where: { status: "DISPUTED" },
+            select: { id: true, description: true, amount: true, status: true }
+          },
+          statusLogs: {
+            where: { OR: [{ toStatus: "DISPUTED" }, { fromStatus: "DISPUTED" }] },
+            select: { id: true, fromStatus: true, toStatus: true, createdAt: true }
+          },
+          rating: {
+            select: {
+              id: true,
+              ...(where.ownerId
+                ? { ownerScore: true, ownerComment: true, vehicleScore: true, comment: true }
+                : where.driverId
+                  ? { driverScore: true, driverComment: true }
+                  : {})
+            }
+          },
           vehicle: { include: { vehicleType: true, images: { take: 1, orderBy: { sortOrder: "asc" } } } }
         },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -419,9 +462,35 @@ export async function listRentals(userId: string, roles: RoleName[], scope?: Ren
   const items = await prisma.rentalBooking.findMany({
     where,
     include: rentalInclude,
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: 100
   });
+  // Keep older trips requiring action accessible even after 100 more recent orders.
+  if (items.length === 100) {
+    const outstanding = await prisma.rentalBooking.findMany({
+      where: {
+        ...where,
+        id: { notIn: items.map((item) => item.id) },
+        OR: [
+          {
+            status: {
+              notIn: [
+                "COMPLETED",
+                "EXPIRED",
+                "CANCELLED_BY_CUSTOMER",
+                "CANCELLED_BY_SYSTEM",
+                "CANCELLED_BY_OWNER"
+              ]
+            }
+          },
+          { extensions: { some: { status: "PENDING" } } }
+        ]
+      },
+      include: rentalInclude,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }]
+    });
+    items.push(...outstanding);
+  }
   return items.map((item) => decorateRental(item, item.customerId === userId));
 }
 
@@ -434,7 +503,21 @@ export async function getRentalById(id: string, userId: string, roles: RoleName[
   if (!isStaff && !isParticipant) {
     throw new ApiError(403, "RENTAL_ACCESS_DENIED", "Khong co quyen xem don thue");
   }
-  return decorateRental(rental, rental.customerId === userId);
+  const result = decorateRental(rental, rental.customerId === userId);
+  if (rental.rating && (rental.customerId === userId || isStaff)) {
+    const [notes, feedback] = await Promise.all([
+      prisma.rating.findUnique({
+        where: { id: rental.rating.id },
+        select: { ownerComment: true, driverComment: true }
+      }),
+      prisma.supportTicket.findUnique({
+        where: { ticketNo: "DG-" + rental.rating.id },
+        select: { ticketNo: true, status: true, resolution: true }
+      })
+    ]);
+    return { ...result, rating: { ...rental.rating, ...notes, feedback } };
+  }
+  return result;
 }
 
 export async function submitCheckIn(
@@ -446,7 +529,7 @@ export async function submitCheckIn(
     fuelLevelPct: number;
     conditionNotes?: string;
     pin?: string;
-    photos: { angle: string; fileUrl: string }[];
+    photos: InspectionUpload[];
   }
 ) {
   const result = await prisma.$transaction(async (tx) => {
@@ -466,7 +549,7 @@ export async function submitCheckIn(
       throw new ApiError(403, "RENTAL_ACCESS_DENIED", "Khong phai tai xe duoc gan cho don nay");
     }
     if (input.pin && !verifyRentalPin(rentalId, input.pin)) {
-      throw new ApiError(422, "RENTAL_PIN_INVALID", "Ma PIN ban giao xe khong dung");
+      throw new ApiError(422, "RENTAL_PIN_INVALID", "Mã bàn giao xe không đúng.");
     }
     if (rental.rentalMode === "SELF_DRIVE" && rental.vehicle) {
       await verifyCustomerSelfDriveKyc(
@@ -477,12 +560,17 @@ export async function submitCheckIn(
       );
     }
 
+    if (rental.vehicleId) await requireCurrentDossier(tx, rental.vehicleId, rental.returnAt);
+    const photos = inspectionPhotos(rentalId, actorUserId, "CHECK_IN", input.photos);
     const immediateStart = Boolean(input.pin);
     const nextStatus: RentalStatus = immediateStart ? "IN_RENTAL" : "READY_FOR_HANDOVER";
 
     const existing = await tx.rentalInspection.findUnique({
-      where: { rentalId_type: { rentalId, type: "CHECK_IN" } }
+      where: { rentalId_type: { rentalId, type: "CHECK_IN" } },
+      include: { photos: true }
     });
+    if (existing?.photos.some((p) => p.objectKey?.startsWith("rentals/" + rentalId + "/CHECK_IN/")))
+      throw new ApiError(409, "CHECK_IN_EXISTS", "Biên bản đã gửi. Vui lòng chờ khách xác nhận.");
     if (existing) {
       await tx.rentalInspectionPhoto.deleteMany({ where: { inspectionId: existing.id } });
       await tx.rentalInspection.update({
@@ -493,7 +581,7 @@ export async function submitCheckIn(
           fuelLevelPct: input.fuelLevelPct,
           conditionNotes: input.conditionNotes,
           customerConfirmedAt: immediateStart ? new Date() : null,
-          photos: { create: input.photos }
+          photos: { create: photos }
         }
       });
     } else {
@@ -506,7 +594,7 @@ export async function submitCheckIn(
           fuelLevelPct: input.fuelLevelPct,
           conditionNotes: input.conditionNotes,
           customerConfirmedAt: immediateStart ? new Date() : null,
-          photos: { create: input.photos }
+          photos: { create: photos }
         }
       });
     }
@@ -518,6 +606,7 @@ export async function submitCheckIn(
         ...(immediateStart ? { actualStartAt: new Date() } : {})
       }
     });
+    await queueRentalPdfs(tx, rentalId, "handover", "bundle");
     if (immediateStart && rental.driverId) {
       await tx.driverProfile.update({
         where: { id: rental.driverId },
@@ -531,8 +620,8 @@ export async function submitCheckIn(
         toStatus: nextStatus,
         changedById: actorUserId,
         note: immediateStart
-          ? "Check-in & xac nhan PIN thanh cong"
-          : "Da lap bien ban Check-in, cho khach xac nhan"
+          ? "Đã giao xe và xác nhận mã bàn giao"
+          : "Đã lập biên bản, chờ khách xác nhận mã bàn giao"
       }
     });
     return tx.rentalBooking.findUniqueOrThrow({ where: { id: rentalId }, include: rentalInclude });
@@ -543,19 +632,18 @@ export async function submitCheckIn(
 }
 
 export async function customerConfirmCheckIn(rentalId: string, customerId: string, pin?: string) {
-  if (pin && !verifyRentalPin(rentalId, pin)) {
-    throw new ApiError(422, "RENTAL_PIN_INVALID", "Ma PIN xac nhan khong dung");
-  }
   const result = await prisma.$transaction(async (tx) => {
     await lockRentalForChange(tx, rentalId, customerId);
     const rental = await tx.rentalBooking.findFirst({
       where: { id: rentalId, customerId },
       include: {
-        inspections: { where: { type: "CHECK_IN" } },
+        inspections: { where: { type: "CHECK_IN" }, include: { photos: true } },
         vehicle: { include: { vehicleType: true } }
       }
     });
     if (!rental) throw new ApiError(404, "RENTAL_NOT_FOUND", "Khong tim thay don thue");
+    if (!pin || !verifyRentalPin(rentalId, pin))
+      throw new ApiError(422, "RENTAL_PIN_INVALID", "Mã bàn giao không đúng.");
     if (rental.status !== "READY_FOR_HANDOVER" || !rental.inspections.length) {
       throw new ApiError(409, "CHECK_IN_NOT_READY", "Chua co bien ban Check-in hop le de xac nhan");
     }
@@ -567,6 +655,17 @@ export async function customerConfirmCheckIn(rentalId: string, customerId: strin
         tx
       );
     }
+    if (rental.vehicleId) await requireCurrentDossier(tx, rental.vehicleId, rental.returnAt);
+    if (
+      !rental.inspections[0].photos.some((photo) =>
+        photo.objectKey?.startsWith("rentals/" + rentalId + "/CHECK_IN/")
+      )
+    )
+      throw new ApiError(
+        409,
+        "PHOTOS_REQUIRED",
+        "Biên bản chưa có ảnh hợp lệ. Hãy yêu cầu bên giao xe lập lại biên bản."
+      );
     await tx.rentalInspection.update({
       where: { id: rental.inspections[0].id },
       data: { customerConfirmedAt: new Date() }
@@ -575,6 +674,7 @@ export async function customerConfirmCheckIn(rentalId: string, customerId: strin
       where: { id: rentalId },
       data: { status: "IN_RENTAL", actualStartAt: new Date() }
     });
+    await queueRentalPdfs(tx, rentalId, "handover", "bundle");
     if (rental.driverId) {
       await tx.driverProfile.update({
         where: { id: rental.driverId },
@@ -587,7 +687,7 @@ export async function customerConfirmCheckIn(rentalId: string, customerId: strin
         fromStatus: "READY_FOR_HANDOVER",
         toStatus: "IN_RENTAL",
         changedById: customerId,
-        note: "Khach hang xac nhan bien ban nhan xe"
+        note: "Khách đã xác nhận biên bản nhận xe bằng mã bàn giao"
       }
     });
     return tx.rentalBooking.findUniqueOrThrow({ where: { id: rentalId }, include: rentalInclude });
@@ -612,8 +712,9 @@ export async function submitCheckOut(
     odometerKm: number;
     fuelLevelPct: number;
     actualReturnAt?: Date;
+    legSequence?: number;
     conditionNotes?: string;
-    photos: { angle: string; fileUrl: string }[];
+    photos: InspectionUpload[];
     extraCharges: {
       category: ExtraChargeCategory;
       description: string;
@@ -639,7 +740,7 @@ export async function submitCheckOut(
     });
     if (!rental) throw new ApiError(404, "RENTAL_NOT_FOUND", "Khong tim thay don thue xe");
     if (!["IN_RENTAL", "OVERDUE"].includes(rental.status)) {
-      throw new ApiError(409, "RENTAL_INVALID_STATUS", "Chi co the Check-out khi don dang thue");
+      throw new ApiError(409, "RENTAL_INVALID_STATUS", "Chỉ có thể lập biên bản trả xe khi đơn đang thuê.");
     }
     if (actorRole === "OWNER" && rental.owner?.userId !== actorUserId) {
       throw new ApiError(403, "RENTAL_ACCESS_DENIED", "Khong phai chu xe cua don nay");
@@ -649,8 +750,41 @@ export async function submitCheckOut(
     }
 
     const checkIn = rental.inspections[0];
-    if (checkIn && input.odometerKm < checkIn.odometerKm) {
-      throw new ApiError(422, "ODOMETER_INVALID", "So ODO tra xe khong the nho hon luc nhan xe");
+    const legs = await tx.rentalLeg.findMany({ where: { rentalId }, orderBy: { sequence: "asc" } });
+    const current = legs.at(-1);
+    if (input.legSequence !== current?.sequence)
+      throw new ApiError(
+        409,
+        "LEG_CHANGED",
+        "Xe đang sử dụng đã thay đổi. Vui lòng mở lại đơn trước khi lập biên bản trả xe."
+      );
+    const photos = inspectionPhotos(
+      rentalId,
+      actorUserId + (current ? "/leg-" + current.sequence : ""),
+      "CHECK_OUT",
+      input.photos
+    );
+    if (current) {
+      if (
+        !rental.vehicle ||
+        current.vehicleId !== rental.vehicle.id ||
+        current.endAt ||
+        actualReturnAt.getTime() > Date.now() + 60000
+      )
+        throw new ApiError(409, "LEG_STALE", "Hãy kiểm tra lại xe đang sử dụng và thời điểm trả thực tế.");
+      checkEnd(current.startAt, current.startKm, actualReturnAt, input.odometerKm);
+      legs[legs.length - 1] = await tx.rentalLeg.update({
+        where: { id: current.id },
+        data: {
+          endAt: actualReturnAt,
+          endKm: input.odometerKm,
+          endFuel: input.fuelLevelPct,
+          fuelUnitPrice: await fuelRate(tx, rental.vehicle)
+        }
+      });
+    }
+    if (!current && checkIn && input.odometerKm < checkIn.odometerKm) {
+      throw new ApiError(422, "ODOMETER_INVALID", "Số km khi trả xe không thể nhỏ hơn lúc nhận xe.");
     }
 
     const snapshot = (rental.pricingSnapshot ?? {}) as {
@@ -675,29 +809,45 @@ export async function submitCheckOut(
     );
 
     if (rental.vehicle && checkIn && snapshot.dailyKmLimit) {
-      const drivenKm = input.odometerKm - checkIn.odometerKm;
+      const drivenKm = current
+        ? legs.reduce((sum, l) => sum + l.endKm! - l.startKm, 0)
+        : input.odometerKm - checkIn.odometerKm;
       const allowedKm = snapshot.dailyKmLimit * billableDays;
       const overKm = Math.max(0, drivenKm - allowedKm);
       if (overKm > 0) {
         const unitPrice = Number(snapshot.overageFeePerKm ?? rental.vehicle.overageFeePerKm);
-        const amount = Math.round(overKm * unitPrice);
-        const vatAmount = Math.round(amount - amount / (1 + vatRate));
-        proposedCharges.push({
-          rentalId,
-          category: "OVERAGE_KM",
-          description: `Vượt giới hạn ${overKm} km (đã đi ${drivenKm}/${allowedKm} km)`,
-          quantity: overKm,
-          unitPrice,
-          amount,
-          taxable: true,
-          vatAmount,
-          beneficiary: ownerBeneficiary,
-          status: "PROPOSED",
-          proposedById: actorUserId
-        });
+        let remaining = allowedKm;
+        const portions = current
+          ? legs.map((leg) => {
+              const distance = leg.endKm! - leg.startKm;
+              const excess = Math.max(0, distance - remaining);
+              remaining = Math.max(0, remaining - distance);
+              return { sequence: leg.sequence, km: excess };
+            })
+          : [{ sequence: undefined, km: overKm }];
+        for (const { sequence, km } of portions) {
+          if (!km) continue;
+          const amount = Math.round(km * unitPrice);
+          const vatAmount = Math.round(amount - amount / (1 + vatRate));
+          proposedCharges.push({
+            rentalId,
+            category: "OVERAGE_KM",
+            legSequence: sequence,
+            description:
+              (sequence ? "Chặng " + sequence + " · " : "") +
+              `Vượt giới hạn ${km} km (đã đi ${drivenKm}/${allowedKm} km)`,
+            quantity: km,
+            unitPrice,
+            amount,
+            taxable: true,
+            vatAmount,
+            beneficiary: ownerBeneficiary,
+            status: "PROPOSED",
+            proposedById: actorUserId
+          });
+        }
       }
     }
-
     const graceMs = (snapshot.lateGraceMinutes ?? env.lateReturnGraceMinutes) * 60_000;
     const lateMs = actualReturnAt.getTime() - (rental.returnAt.getTime() + graceMs);
     if (lateMs > 0) {
@@ -720,7 +870,34 @@ export async function submitCheckOut(
       });
     }
 
-    if (rental.vehicle && checkIn && input.fuelLevelPct < checkIn.fuelLevelPct) {
+    for (const leg of legs) {
+      const shortage = leg.startFuel - leg.endFuel!;
+      if (shortage <= 0) continue;
+      const unitPrice = Number(leg.fuelUnitPrice);
+      const amount = Math.round(unitPrice * shortage);
+      proposedCharges.push({
+        rentalId,
+        legSequence: leg.sequence,
+        category: "FUEL_SHORTAGE",
+        description:
+          "Chặng " +
+          leg.sequence +
+          " · " +
+          leg.vehicleLabel.slice(0, 300) +
+          " · Thiếu " +
+          shortage +
+          "% nhiên liệu hoặc pin",
+        quantity: shortage,
+        unitPrice,
+        amount,
+        taxable: true,
+        vatAmount: Math.round(amount - amount / (1 + vatRate)),
+        beneficiary: ownerBeneficiary,
+        status: "PROPOSED",
+        proposedById: actorUserId
+      });
+    }
+    if (!current && rental.vehicle && checkIn && input.fuelLevelPct < checkIn.fuelLevelPct) {
       const missingPct = checkIn.fuelLevelPct - input.fuelLevelPct;
       const fuelPrice = await tx.fuelPrice.findFirst({
         where: { fuelType: rental.vehicle.fuelType, isActive: true }
@@ -752,6 +929,14 @@ export async function submitCheckOut(
     }
 
     for (const item of input.extraCharges) {
+      if (current && ["FUEL_SHORTAGE", "OVERAGE_KM", "LATE_RETURN"].includes(item.category))
+        throw new ApiError(
+          422,
+          "LEG_AUTO_FEE",
+          "Nhiên liệu, vượt km và trả muộn được tính tự động cho đơn đổi xe."
+        );
+      if (item.category === "DAMAGE_FEE" && !rental.vehicle)
+        throw new ApiError(422, "DAMAGE_VEHICLE_REQUIRED", "Chỉ lập phí hư hỏng cho xe thuê của hệ thống.");
       const amount = Math.round(item.quantity * item.unitPrice);
       if (amount <= 0) continue;
       const taxable = item.taxable ?? item.category !== "TOLL_AND_FINE";
@@ -766,12 +951,14 @@ export async function submitCheckOut(
         taxable,
         vatAmount,
         beneficiary:
-          item.beneficiary ??
-          (rental.vehicle
+          item.category === "DAMAGE_FEE" && rental.vehicle
             ? defaultBeneficiary(item.category, rental.vehicle.ownershipType)
-            : item.category === "TOLL_AND_FINE"
-              ? "THIRD_PARTY"
-              : "DRIVER"),
+            : (item.beneficiary ??
+              (rental.vehicle
+                ? defaultBeneficiary(item.category, rental.vehicle.ownershipType)
+                : item.category === "TOLL_AND_FINE"
+                  ? "THIRD_PARTY"
+                  : "DRIVER")),
         status: "PROPOSED",
         evidenceUrls: item.evidenceUrls,
         proposedById: actorUserId
@@ -790,7 +977,7 @@ export async function submitCheckOut(
           odometerKm: input.odometerKm,
           fuelLevelPct: input.fuelLevelPct,
           conditionNotes: input.conditionNotes,
-          photos: { create: input.photos }
+          photos: { create: photos }
         }
       });
     } else {
@@ -802,11 +989,16 @@ export async function submitCheckOut(
           odometerKm: input.odometerKm,
           fuelLevelPct: input.fuelLevelPct,
           conditionNotes: input.conditionNotes,
-          photos: { create: input.photos }
+          photos: { create: photos }
         }
       });
     }
 
+    await queueRentalPdfs(tx, rentalId, "return", "bundle");
+    await tx.rentalOperation.updateMany({
+      where: { rentalId, kind: "VEHICLE_CHANGE", status: "PENDING" },
+      data: { status: "EXPIRED", resolvedAt: new Date(), resolution: "Đã lập biên bản trả xe." }
+    });
     await tx.rentalExtraCharge.deleteMany({ where: { rentalId, status: "PROPOSED" } });
     if (proposedCharges.length) {
       await tx.rentalExtraCharge.createMany({ data: proposedCharges });
@@ -825,7 +1017,7 @@ export async function submitCheckOut(
         fromStatus: rental.status,
         toStatus: "RETURN_INSPECTION",
         changedById: actorUserId,
-        note: `Lap bien ban Check-out (${proposedCharges.length} khoan phat sinh)`
+        note: `Lập biên bản trả xe (${proposedCharges.length} khoản phát sinh)`
       }
     });
     return tx.rentalBooking.findUniqueOrThrow({ where: { id: rentalId }, include: rentalInclude });
@@ -895,11 +1087,52 @@ export async function finalizeRentalSettlementTx(
     }))
   });
 
+  const legs = await tx.rentalLeg.findMany({ where: { rentalId }, orderBy: { sequence: "asc" } });
+  const split = legs.length
+    ? splitSettlement(
+        legs,
+        {
+          base: Number(rental.estimatedRentalTotal),
+          revenue: settlement.platformNetRevenue,
+          subsidy: Number(rental.promoPlatformCost),
+          total: settlement.finalTotal
+        },
+        activeCharges
+      )
+    : [];
+  for (const part of split) {
+    const { rentalAmount, extraAmount, revenue, subsidy } = part;
+    await tx.rentalLeg.update({
+      where: { rentalId_sequence: { rentalId, sequence: part.sequence } },
+      data: { rentalAmount, extraAmount, revenue, subsidy }
+    });
+  }
+  const breakdown = {
+    ...settlement,
+    ...(split.length
+      ? {
+          legs: split.map((l) => ({
+            sequence: l.sequence,
+            vehicleId: l.vehicleId,
+            vehicleLabel: l.vehicleLabel,
+            startAt: l.startAt,
+            endAt: l.endAt,
+            distance: l.distance,
+            rentalAmount: l.rentalAmount,
+            extraAmount: l.extraAmount
+          }))
+        }
+      : {})
+  };
   await reconcileCompletedRentalSettlement(tx, {
     rentalId,
     customerId: rental.customerId,
     finalTotal: settlement.finalTotal,
     depositRefundedAmount: settlement.depositRefundedAmount,
+    dispute:
+      rental.status === "DISPUTED"
+        ? { method: rental.paymentMethod, held: Number(rental.depositHeldAmount) }
+        : undefined,
     actorId
   });
 
@@ -1010,17 +1243,17 @@ export async function finalizeRentalSettlementTx(
       withholdingTaxAmount: settlement.withholdingTaxAmount,
       fareBreakdown: {
         ...(rental.fareBreakdown as Record<string, unknown> | null),
-        ...settlement
+        ...breakdown
       }
     }
   });
   if (rental.vehicleId) {
-    await tx.vehicle.update({
-      where: { id: rental.vehicleId },
+    await tx.vehicle.updateMany({
+      where: { id: { in: legs.length ? legs.map((l) => l.vehicleId) : [rental.vehicleId] } },
       data: { totalRentals: { increment: 1 } }
     });
   }
-  if (rental.inspections[0]) {
+  if (rental.inspections[0] && prevStatus === "RETURN_INSPECTION" && rental.customerId === actorId) {
     await tx.rentalInspection.update({
       where: { id: rental.inspections[0].id },
       data: { customerConfirmedAt: completedAt }
@@ -1050,7 +1283,7 @@ export async function finalizeRentalSettlementTx(
       depositDeducted: settlement.depositDeductedAmount,
       depositRefunded: settlement.depositRefundedAmount,
       total: settlement.finalTotal,
-      fareBreakdown: settlement
+      fareBreakdown: breakdown
     },
     update: {
       extraTaxableAmount: settlement.extraTaxableTotal,
@@ -1059,10 +1292,12 @@ export async function finalizeRentalSettlementTx(
       depositDeducted: settlement.depositDeductedAmount,
       depositRefunded: settlement.depositRefundedAmount,
       total: settlement.finalTotal,
-      fareBreakdown: settlement
+      fareBreakdown: breakdown
     }
   });
 
+  if (rental.inspections.length) await queueRentalPdfs(tx, rentalId, "return");
+  await queueRentalPdfs(tx, rentalId, "invoice", "bundle");
   return tx.rentalBooking.findUniqueOrThrow({ where: { id: rentalId }, include: rentalInclude });
 }
 
@@ -1099,10 +1334,10 @@ export async function customerDisputeReturn(
       throw new ApiError(
         409,
         "RENTAL_INVALID_STATUS",
-        "Chi co the khieu nai khi don dang cho xac nhan tra xe"
+        "Chỉ có thể khiếu nại khi đơn đang chờ xác nhận trả xe."
       );
     }
-    await tx.rentalExtraCharge.updateMany({
+    const changed = await tx.rentalExtraCharge.updateMany({
       where: {
         rentalId,
         status: "PROPOSED",
@@ -1110,14 +1345,26 @@ export async function customerDisputeReturn(
       },
       data: { status: "DISPUTED" }
     });
+    if (input.chargeIds && changed.count !== input.chargeIds.length)
+      throw new ApiError(409, "DISPUTE_CHARGES_INVALID", "Khoản phí bị trùng hoặc không thuộc đơn này.");
+    await tx.auditLog.create({
+      data: {
+        actorId: customerId,
+        entityType: "RENTAL",
+        entityId: rentalId,
+        action: "RENTAL_DISPUTE_OPENED",
+        metadata: { role: "CUSTOMER", note: input.reason, chargeIds: input.chargeIds ?? null }
+      }
+    });
     await tx.rentalBooking.update({ where: { id: rentalId }, data: { status: "DISPUTED" } });
+    await queueRentalPdfs(tx, rentalId, "bundle");
     await tx.rentalStatusLog.create({
       data: {
         rentalId,
         fromStatus: "RETURN_INSPECTION",
         toStatus: "DISPUTED",
         changedById: customerId,
-        note: input.reason
+        note: input.reason.slice(0, 180)
       }
     });
     await tx.supportTicket.create({
@@ -1126,7 +1373,8 @@ export async function customerDisputeReturn(
         rentalId,
         customerId,
         ownerId: rental.ownerId,
-        subject: `Tranh chấp chi phí Check-out đơn ${rental.bookingCode}`,
+        driverId: rental.driverId,
+        subject: `Tranh chấp chi phí trả xe đơn ${rental.bookingCode}`,
         description: input.reason,
         priority: "HIGH"
       }
@@ -1164,6 +1412,14 @@ export async function applyRentalExtensionTx(
   if (!changed.count) {
     throw new ApiError(409, "EXTENSION_STALE", "Don thue da thay doi. Vui long gui yeu cau gia han moi");
   }
+  await tx.rentalOperation.updateMany({
+    where: { rentalId: rental.id, kind: "VEHICLE_CHANGE", status: "PENDING" },
+    data: {
+      status: "EXPIRED",
+      resolution: "Giờ trả đã thay đổi sau khi gia hạn. Cần kiểm tra lại lịch xe.",
+      resolvedAt: new Date()
+    }
+  });
   if (rental.paymentMethod === "WALLET") {
     const amount = Number(extension.totalAmount);
     await holdCustomerWallet(tx, {
@@ -1186,6 +1442,7 @@ export async function applyRentalExtensionTx(
       }
     });
   }
+  await queueRentalPdfs(tx, rental.id, "bundle");
   await tx.rentalStatusLog.create({
     data: {
       rentalId: rental.id,
@@ -1205,6 +1462,7 @@ export async function quoteExtension(rentalId: string, customerId: string, newRe
   }
   if (newReturnAt <= rental.returnAt)
     throw new ApiError(422, "EXTENSION_TIME_INVALID", "Thoi gian gia han phai sau thoi gian tra cu");
+  if (rental.vehicleId) await requireCurrentDossier(prisma, rental.vehicleId, newReturnAt);
   return {
     rentalId,
     newReturnAt,
@@ -1325,23 +1583,28 @@ function cancellationFeeAmount(rental: {
   return Math.round(deposit);
 }
 
-export async function cancelRentalByCustomer(rentalId: string, customerId: string, reason: string) {
+export async function cancelRentalByCustomer(
+  rentalId: string,
+  customerId: string,
+  reason: string,
+  expectedFee?: number
+) {
   const cancelled = await prisma.$transaction(async (tx) => {
     await lockRentalForChange(tx, rentalId, customerId);
     const rental = await tx.rentalBooking.findFirst({ where: { id: rentalId, customerId } });
     if (!rental) throw new ApiError(404, "RENTAL_NOT_FOUND", "Khong tim thay don thue");
-    const cancellable: RentalStatus[] = [
-      "PENDING_PAYMENT",
-      "PENDING_CONFIRMATION",
-      "CONFIRMED",
-      "DRIVER_ASSIGNED",
-      "READY_FOR_HANDOVER"
-    ];
-    if (!cancellable.includes(rental.status)) {
+    if (!customerCancellable.includes(rental.status)) {
       throw new ApiError(409, "RENTAL_INVALID_STATUS", "Khong the huy don o trang thai hien tai");
     }
 
     const cancellationFee = cancellationFeeAmount(rental);
+    if (expectedFee !== undefined && cancellationFee !== expectedFee) {
+      throw new ApiError(
+        409,
+        "CANCELLATION_FEE_CHANGED",
+        "Phí hủy đã thay đổi. Vui lòng xem lại mức phí trước khi xác nhận."
+      );
+    }
     await tx.rentalBooking.update({
       where: { id: rentalId },
       data: {
@@ -1367,6 +1630,7 @@ export async function cancelRentalByCustomer(rentalId: string, customerId: strin
     });
     await tx.promotionUsage.deleteMany({ where: { rentalId } });
     await settleCancelledRentalPayment(tx, rentalId, cancellationFee, customerId);
+    await queueRentalPdfs(tx, rentalId, "bundle");
     return tx.rentalBooking.findUniqueOrThrow({ where: { id: rentalId }, include: rentalInclude });
   });
 
@@ -1381,60 +1645,4 @@ export async function getRentalInvoice(rentalId: string, userId: string, roles: 
   return invoice;
 }
 
-export async function rateRental(
-  rentalId: string,
-  customerId: string,
-  input: { vehicleScore: number; serviceScore: number; comment?: string }
-) {
-  const rental = await prisma.rentalBooking.findFirst({
-    where: { id: rentalId, customerId, status: "COMPLETED" },
-    include: { owner: true, driver: true }
-  });
-  if (!rental) throw new ApiError(409, "RENTAL_NOT_COMPLETED", "Chi danh gia don thue da hoan thanh");
-  const targetUserId = rental.driver?.userId ?? rental.owner?.userId ?? null;
-
-  return prisma.$transaction(async (tx) => {
-    const rating = await tx.rating.create({
-      data: {
-        rentalId,
-        vehicleId: rental.vehicleId ?? null,
-        fromUserId: customerId,
-        toUserId: targetUserId,
-        vehicleScore: input.vehicleScore,
-        serviceScore: input.serviceScore,
-        comment: input.comment
-      }
-    });
-    if (rental.vehicleId) {
-      const vehicleAgg = await tx.rating.aggregate({
-        where: { vehicleId: rental.vehicleId },
-        _avg: { vehicleScore: true }
-      });
-      await tx.vehicle.update({
-        where: { id: rental.vehicleId },
-        data: { ratingAvg: vehicleAgg._avg.vehicleScore ?? 5 }
-      });
-    }
-    if (rental.ownerId && rental.owner) {
-      const ownerAgg = await tx.rating.aggregate({
-        where: { toUserId: rental.owner.userId },
-        _avg: { serviceScore: true }
-      });
-      await tx.ownerProfile.update({
-        where: { id: rental.ownerId },
-        data: { ratingAvg: ownerAgg._avg.serviceScore ?? 5 }
-      });
-    }
-    if (rental.driverId && rental.driver) {
-      const driverAgg = await tx.rating.aggregate({
-        where: { toUserId: rental.driver.userId },
-        _avg: { serviceScore: true }
-      });
-      await tx.driverProfile.update({
-        where: { id: rental.driverId },
-        data: { ratingAvg: driverAgg._avg.serviceScore ?? 5 }
-      });
-    }
-    return rating;
-  });
-}
+export { rateRental } from "./rental-rating";

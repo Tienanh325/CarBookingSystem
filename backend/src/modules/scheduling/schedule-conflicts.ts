@@ -15,7 +15,7 @@ export async function vehicleConflicts(
   options: { kind?: "RENTAL" | "BLOCK"; excludeRentalId?: string; excludeBlockId?: string } = {}
 ) {
   const buffer = bufferMinutes * 60000;
-  const rentals = await tx.rentalBooking.findMany({
+  const bookings = await tx.rentalBooking.findMany({
     where: {
       vehicleId,
       ...activeRentalLockWhere(),
@@ -23,9 +23,35 @@ export async function vehicleConflicts(
       pickupAt: { lt: new Date(endAt.getTime() + buffer) },
       returnAt: { gt: new Date(startAt.getTime() - buffer) }
     },
-    select: { id: true, bookingCode: true, pickupAt: true, returnAt: true },
+    select: {
+      id: true,
+      bookingCode: true,
+      pickupAt: true,
+      returnAt: true,
+      legs: { select: { startAt: true }, orderBy: { sequence: "desc" }, take: 1 }
+    },
     orderBy: [{ pickupAt: "asc" }, { id: "asc" }]
   });
+  const rentals = bookings
+    .map(({ legs, ...booking }) => ({ ...booking, pickupAt: legs[0]?.startAt ?? booking.pickupAt }))
+    .filter((row) => row.pickupAt.getTime() < endAt.getTime() + buffer);
+  const history = await tx.rentalLeg.findMany({
+    where: {
+      vehicleId,
+      startAt: { lt: new Date(endAt.getTime() + buffer) },
+      endAt: { gt: new Date(startAt.getTime() - buffer) },
+      ...(options.excludeRentalId ? { rentalId: { not: options.excludeRentalId } } : {})
+    },
+    select: { rentalId: true, startAt: true, endAt: true, rental: { select: { bookingCode: true } } }
+  });
+  for (const leg of history)
+    if (!rentals.some((r) => r.id === leg.rentalId))
+      rentals.push({
+        id: leg.rentalId,
+        bookingCode: leg.rental.bookingCode,
+        pickupAt: leg.startAt,
+        returnAt: leg.endAt!
+      });
   const blockBuffer = options.kind === "BLOCK" ? 0 : buffer;
   const blocks = await tx.vehicleAvailabilityBlock.findMany({
     where: {

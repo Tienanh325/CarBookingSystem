@@ -1,6 +1,13 @@
-import { RentalDocuments } from "../components/RentalDocuments";
+import { DisputePanel, hasDispute } from "../components/DisputePanel";
+import { ratingText } from "../types";
+import { InspectionFields, readPhotos, DamageClaim, readDamageClaim } from "../components/Evidence";
+import { currentPosition } from "../services/currentPosition";
+import { PortalDock } from "../components/PortalDock";
+import { currentTrips } from "../services/tripPriority";
+import { House, CalendarDays, ClipboardList, Wallet, BadgeCheck } from "lucide-react";
+
 import { RentalHistory, WalletHistory } from "../components/HistoryPanels";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { DriverAssets } from "../components/DriverAssets";
 import { Feedback, RentalDetails } from "../components/LiveUI";
 import { PortalUserMenu } from "../components/PortalUserMenu";
@@ -13,16 +20,12 @@ import {
   money,
   rentalVehiclePlate,
   rentalVehicleTitle,
-  terminal,
   type Driver,
   type DriverWallet,
   type RentalBooking
 } from "../types";
 
 type DriverTab = "dashboard" | "assignments" | "handover" | "assets" | "wallet";
-
-const FALLBACK_DRIVER_PORTRAIT =
-  "https://lh3.googleusercontent.com/aida-public/AB6AXuCqA6iqokeWj0S4kAgEZZfIMIDTgmKYYQ59O6vST2hCRheGtaMC2l-Rv7siptKJv2ifHbmkD4HXd_5xbN3MMqG-DF0daoqR8sn_o62GL4-y4wWtZ5X-pzUNilxkIPG50k4k-cNXXrfEPFgLMytK6rmPkLZP5Afj2h0zplB6VaiEiajogP5pCFdwWYKFGplpWn36aaPTSItO-E49T1egH0QxL_kwohFkWofBOj0v-vo";
 
 export function DriverPortal() {
   const { auth } = useLive();
@@ -35,58 +38,12 @@ export function DriverPortal() {
   const wallet = useResource<DriverWallet>("/drivers/me/wallet");
 
   const [selectedId, setSelectedId] = useState("");
-  const [inspectMode, setInspectMode] = useState<"CHECK_IN" | "CHECK_OUT">("CHECK_IN");
+
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [locationBusy, setLocationBusy] = useState(false);
   const [showGuideModal, setShowGuideModal] = useState(false);
-  const [fuelDraft, setFuelDraft] = useState(75);
-  const [odoDraft, setOdoDraft] = useState(12600);
-  const [vipChecks, setVipChecks] = useState<Record<string, boolean>>({
-    vest: true,
-    photos: true,
-    pin: true
-  });
-
-  const HANDOVER_SLOTS = [
-    {
-      label: "1. Góc trước đầu xe",
-      note: "Không trầy xước",
-      time: "17:34:12",
-      img: "https://lh3.googleusercontent.com/aida-public/AB6AXuCT1HDj_p_HMmGXnuotb5Aw9uj0mWX2CyVRh_mXuZ3mnkcCRN3XZYtrviw9pPzFKxNKkKjpytOKz2SoFPoCdcyVuG0vgG4SNnmadzcFOMy76-0oPj0pbzFn3cMC9aWs8rdKD31lPq3q713_cQftYOjj_EadGdymG8J1-HDlCOm3WT8LzzJW6CIezytHLlGAPvgtwR7gTzvsLoMKPSwCh1Lu3ZJHNI4qiqMtbPLUnMc"
-    },
-    {
-      label: "2. Góc sau đuôi xe",
-      note: "Cản sau nguyên vẹn",
-      time: "17:34:45",
-      img: "https://lh3.googleusercontent.com/aida-public/AB6AXuDVf_vveReakv3yGl1bJ9DYZat0t_yAQErOZl8zcvc698FGxGyMbRNuuz_b9ndMNmSLBuXpNJzVV1zku7gcCiIsUhMZKnIAt54lbor-D5n7-Em9Ca6xmnmEe4bE9_u6sLOBx51gcGUx929_nnmZtjyfBZCAoiJrvqFf8AfCE1-6dqFrSzgvqdr61hWBGnGIjdxDmLDsHUC7tetFtQLlRrd1BEWoZH8MT1Tv0OPLHZI"
-    },
-    {
-      label: "3. Hông sườn trái",
-      note: "Mâm lốp nguyên vẹn",
-      time: "17:35:08",
-      img: "https://lh3.googleusercontent.com/aida-public/AB6AXuCSqVY7246-PJFTcg19li2PFoV1P5SBQTme3X0Fn33r2y4aiYKbC2dN5Zrw4rMHgQTPQXkt-ELPGuh0wzaQiSMd3gR4LN_ZadX4bZbC4EI71pbZulCavysYPcdAfX92HVn9hNokIflBJtFcOqKusipfhV28abMzD-EcwSQQvkloYIWWNkNPIoCoinLVo54Sc0nGu91D8Tt-H_AgmPqmSXwWF8HJls1vAJZJ6WxarPg"
-    },
-    {
-      label: "4. Hông sườn phải",
-      note: "Sơn bóng chuẩn",
-      time: "17:35:30",
-      img: "https://lh3.googleusercontent.com/aida-public/AB6AXuCFb18Swxd_aoFqA6FWsh6jGjxYahWWEMZMLLFM61eguUtqbMj9_Zg8gcF7iCSMq1_FJi3QHZ9njXkdJ5es2p6r17H_kW0EuFjC4O_YGMQRTkde_mARXxind2CHL4xnMAF6GcBGEAbcIFgnPz2aqAXZeueGuKFzcW6p7tG7tpfgy5AiUTJczrjhNFi8fK6qYWqRkxOiOBYfx1mIOUi95-7nIiI7zHbR95XWE7ZHWGM"
-    },
-    {
-      label: "5. Khoang nội thất VIP",
-      note: "Sạch sẽ, thơm dịu",
-      time: "17:35:52",
-      img: "https://lh3.googleusercontent.com/aida-public/AB6AXuDeL4BnA9YH2RVZRTIXP2hObU5EY7R6xHdBfq8N3uIly4t2Lvc3ZVvfxp017x7698AUii2OTZXqcOo436jp5nsBXAkP04S4MPdjPv0FPmosuzKq0XElz5hLO0TkOQe_laKTm6Oe7hJ2gUYB-laQ3nQAglUaHHKZQlwC0CWRmY7o1H2YrHzSaWerZPA8fdke4ud81QHkodrdwX6r40bw6IF7NRdRzgCEaQ8o9K6Q_T0"
-    },
-    {
-      label: "6. Đồng hồ Taplo & Xăng",
-      note: "OBD-II khớp thực tế",
-      time: "17:36:14",
-      img: "https://lh3.googleusercontent.com/aida-public/AB6AXuApZHsPv8mwm3KMeoO6DPxPUYAshaA446FyuoWHqlNZEh-enFkvx4XfpegrjiLSvo4x2wMOuHt0DIQh5d4grtrV8DDWEirZUWCpgFrvfQ0DF90pKYTUxi8cJ7KMk5xcpL9k8VwfIC_ew1Uez0i8AJMHiZFHsXnlWnPhuIA2BdNgTqzLUg5by6jBMJ7lCvcVxTVh9cHdh1M3DB_oCmI_6Nok6MwUOLAmAXzx7DDJiXw"
-    }
-  ];
 
   const allTrips = useMemo(() => {
     const merged = new Map<string, RentalBooking>();
@@ -95,24 +52,23 @@ export function DriverPortal() {
     return Array.from(merged.values());
   }, [assignments.data, rentals.data]);
 
-  const active = useMemo(
-    () =>
-      allTrips.find((r) => r.id === selectedId) ??
-      allTrips.find((r) => !terminal(r.status)) ??
-      allTrips[0] ??
-      null,
-    [allTrips, selectedId]
-  );
-
-  useEffect(() => {
-    if (!selectedId && active) setSelectedId(active.id);
-  }, [active, selectedId]);
-
-  useEffect(() => {
-    if (active) {
-      setInspectMode(["IN_RENTAL", "OVERDUE"].includes(active.status) ? "CHECK_OUT" : "CHECK_IN");
-    }
-  }, [active]);
+  const jobs = useMemo(() => currentTrips(allTrips), [allTrips]);
+  const active = jobs.find((r) => r.id === selectedId) ?? jobs[0];
+  const returning = active && ["IN_RENTAL", "OVERDUE"].includes(active.status);
+  const handover =
+    active &&
+    !(
+      active.status === "READY_FOR_HANDOVER" &&
+      active.inspections?.some((i) => i.type === "CHECK_IN" && i.photos?.some((p) => p.objectKey))
+    ) &&
+    ["CONFIRMED", "DRIVER_ASSIGNED", "READY_FOR_HANDOVER"].includes(active.status);
+  function selectTrip(id: string) {
+    setSelectedId(id);
+    setNotice("");
+    setError("");
+    setTab("assignments");
+    window.scrollTo(0, 0);
+  }
 
   const activeCoords = useMemo(() => {
     const loc = profile.data?.location;
@@ -128,8 +84,10 @@ export function DriverPortal() {
       await action();
       setNotice(okMsg);
       await Promise.all([profile.reload(), assignments.reload(), rentals.reload(), wallet.reload()]);
+      return true;
     } catch (err) {
       setError((err as Error).message);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -146,22 +104,12 @@ export function DriverPortal() {
   async function pushGpsLocation() {
     setLocationBusy(true);
     setError("");
+    setNotice("");
     try {
-      const coords = await new Promise<{ lat: number; lng: number }>((resolve) => {
-        if (!navigator.geolocation) return resolve({ lat: 10.7769, lng: 106.7009 });
-        navigator.geolocation.getCurrentPosition(
-          (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-          () => resolve({ lat: 10.7769, lng: 106.7009 }),
-          { timeout: 6000 }
-        );
-      });
-      await mutate("/drivers/me/location", {
-        lat: coords.lat,
-        lng: coords.lng,
-        ...(active?.id ? { rentalId: active.id } : {})
-      });
-      setNotice(`Đã cập nhật tọa độ GPS (${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)})!`);
-      await rentals.reload();
+      const coords = await currentPosition();
+      await mutate("/drivers/me/location", coords);
+      setNotice("Đã cập nhật vị trí tài xế.");
+      await Promise.all([profile.reload(), rentals.reload()]);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -179,9 +127,9 @@ export function DriverPortal() {
           fuelLevelPct: Number(f.get("fuelLevelPct")),
           conditionNotes: String(f.get("conditionNotes") || ""),
           ...(f.get("pin") ? { pin: String(f.get("pin")) } : {}),
-          photos: []
+          photos: readPhotos(f)
         }),
-      "Đã lập biên bản Check-in bàn giao xe!"
+      "Đã lập biên bản bàn giao xe!"
     );
   }
 
@@ -191,12 +139,14 @@ export function DriverPortal() {
     await run(
       () =>
         mutate(`/drivers/rentals/${rentalId}/check-out`, {
+          legSequence: active?.legs?.at(-1)?.sequence,
+          photos: readPhotos(f),
           odometerKm: Number(f.get("odometerKm")),
           fuelLevelPct: Number(f.get("fuelLevelPct")),
           conditionNotes: String(f.get("conditionNotes") || ""),
-          extraCharges: []
+          extraCharges: readDamageClaim(f)
         }),
-      "Đã hoàn tất Check-out bàn giao xe!"
+      "Đã hoàn tất nhận lại xe!"
     );
   }
 
@@ -213,7 +163,9 @@ export function DriverPortal() {
           accountName: String(f.get("accountName"))
         }),
       "Đã gửi yêu cầu rút tiền thu nhập tài xế!"
-    ).then(() => form.reset());
+    ).then((saved) => {
+      if (saved) form.reset();
+    });
   }
 
   const isOnline = profile.data?.onlineStatus === "ONLINE";
@@ -221,17 +173,44 @@ export function DriverPortal() {
 
   const navItems: { id: DriverTab; label: string; icon: string }[] = [
     { id: "dashboard", label: "Tổng quan ca trực", icon: "dashboard" },
-    { id: "assignments", label: `Lịch điều phối (${allTrips.length})`, icon: "event_available" },
-    { id: "handover", label: "Biên bản Check-in / Out", icon: "checklist_rtl" },
-    { id: "assets", label: "Hồ sơ & Bằng lái VIP", icon: "badge" },
+    { id: "assignments", label: `Lịch điều phối (${jobs.length})`, icon: "event_available" },
+    { id: "handover", label: "Biên bản giao nhận xe", icon: "checklist_rtl" },
+    { id: "assets", label: "Hồ sơ và bằng lái", icon: "badge" },
     { id: "wallet", label: "Thu nhập & Ví tài xế", icon: "monetization_on" }
   ];
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] text-slate-900 overflow-x-hidden">
-      {/* FIXED DARK SIDEBAR (w-64, #0b1329) matching Stitch Driver Portal */}
+    <div className="min-h-screen pb-20 lg:pb-0 bg-[#f8fafc] text-slate-900 overflow-x-hidden">
+      <PortalDock
+        tab={tab}
+        items={[
+          { label: "Ca trực", icon: House, active: tab === "dashboard", open: () => setTab("dashboard") },
+          {
+            label: "Lịch chạy",
+            icon: CalendarDays,
+            count: jobs.length,
+            active: tab === "assignments",
+            open: () => setTab("assignments")
+          },
+          {
+            label: "Giao nhận",
+            icon: ClipboardList,
+            active: tab === "handover",
+            open: () => setTab("handover")
+          },
+          { label: "Thu nhập", icon: Wallet, active: tab === "wallet", open: () => setTab("wallet") },
+          { label: "Hồ sơ", icon: BadgeCheck, active: tab === "assets", open: () => setTab("assets") }
+        ]}
+      />
+      {mobileNavOpen && (
+        <button
+          aria-label="Đóng danh mục tài xế"
+          className="fixed inset-0 bg-black/40 z-50 lg:hidden"
+          onClick={() => setMobileNavOpen(false)}
+        />
+      )}
       <aside
-        className={`fixed left-0 top-0 h-screen w-64 bg-[#0b1329] text-white z-50 flex flex-col justify-between shadow-2xl border-r border-slate-800 transition-transform lg:translate-x-0 ${
+        className={`fixed left-0 top-0 h-screen overflow-y-auto w-64 bg-[#0b1329] text-white z-50 flex flex-col justify-between shadow-2xl border-r border-slate-800 transition-transform lg:translate-x-0 ${
           mobileNavOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -325,6 +304,7 @@ export function DriverPortal() {
           <div className="flex items-center gap-2 sm:gap-4 min-w-0">
             <button
               type="button"
+              aria-label="Mở danh mục tài xế"
               onClick={() => setMobileNavOpen(true)}
               className="lg:hidden p-2 rounded-xl bg-slate-100 text-slate-700 shrink-0"
             >
@@ -333,7 +313,7 @@ export function DriverPortal() {
             <div className="hidden sm:flex items-center gap-2 text-sm text-slate-500 font-medium min-w-0">
               <span className="material-symbols-outlined text-[18px] text-slate-400">home</span>
               <span>/</span>
-              <span className="text-slate-900 font-semibold font-heading truncate">Điều hành Đội xe</span>
+              <span className="text-slate-900 font-semibold font-heading truncate">Cổng tài xế</span>
               <span className="hidden md:inline">/</span>
               <span className="text-slate-600 hidden md:inline truncate">
                 {navItems.find((n) => n.id === tab)?.label}
@@ -364,128 +344,122 @@ export function DriverPortal() {
           />
 
           {/* DRIVER PROFILE RIBBON + 4 KPI CARDS */}
-          <section className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-sm space-y-6">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 pb-6 border-b border-slate-100">
-              <div className="flex items-center gap-5">
-                <div className="relative shrink-0">
-                  <img
-                    src={auth?.user.avatarUrl || FALLBACK_DRIVER_PORTRAIT}
-                    alt={driverName}
-                    className="w-16 h-16 rounded-2xl object-cover ring-2 ring-[#e5b95f]/50 shadow-md"
-                  />
-                  <span className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-[#cca550] text-slate-950 flex items-center justify-center shadow-md ring-2 ring-white">
-                    <span className="material-symbols-outlined ms-fill text-[15px]">verified</span>
-                  </span>
-                </div>
-                <div>
-                  <div className="flex items-center gap-2.5 flex-wrap">
-                    <h1 className="font-heading text-xl font-bold text-slate-900">{driverName}</h1>
-                    <span className="px-2.5 py-0.5 rounded-full bg-amber-50 text-[#85631b] border border-amber-200 text-xs font-bold uppercase tracking-wider">
-                      VIP Concierge 5★
-                    </span>
-                    {profile.data && (
-                      <StatusBadge tone={statusTone(profile.data.verificationStatus)}>
-                        {labels[profile.data.verificationStatus] ?? profile.data.verificationStatus}
-                      </StatusBadge>
+          {tab === "dashboard" && (
+            <section className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-sm space-y-6">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="flex items-center gap-5">
+                  <div className="relative shrink-0">
+                    {auth?.user.avatarUrl ? (
+                      <img
+                        src={auth.user.avatarUrl}
+                        alt={driverName}
+                        className="w-16 h-16 rounded-2xl object-cover"
+                      />
+                    ) : (
+                      <span
+                        className="w-16 h-16 rounded-2xl bg-slate-100 flex items-center justify-center font-bold"
+                        aria-hidden
+                      >
+                        {driverName.trim().split(/\s+/).at(-1)?.[0]}
+                      </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-3 text-xs text-slate-500 mt-2 flex-wrap">
-                    <span className="flex items-center gap-1 font-bold text-[#b48625]">
-                      <span className="material-symbols-outlined ms-fill text-[17px]">star</span>
-                      <span>{Number(profile.data?.ratingAvg ?? 5).toFixed(2)}</span>
-                      <span className="text-slate-400 font-normal">
-                        / 5.0 ({profile.data?.totalRentals ?? 0} chuyến)
+                  <div>
+                    <div className="flex items-center gap-2.5 flex-wrap">
+                      <h1 className="font-heading text-xl font-bold text-slate-900">{driverName}</h1>
+
+                      {profile.data && (
+                        <StatusBadge tone={statusTone(profile.data.verificationStatus)}>
+                          {labels[profile.data.verificationStatus] ?? profile.data.verificationStatus}
+                        </StatusBadge>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-3 text-xs text-slate-500 mt-2 flex-wrap">
+                      <span className="flex items-center gap-1 font-bold text-[#b48625]">
+                        <span className="material-symbols-outlined ms-fill text-[17px]">star</span>
+                        <span>{ratingText(profile.data)}</span>
                       </span>
-                    </span>
-                    <span>•</span>
-                    <span>Bằng {profile.data?.licenseClass ?? "B2"}</span>
-                    <span>•</span>
-                    <span>{profile.data?.licenseNumber ?? "—"}</span>
+                      <span>•</span>
+                      <span>
+                        {profile.data?.licenseClass
+                          ? "Bằng " + profile.data.licenseClass
+                          : "Chưa có hạng bằng"}
+                      </span>
+                      <span>•</span>
+                      <span>{profile.data?.licenseNumber ?? "—"}</span>
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="bg-slate-50 border border-slate-200/90 px-4 py-2 rounded-xl flex items-center gap-3">
-                  <span className="text-xs font-semibold text-slate-800">
-                    {isOnline ? "Đang trực tuyến • Sẵn sàng" : "Ngoại tuyến • Tạm nghỉ"}
-                  </span>
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="bg-slate-50 border border-slate-200/90 px-4 py-2 rounded-xl flex items-center gap-3">
+                    <span className="text-xs font-semibold text-slate-800">
+                      {isOnline ? "Đang trực tuyến • Sẵn sàng" : "Ngoại tuyến • Tạm nghỉ"}
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={isOnline}
+                      disabled={busy}
+                      onClick={() => void toggleOnline()}
+                      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full p-0.5 transition-colors ${
+                        isOnline ? "bg-slate-900" : "bg-slate-400"
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-5 w-5 rounded-full bg-white shadow-md transition ${
+                          isOnline ? "translate-x-5" : "translate-x-0"
+                        }`}
+                      />
+                    </button>
+                  </div>
+
                   <button
                     type="button"
-                    role="switch"
-                    aria-checked={isOnline}
-                    disabled={busy}
-                    onClick={() => void toggleOnline()}
-                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full p-0.5 transition-colors ${
-                      isOnline ? "bg-slate-900" : "bg-slate-400"
-                    }`}
+                    disabled={locationBusy}
+                    onClick={() => void pushGpsLocation()}
+                    className="flex items-center gap-1.5 px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl font-heading text-xs font-semibold cursor-pointer"
                   >
-                    <span
-                      className={`inline-block h-5 w-5 rounded-full bg-white shadow-md transition ${
-                        isOnline ? "translate-x-5" : "translate-x-0"
-                      }`}
-                    />
+                    <span className="material-symbols-outlined text-[18px]">my_location</span>
+                    <span>{locationBusy ? "Đang gửi..." : "Cập nhật vị trí (GPS)"}</span>
                   </button>
-                </div>
-
-                <button
-                  type="button"
-                  disabled={locationBusy}
-                  onClick={() => void pushGpsLocation()}
-                  className="flex items-center gap-1.5 px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl font-heading text-xs font-semibold cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-[18px]">my_location</span>
-                  <span>{locationBusy ? "Đang gửi..." : "Cập nhật GPS"}</span>
-                </button>
-              </div>
-            </div>
-
-            {/* 4 KPI CARDS */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-gradient-to-br from-slate-50 to-white border border-slate-200/80 rounded-xl p-4">
-                <div className="flex items-center justify-between text-slate-400 text-xs font-bold uppercase">
-                  <span>Số dư khả dụng</span>
-                  <span className="material-symbols-outlined text-[#b48625] text-[18px]">payments</span>
-                </div>
-                <div className="font-heading text-2xl font-bold text-slate-900 mt-2">
-                  {wallet.data ? money(wallet.data.availableBalance) : "0 đ"}
+                  <p className="text-xs text-slate-600">
+                    {activeCoords && profile.data?.location
+                      ? "Vị trí gần nhất lúc " +
+                        date(profile.data.location.updatedAt) +
+                        " · " +
+                        activeCoords.lat.toFixed(5) +
+                        ", " +
+                        activeCoords.lng.toFixed(5)
+                      : "Chưa có vị trí. Cập nhật GPS trước khi bật trực tuyến."}
+                  </p>
                 </div>
               </div>
+            </section>
+          )}
 
-              <div className="bg-gradient-to-br from-slate-50 to-white border border-slate-200/80 rounded-xl p-4">
-                <div className="flex items-center justify-between text-slate-400 text-xs font-bold uppercase">
-                  <span>Chờ quyết toán</span>
-                  <span className="material-symbols-outlined text-blue-600 text-[18px]">local_taxi</span>
-                </div>
-                <div className="font-heading text-2xl font-bold text-slate-900 mt-2">
-                  {wallet.data ? money(wallet.data.pendingSettlement) : "0 đ"}
-                </div>
-              </div>
-
-              <div className="bg-gradient-to-br from-slate-50 to-white border border-slate-200/80 rounded-xl p-4">
-                <div className="flex items-center justify-between text-slate-400 text-xs font-bold uppercase">
-                  <span>Tiền mặt phải nộp sàn</span>
-                  <span className="material-symbols-outlined text-rose-600 text-[18px]">receipt</span>
-                </div>
-                <div className="font-heading text-2xl font-bold text-slate-900 mt-2">
-                  {wallet.data ? money(wallet.data.platformReceivable) : "0 đ"}
-                </div>
-              </div>
-
-              <div className="bg-gradient-to-br from-slate-50 to-white border border-slate-200/80 rounded-xl p-4">
-                <div className="flex items-center justify-between text-slate-400 text-xs font-bold uppercase">
-                  <span>Đánh giá 5 sao</span>
-                  <span className="material-symbols-outlined ms-fill text-[#b48625] text-[18px]">
-                    military_tech
-                  </span>
-                </div>
-                <div className="font-heading text-2xl font-bold text-slate-900 mt-2">
-                  {Number(profile.data?.ratingAvg ?? 5).toFixed(2)} / 5.0
-                </div>
-              </div>
-            </div>
-          </section>
-
+          {(tab === "dashboard" || tab === "wallet") && wallet.data && (
+            <button
+              className="w-full rounded-2xl bg-slate-900 text-white text-left p-4 flex flex-wrap gap-4 justify-between items-center"
+              onClick={() => setTab("wallet")}
+            >
+              <span>
+                <span className="block text-xs text-slate-300">Số dư khả dụng</span>
+                <strong className="text-lg text-amber-200">{money(wallet.data.availableBalance)}</strong>
+              </span>
+              <span className="text-xs">
+                Chờ đối soát
+                <br />
+                {money(wallet.data.pendingSettlement)}
+              </span>
+              <span className="text-xs">
+                Phải trả nền tảng
+                <br />
+                {money(wallet.data.platformReceivable)}
+              </span>
+              {tab === "dashboard" && <span>Ví →</span>}
+            </button>
+          )}
           {/* TAB 1 & 2: DASHBOARD / ASSIGNMENTS (Matches Stitch Driver Desktop 2) */}
           {(tab === "dashboard" || tab === "assignments") && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -513,7 +487,7 @@ export function DriverPortal() {
                     <div className="bg-slate-800/80 border border-slate-700/60 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                       <div>
                         <span className="text-[11px] font-bold uppercase tracking-wider text-[#e5b95f]">
-                          Khách nhận VIP · {active.customer?.phone}
+                          Khách thuê · {active.customer?.phone}
                         </span>
                         <div className="font-heading text-base font-bold text-white mt-0.5">
                           {active.customer?.fullName ?? "Khách hàng GoRent"}
@@ -526,26 +500,14 @@ export function DriverPortal() {
                         </div>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setNotice(
-                              `Đang kết nối cuộc gọi bảo mật tới khách hàng ${active.customer?.fullName ?? ""}...`
-                            )
-                          }
-                          className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-700/80 hover:bg-slate-700 text-white text-xs font-semibold transition-colors border border-slate-600/70 cursor-pointer"
-                        >
-                          <span className="material-symbols-outlined text-[16px] text-[#e5b95f]">call</span>
-                          <span>Gọi điện</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setNotice("Đã mở hội thoại nội bộ GoRent Concierge!")}
-                          className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-700/80 hover:bg-slate-700 text-white text-xs font-semibold transition-colors border border-slate-600/70 cursor-pointer"
-                        >
-                          <span className="material-symbols-outlined text-[16px] text-[#e5b95f]">chat</span>
-                          <span>Nhắn tin</span>
-                        </button>
+                        {active.customer?.phone && (
+                          <a
+                            className="rounded-xl px-3 py-2 bg-white/10 font-semibold"
+                            href={"tel:" + active.customer.phone}
+                          >
+                            Gọi khách
+                          </a>
+                        )}
                       </div>
                     </div>
 
@@ -564,9 +526,6 @@ export function DriverPortal() {
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono text-[11px] font-semibold border border-emerald-500/30">
-                          Nhiên liệu: 95%
-                        </span>
                         <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-mono text-[11px]">
                           Nhận: {date(active.pickupAt)}
                         </span>
@@ -591,73 +550,11 @@ export function DriverPortal() {
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
                         <span className="font-mono">
-                          Tọa độ tài xế:{" "}
+                          Vị trí ghi nhận gần nhất:{" "}
                           {activeCoords
                             ? `${activeCoords.lat.toFixed(4)}, ${activeCoords.lng.toFixed(4)}`
-                            : "Chưa cập nhật GPS"}
+                            : "Chưa cập nhật vị trí (GPS)"}
                         </span>
-                        <span className="text-emerald-400 font-semibold">
-                          Khách hàng đã cung cấp địa chỉ giao nhận trực tiếp
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* 4-Step VIP Handover Progress Bar */}
-                    <div className="bg-slate-900/70 border border-slate-800 rounded-xl p-4 space-y-3">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#cca550] block font-heading">
-                        Tiến trình bàn giao dịch vụ 5 sao
-                      </span>
-                      <div className="grid grid-cols-4 gap-2 text-center">
-                        <div className="flex flex-col items-center">
-                          <div className="w-8 h-8 rounded-full bg-gradient-to-r from-[#cca550] to-[#e5b95f] text-slate-950 flex items-center justify-center font-bold text-xs shadow-md ring-4 ring-[#cca550]/20">
-                            <span className="material-symbols-outlined text-[17px]">directions_car</span>
-                          </div>
-                          <span className="font-heading text-xs text-[#fde599] font-bold mt-1.5">
-                            Đang di chuyển
-                          </span>
-                          <span className="text-[10px] text-slate-400 font-mono">Theo GPS</span>
-                        </div>
-                        <div
-                          className={`flex flex-col items-center ${
-                            ["READY_FOR_HANDOVER", "IN_RENTAL", "COMPLETED"].includes(active.status)
-                              ? ""
-                              : "opacity-70"
-                          }`}
-                        >
-                          <div className="w-8 h-8 rounded-full bg-slate-800 border border-slate-700 text-slate-300 flex items-center justify-center font-bold text-xs">
-                            2
-                          </div>
-                          <span className="font-heading text-xs text-slate-300 font-medium mt-1.5">
-                            Đã đến nơi
-                          </span>
-                          <span className="text-[10px] text-slate-500 font-mono">Đúng hẹn</span>
-                        </div>
-                        <div
-                          className={`flex flex-col items-center ${
-                            ["IN_RENTAL", "COMPLETED"].includes(active.status) ? "" : "opacity-50"
-                          }`}
-                        >
-                          <div className="w-8 h-8 rounded-full bg-slate-800 border border-slate-700 text-slate-400 flex items-center justify-center font-bold text-xs">
-                            3
-                          </div>
-                          <span className="font-heading text-xs text-slate-400 font-medium mt-1.5">
-                            Lập Check-in
-                          </span>
-                          <span className="text-[10px] text-slate-500 font-mono">Ảnh &amp; Biên bản</span>
-                        </div>
-                        <div
-                          className={`flex flex-col items-center ${
-                            active.status === "COMPLETED" ? "" : "opacity-50"
-                          }`}
-                        >
-                          <div className="w-8 h-8 rounded-full bg-slate-800 border border-slate-700 text-slate-400 flex items-center justify-center font-bold text-xs">
-                            4
-                          </div>
-                          <span className="font-heading text-xs text-slate-400 font-medium mt-1.5">
-                            Hoàn tất
-                          </span>
-                          <span className="text-[10px] text-slate-500 font-mono">Đối soát ví</span>
-                        </div>
                       </div>
                     </div>
 
@@ -678,28 +575,30 @@ export function DriverPortal() {
                           Chấp nhận chuyến
                         </button>
                       )}
-                      {["CONFIRMED", "DRIVER_ASSIGNED", "READY_FOR_HANDOVER"].includes(active.status) && (
+                      {["CONFIRMED", "DRIVER_ASSIGNED"].includes(active.status) && (
                         <button
                           type="button"
                           disabled={busy}
                           onClick={() =>
                             void run(
                               () => mutate(`/drivers/rentals/${active.id}/heading`),
-                              "Đã báo khách hàng đang di chuyển đến điểm hẹn!"
+                              "Đã cập nhật trạng thái sẵn sàng bàn giao."
                             )
                           }
                           className="py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 font-heading text-xs font-bold cursor-pointer"
                         >
-                          Tôi đã đến điểm hẹn / Đang tới
+                          Báo đang đến điểm hẹn
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => setTab("handover")}
-                        className="py-2.5 px-4 rounded-xl bg-amber-300 text-slate-950 font-heading text-xs font-bold cursor-pointer"
-                      >
-                        Mở Biên bản Check-in / Check-out →
-                      </button>
+                      {(handover || returning) && (
+                        <button
+                          type="button"
+                          onClick={() => setTab("handover")}
+                          className="py-2.5 px-4 rounded-xl bg-amber-300 text-slate-950 font-heading text-xs font-bold cursor-pointer"
+                        >
+                          Mở biên bản giao nhận xe →
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => setShowGuideModal(true)}
@@ -712,25 +611,35 @@ export function DriverPortal() {
                 ) : (
                   <div className="bg-white rounded-2xl p-10 text-center border border-slate-200/80 shadow-sm">
                     <p className="text-slate-600 font-medium">
-                      Hiện chưa có chuyến nào đang hoạt động. Bật Trực tuyến để nhận cuốc mới!
+                      {isOnline
+                        ? "Bạn đang sẵn sàng nhận chuyến. Chưa có chuyến mới."
+                        : "Chưa có chuyến đang chạy. Bật trực tuyến khi bạn sẵn sàng nhận chuyến."}
                     </p>
                   </div>
                 )}
-
-                {/* Upcoming Trips List */}
+              </div>
+              <div className="lg:col-span-5">
                 <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-sm space-y-4">
                   <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                     <h2 className="font-heading text-base font-bold text-slate-900">
-                      Danh sách nhiệm vụ được phân công ({allTrips.length})
+                      Lịch chạy ({jobs.length})
                     </h2>
                   </div>
 
                   <div className="space-y-3">
-                    {allTrips.map((trip) => (
+                    {jobs.length === 0 && (
+                      <button
+                        className="secondary-button"
+                        onClick={() => setTab(tab === "assignments" ? "dashboard" : "assignments")}
+                      >
+                        {tab === "assignments" ? "Trở về ca trực" : "Xem lịch sử chuyến"}
+                      </button>
+                    )}
+                    {jobs.map((trip) => (
                       <button
                         key={trip.id}
                         type="button"
-                        onClick={() => setSelectedId(trip.id)}
+                        onClick={() => selectTrip(trip.id)}
                         className={`w-full text-left p-4 rounded-xl border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer ${
                           active?.id === trip.id
                             ? "border-[#cca550] bg-amber-50/40"
@@ -754,212 +663,10 @@ export function DriverPortal() {
                           </div>
                         </div>
                         <span className="font-heading text-sm font-bold text-[#cca550]">
-                          {money(trip.driverFee || trip.estimatedRentalTotal)}
+                          {money(trip.driverFee)}
                         </span>
                       </button>
                     ))}
-                  </div>
-                </div>
-              </div>
-
-              {/* RIGHT 5 COLS: SHIFT STRIP, VIP PROTOCOL, TRAFFIC & BONUS */}
-              <div className="lg:col-span-5 flex flex-col gap-6">
-                {/* 1. Weekly Shift Calendar */}
-                <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-sm space-y-4">
-                  <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                    <div className="flex items-center gap-2">
-                      <div className="w-8 h-8 rounded-lg bg-amber-50 text-[#b48625] flex items-center justify-center">
-                        <span className="material-symbols-outlined text-[19px]">calendar_view_week</span>
-                      </div>
-                      <h2 className="font-heading text-base font-bold text-slate-900">
-                        Lịch ca trực tuần &amp; Phân ca
-                      </h2>
-                    </div>
-                    <span className="text-xs font-medium text-slate-500 font-heading">Tuần hiện tại</span>
-                  </div>
-
-                  <div className="grid grid-cols-7 gap-1.5 text-center">
-                    {[
-                      { d: "T2", n: 21, dot: "bg-[#cca550]" },
-                      { d: "T3", n: 22, active: true, dot: "bg-[#e5b95f]" },
-                      { d: "T4", n: 23, dot: "bg-[#cca550]" },
-                      { d: "T5", n: 24, dot: "bg-slate-300" },
-                      { d: "T6", n: 25, dot: "bg-[#cca550]" },
-                      { d: "T7", n: 26, dot: "bg-[#cca550]" },
-                      { d: "CN", n: 27, muted: true, dot: "bg-slate-200" }
-                    ].map((wd) => (
-                      <div
-                        key={wd.d}
-                        className={`p-2 rounded-xl flex flex-col items-center ${
-                          wd.active
-                            ? "bg-[#0f172a] text-white shadow-md ring-2 ring-[#e5b95f]/40"
-                            : wd.muted
-                              ? "bg-slate-50/50 border border-slate-100/60 opacity-60"
-                              : "bg-slate-50 border border-slate-100"
-                        }`}
-                      >
-                        <span
-                          className={`text-[10px] uppercase font-medium ${
-                            wd.active ? "text-[#fde599] font-bold" : "text-slate-500"
-                          }`}
-                        >
-                          {wd.d}
-                        </span>
-                        <span className="font-heading text-xs font-bold mt-0.5">{wd.n}</span>
-                        <span className={`w-1.5 h-1.5 rounded-full mt-1 ${wd.dot}`} />
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="space-y-2 pt-1">
-                    <div className="flex items-center justify-between p-3 rounded-xl bg-amber-50/70 border border-amber-200/70">
-                      <div className="flex items-center gap-2.5">
-                        <span className="w-2 h-2 rounded-full bg-[#cca550]" />
-                        <span className="font-heading text-xs font-bold text-slate-900">
-                          Ca Sáng (07:00 - 11:30)
-                        </span>
-                      </div>
-                      <span className="text-xs font-bold text-[#85631b]">
-                        {active ? `Đang giao (#${active.bookingCode})` : "Sẵn sàng"}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200/80">
-                      <div className="flex items-center gap-2.5">
-                        <span className="w-2 h-2 rounded-full bg-slate-400" />
-                        <span className="font-heading text-xs font-semibold text-slate-700">
-                          Ca Chiều (13:30 - 17:30)
-                        </span>
-                      </div>
-                      <span className="text-xs text-slate-600">Đã xếp: Đón VIP TSN</span>
-                    </div>
-                    <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200/80">
-                      <div className="flex items-center gap-2.5">
-                        <span className="w-2 h-2 rounded-full bg-slate-400" />
-                        <span className="font-heading text-xs font-semibold text-slate-700">
-                          Ca Tối (18:00 - 22:00)
-                        </span>
-                      </div>
-                      <span className="text-xs font-semibold text-blue-600">Khung giờ trống • Nhận thêm</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 2. VIP Service Standards */}
-                <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-sm space-y-4">
-                  <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                    <div className="flex items-center gap-2">
-                      <div className="w-8 h-8 rounded-lg bg-amber-50 text-[#b48625] flex items-center justify-center">
-                        <span className="material-symbols-outlined text-[19px]">workspace_premium</span>
-                      </div>
-                      <h2 className="font-heading text-base font-bold text-slate-900">
-                        Quy chuẩn phục vụ VIP 5 sao
-                      </h2>
-                    </div>
-                    <span className="px-2 py-0.5 rounded bg-amber-100 text-[#775a19] text-[10px] font-extrabold uppercase font-mono tracking-wider">
-                      VIP CODE
-                    </span>
-                  </div>
-                  <div className="space-y-2.5 text-xs">
-                    {[
-                      {
-                        key: "vest",
-                        title: "Tác phong & Đồng phục Vest đen",
-                        desc: "Đeo bảng tên chuẩn, mang găng tay trắng khi trao vô lăng cho khách VIP."
-                      },
-                      {
-                        key: "photos",
-                        title: "Kiểm tra ngoại quan 6 góc xe",
-                        desc: "Chụp tối thiểu 6 ảnh rõ nét (Đầu xe, 2 sườn xe, đuôi xe, vành mâm & khoang lái)."
-                      },
-                      {
-                        key: "pin",
-                        title: "Đối chiếu OTP / Mã PIN bảo mật",
-                        desc: "Yêu cầu khách đọc mã 4 số trên ứng dụng GoRent trước khi trao chìa khóa."
-                      }
-                    ].map((c) => (
-                      <label
-                        key={c.key}
-                        className="flex items-start gap-3 p-3 rounded-xl bg-slate-50 hover:bg-slate-100/70 border border-slate-200/70 cursor-pointer transition-colors"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={Boolean(vipChecks[c.key])}
-                          onChange={(e) => setVipChecks((p) => ({ ...p, [c.key]: e.target.checked }))}
-                          className="mt-0.5 w-4 h-4 rounded accent-[#cca550]"
-                        />
-                        <div className="flex flex-col">
-                          <span className="font-heading text-xs font-bold text-slate-900">{c.title}</span>
-                          <span className="text-[11px] text-slate-500 mt-0.5 leading-snug">{c.desc}</span>
-                        </div>
-                      </label>
-                    ))}
-
-                    <div className="flex items-start gap-3 p-3 rounded-xl bg-red-50/80 border border-red-200 text-red-900">
-                      <span className="material-symbols-outlined text-[18px] text-red-600 shrink-0 mt-0.5">
-                        policy
-                      </span>
-                      <div className="flex flex-col">
-                        <span className="font-heading text-xs font-bold text-red-800">
-                          Nghiêm cấm thu phụ phí / vòi tiền Tip ngoài hệ thống
-                        </span>
-                        <span className="text-[11px] text-red-700 mt-0.5 leading-snug">
-                          Toàn bộ chi phí dịch vụ đã được kết toán minh bạch. Tuyệt đối không nhận thưởng
-                          ngoài quy định.
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 3. Traffic Alert & Performance Bonus */}
-                <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-sm space-y-4">
-                  <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                    <div className="flex items-center gap-2">
-                      <div className="w-8 h-8 rounded-lg bg-amber-50 text-[#b48625] flex items-center justify-center">
-                        <span className="material-symbols-outlined text-[19px]">cell_tower</span>
-                      </div>
-                      <h2 className="font-heading text-base font-bold text-slate-900">
-                        Cảnh báo giao thông &amp; Bảng tin
-                      </h2>
-                    </div>
-                    <span className="relative flex h-2.5 w-2.5">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
-                      <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#cca550]" />
-                    </span>
-                  </div>
-
-                  <div className="space-y-3">
-                    <div className="p-3.5 rounded-xl bg-amber-50/50 border border-amber-200/60 space-y-1">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#b48625] font-heading flex items-center gap-1">
-                          <span className="material-symbols-outlined text-[14px]">warning</span>
-                          <span>Cảnh báo giao thông</span>
-                        </span>
-                        <span className="text-[10px] text-slate-400 font-mono">10:15 Hôm nay</span>
-                      </div>
-                      <p className="text-xs text-slate-700 leading-relaxed">
-                        Khu vực đường Nguyễn Hữu Cảnh hướng về Landmark 81 đang thi công bảo trì đoạn dạ cầu.
-                        Các chuyên viên chú ý điều chỉnh vận tốc an toàn.
-                      </p>
-                    </div>
-
-                    <div className="p-3.5 rounded-xl bg-slate-900 text-white border border-slate-800 space-y-1 shadow-md">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#fde599] font-heading flex items-center gap-1">
-                          <span className="material-symbols-outlined text-[14px] text-[#e5b95f]">
-                            military_tech
-                          </span>
-                          <span>Chính sách thưởng tuần</span>
-                        </span>
-                        <span className="text-[10px] text-slate-400 font-mono">Hôm qua</span>
-                      </div>
-                      <p className="text-xs text-slate-200 leading-relaxed">
-                        Hoàn thành thêm <strong className="text-white">2 chuyến VIP</strong> trong hôm nay để
-                        nhận mốc thưởng hiệu suất{" "}
-                        <span className="font-extrabold text-[#fde599]">+500.000₫</span> vào ví điều hành
-                        GoRent.
-                      </p>
-                    </div>
                   </div>
                 </div>
               </div>
@@ -987,645 +694,109 @@ export function DriverPortal() {
                         </span>
                       </div>
                       <h2 className="text-xl font-extrabold text-slate-900 mt-1">
-                        Biên Bản Bàn Giao &amp; Nghiệm Thu • {rentalVehicleTitle(active)} (
-                        {rentalVehiclePlate(active)})
+                        Biên bản giao nhận • {rentalVehicleTitle(active)} ({rentalVehiclePlate(active)})
                       </h2>
                       <p className="text-xs text-slate-500">
                         Khách hàng: <strong className="text-slate-800">{active.customer?.fullName}</strong> (
                         {active.customer?.phone})
                       </p>
                     </div>
-
-                    <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
-                      {/* 4-digit PIN boxes */}
-                      <div className="bg-slate-50 border border-slate-200 px-3.5 py-2 rounded-xl flex items-center gap-3">
-                        <span className="text-[11px] font-bold uppercase text-slate-500">PIN bàn giao</span>
-                        <div className="flex gap-1">
-                          {(active.startPin || "8892").split("").map((digit, i) => (
-                            <span
-                              key={i}
-                              className="w-7 h-8 rounded-lg bg-slate-900 text-[#fde599] font-mono font-bold text-sm flex items-center justify-center"
-                            >
-                              {digit}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2 p-1 bg-slate-100 rounded-xl">
-                        <button
-                          type="button"
-                          onClick={() => setInspectMode("CHECK_IN")}
-                          className={`px-4 py-2 rounded-lg text-xs font-bold cursor-pointer ${
-                            inspectMode === "CHECK_IN"
-                              ? "bg-white text-slate-900 shadow-sm"
-                              : "text-slate-600"
-                          }`}
-                        >
-                          Biên bản Check-in (Giao)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setInspectMode("CHECK_OUT")}
-                          className={`px-4 py-2 rounded-lg text-xs font-bold cursor-pointer ${
-                            inspectMode === "CHECK_OUT"
-                              ? "bg-white text-slate-900 shadow-sm"
-                              : "text-slate-600"
-                          }`}
-                        >
-                          Biên bản Check-out (Trả)
-                        </button>
-                      </div>
-                    </div>
                   </div>
-
-                  {/* 12-Col Handover Grid: 8 Left + 4 Right Sticky */}
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                    {/* LEFT 8 COLS */}
-                    <div className="lg:col-span-8 flex flex-col gap-6">
-                      {/* Card 1: OBD-II ODO & Fuel Gauge + Submission Form */}
-                      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-6 space-y-5">
-                        <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
-                          <div className="w-10 h-10 rounded-xl bg-slate-900 text-amber-300 flex items-center justify-center shadow-sm">
-                            <span className="material-symbols-outlined text-[22px]">speed</span>
-                          </div>
-                          <div>
-                            <h2 className="text-lg font-bold text-slate-900 leading-tight">
-                              {inspectMode === "CHECK_IN"
-                                ? "1. Chỉ Số ODO & Nhiên Liệu Check-in (OBD-II)"
-                                : "1. Chỉ Số ODO & Nhiên Liệu Check-out (OBD-II)"}
-                            </h2>
-                            <span className="text-xs text-slate-500">
-                              Đồng bộ cảm biến OBD-II &amp; đối chiếu mức lúc giao xe
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* Fuel Gauge Benchmark Visual */}
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                          <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-4 flex flex-col justify-between space-y-3">
-                            <div className="flex items-center justify-between">
-                              <span className="text-xs font-bold text-slate-700 uppercase">
-                                Công-tơ-mét (ODO thực tế)
-                              </span>
-                              <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[11px] font-bold">
-                                Khớp GPS
-                              </span>
-                            </div>
-                            <div className="text-3xl font-black text-slate-900 font-mono">
-                              {odoDraft.toLocaleString("vi-VN")}{" "}
-                              <span className="text-sm font-bold text-slate-500">km</span>
-                            </div>
-                            <div className="text-xs text-slate-500 border-t border-slate-200/60 pt-2 flex justify-between">
-                              <span>Định mức: 350 km/ngày</span>
-                              <span className="font-bold text-slate-800">Giới hạn chuẩn</span>
-                            </div>
-                          </div>
-
-                          <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-4 flex flex-col justify-between">
-                            <div className="flex items-center justify-between mb-2">
-                              <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5 uppercase tracking-wide">
-                                <span className="material-symbols-outlined text-[17px] text-amber-800">
-                                  local_gas_station
-                                </span>
-                                Mức nhiên liệu (RON 95 / Pin)
-                              </span>
-                              <span className="text-base font-extrabold text-slate-900">{fuelDraft}%</span>
-                            </div>
-                            <div className="py-2 flex flex-col gap-1.5">
-                              <div className="relative w-full h-3.5 bg-slate-200 rounded-full overflow-visible">
-                                <div
-                                  className="h-full bg-gradient-to-r from-slate-800 to-slate-950 rounded-full transition-all"
-                                  style={{ width: `${fuelDraft}%` }}
-                                />
-                                <div
-                                  className="absolute -top-1 bottom-0 w-1 bg-amber-500 rounded ring-2 ring-white"
-                                  style={{ left: "85%" }}
-                                />
-                                <div
-                                  className="absolute -top-5 text-[10px] font-bold text-amber-800 -translate-x-1/2 whitespace-nowrap"
-                                  style={{ left: "85%" }}
-                                >
-                                  Lúc giao: 85%
-                                </div>
-                              </div>
-                              <div className="flex justify-between text-[11px] font-semibold text-slate-500 pt-1">
-                                <span>0 (E)</span>
-                                <span className="text-slate-700 font-bold">Hiện tại: {fuelDraft}% bình</span>
-                                <span>100% (F)</span>
-                              </div>
-                            </div>
-                            <div className="flex items-center justify-between text-xs text-slate-500 pt-1 border-t border-slate-200/60 mt-1">
-                              <span>
-                                Chênh lệch:{" "}
-                                <strong className="text-slate-800 font-bold">{fuelDraft - 85}% bình</strong>
-                              </span>
-                              <span className="text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                                Miễn trừ VIP Gold
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Interactive Submission Form wired to backend */}
-                        {inspectMode === "CHECK_IN" ? (
-                          <form
-                            id="driver-handover-form"
-                            className="live-form bg-slate-50 rounded-2xl p-4 border border-slate-200/80"
-                            onSubmit={(e) => void submitCheckIn(e, active.id)}
-                          >
-                            <div className="coordinate-fields">
-                              <label>
-                                ODO nhận xe (km)
-                                <input
-                                  name="odometerKm"
-                                  type="number"
-                                  value={odoDraft}
-                                  onChange={(e) => setOdoDraft(Number(e.target.value) || 0)}
-                                  required
-                                  min={0}
-                                />
-                              </label>
-                              <label>
-                                Nhiên liệu / Pin (%)
-                                <input
-                                  name="fuelLevelPct"
-                                  type="number"
-                                  value={fuelDraft}
-                                  onChange={(e) =>
-                                    setFuelDraft(Math.min(100, Math.max(0, Number(e.target.value) || 0)))
-                                  }
-                                  required
-                                  min={0}
-                                  max={100}
-                                />
-                              </label>
-                            </div>
-                            <div className="coordinate-fields">
-                              <label>
-                                PIN 4 số của khách (nếu có)
-                                <input
-                                  name="pin"
-                                  maxLength={4}
-                                  defaultValue={active.startPin || ""}
-                                  placeholder="8892"
-                                />
-                              </label>
-                              <label>
-                                Tình trạng ngoại &amp; nội thất
-                                <input
-                                  name="conditionNotes"
-                                  defaultValue="Không trầy xước, đầy đủ giấy tờ"
-                                  placeholder="Không trầy xước, đầy đủ giấy tờ..."
-                                />
-                              </label>
-                            </div>
-                            <button type="submit" disabled={busy} className="primary-button">
-                              Xác nhận Check-in bàn giao
-                            </button>
-                          </form>
-                        ) : (
-                          <form
-                            id="driver-handover-form"
-                            className="live-form bg-slate-50 rounded-2xl p-4 border border-slate-200/80"
-                            onSubmit={(e) => void submitCheckOut(e, active.id)}
-                          >
-                            <div className="coordinate-fields">
-                              <label>
-                                ODO trả xe (km)
-                                <input
-                                  name="odometerKm"
-                                  type="number"
-                                  value={odoDraft}
-                                  onChange={(e) => setOdoDraft(Number(e.target.value) || 0)}
-                                  required
-                                  min={0}
-                                />
-                              </label>
-                              <label>
-                                Nhiên liệu / Pin (%)
-                                <input
-                                  name="fuelLevelPct"
-                                  type="number"
-                                  value={fuelDraft}
-                                  onChange={(e) =>
-                                    setFuelDraft(Math.min(100, Math.max(0, Number(e.target.value) || 0)))
-                                  }
-                                  required
-                                  min={0}
-                                  max={100}
-                                />
-                              </label>
-                            </div>
+                  <div className="grid lg:grid-cols-5 gap-5 items-start">
+                    <section className="bg-white rounded-2xl p-5 border border-slate-200 lg:col-span-3 space-y-4">
+                      <label className="block font-semibold">
+                        Chuyến cần xử lý
+                        <select
+                          disabled={busy}
+                          className="select-control w-full mt-2"
+                          value={active.id}
+                          onChange={(e) => {
+                            setSelectedId(e.target.value);
+                            setError("");
+                            setNotice("");
+                          }}
+                        >
+                          {jobs.map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.bookingCode} · {rentalVehiclePlate(t)} · {labels[t.status]}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <p>
+                        {returning
+                          ? "Trả xe: " + date(active.returnAt) + " · " + active.returnAddress
+                          : "Nhận xe: " + date(active.pickupAt) + " · " + active.pickupAddress}
+                      </p>
+                      {handover || returning ? (
+                        <form
+                          key={active.id + active.status + (active.legs?.length ?? 0)}
+                          className="live-form"
+                          onSubmit={(e) => void (returning ? submitCheckOut : submitCheckIn)(e, active.id)}
+                        >
+                          <h3 className="font-bold text-lg">{returning ? "Nhận lại xe" : "Bàn giao xe"}</h3>
+                          <div className="coordinate-fields">
                             <label>
-                              Ghi chú bàn giao lại
+                              Số công tơ mét (km)
                               <input
-                                name="conditionNotes"
-                                defaultValue="Xe sạch sẽ, nguyên vẹn đúng tiêu chuẩn VIP"
-                                placeholder="Xe sạch sẽ, nguyên vẹn..."
+                                name="odometerKm"
+                                type="number"
+                                min={0}
+                                required
+                                placeholder="Nhập chỉ số thực tế"
                               />
                             </label>
-                            <button type="submit" disabled={busy} className="primary-button">
-                              Hoàn tất Check-out
-                            </button>
-                          </form>
-                        )}
-                      </div>
-
-                      {/* Card 2: 6-Angle Inspection Photo Grid */}
-                      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-6 flex flex-col gap-5">
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
-                          <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 rounded-xl bg-slate-900 text-amber-300 flex items-center justify-center shadow-sm">
-                              <span className="material-symbols-outlined text-[22px]">photo_camera</span>
-                            </div>
-                            <div>
-                              <h2 className="text-lg font-bold text-slate-900 leading-tight">
-                                2. Bộ Ảnh Nghiệm Thu Ngoại &amp; Nội Thất (6/6 Góc Đạt Chuẩn)
-                              </h2>
-                              <span className="text-xs text-slate-500">
-                                Chụp trực tiếp tại bãi bàn giao, gắn định vị GPS và tem thời gian điện tử
-                              </span>
-                            </div>
+                            <label>
+                              Nhiên liệu hoặc pin (%)
+                              <input
+                                name="fuelLevelPct"
+                                type="number"
+                                min={0}
+                                max={100}
+                                required
+                                placeholder="0 – 100"
+                              />
+                            </label>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => setNotice("Đã đồng bộ lại bộ ảnh 6 góc từ camera!")}
-                            className="px-3.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition-colors flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
-                          >
-                            <span className="material-symbols-outlined text-[16px]">sync</span>
-                            <span>Chụp lại toàn bộ</span>
+                          <label>
+                            Tình trạng xe
+                            <textarea
+                              name="conditionNotes"
+                              placeholder="Ghi nhận hiện trạng và các điểm cần lưu ý"
+                            />
+                          </label>
+                          <InspectionFields
+                            path={`/drivers/rentals/${active.id}/photos/${returning ? "CHECK_OUT" : "CHECK_IN"}`}
+                          />
+                          {returning && active.vehicleId && <DamageClaim />}
+                          {!returning && (
+                            <label>
+                              Mã bàn giao của khách (nếu có)
+                              <input
+                                name="pin"
+                                inputMode="numeric"
+                                pattern="[0-9]{4}"
+                                maxLength={4}
+                                placeholder="Nhập 4 chữ số"
+                              />
+                            </label>
+                          )}
+                          <button type="submit" className="primary-button" disabled={busy}>
+                            {busy ? "Đang lưu…" : returning ? "Xác nhận nhận lại xe" : "Gửi biên bản giao xe"}
                           </button>
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                          {HANDOVER_SLOTS.map((slot) => (
-                            <div
-                              key={slot.label}
-                              className="group rounded-2xl overflow-hidden bg-slate-50 border border-slate-200/80 shadow-sm flex flex-col hover:shadow-md transition-shadow"
-                            >
-                              <div className="relative h-44 w-full">
-                                <img src={slot.img} alt={slot.label} className="w-full h-full object-cover" />
-                                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-slate-950/30" />
-                                <div className="absolute top-2.5 left-2.5">
-                                  <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-white/95 backdrop-blur-md text-emerald-700 px-2.5 py-0.5 rounded-full shadow-sm">
-                                    <span className="material-symbols-outlined text-[13px] text-emerald-600 font-bold">
-                                      check_circle
-                                    </span>{" "}
-                                    Đã chụp • Đạt chuẩn
-                                  </span>
-                                </div>
-                                <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between text-white">
-                                  <span className="text-xs font-bold">{slot.label}</span>
-                                  <span className="text-[11px] text-slate-300 font-medium">{slot.time}</span>
-                                </div>
-                              </div>
-                              <div className="p-2.5 px-3 flex items-center justify-between bg-white border-t border-slate-100">
-                                <span className="text-xs font-medium text-slate-600 flex items-center gap-1">
-                                  <span className="material-symbols-outlined text-[15px] text-emerald-600">
-                                    verified
-                                  </span>{" "}
-                                  {slot.note}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => setNotice(`Đã cập nhật ảnh góc: ${slot.label}`)}
-                                  className="text-xs font-bold text-amber-800 hover:text-amber-900 flex items-center gap-0.5 cursor-pointer"
-                                >
-                                  <span className="material-symbols-outlined text-[14px]">refresh</span> Đổi
-                                  ảnh
-                                </button>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-
-                      {/* Card 3: Car Blueprint SVG + 5 Inspection Rows */}
-                      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-6 flex flex-col gap-5">
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
-                          <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 rounded-xl bg-slate-900 text-amber-300 flex items-center justify-center shadow-sm">
-                              <span className="material-symbols-outlined text-[22px]">fact_check</span>
-                            </div>
-                            <div>
-                              <h2 className="text-lg font-bold text-slate-900 leading-tight">
-                                3. Nhật Ký Giám Định Tình Trạng Thân Vỏ &amp; Phụ Kiện
-                              </h2>
-                              <span className="text-xs text-slate-500">
-                                Đối chiếu biên bản bàn giao đầu chuyến đi
-                              </span>
-                            </div>
-                          </div>
-                          <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-300 px-3 py-1 rounded-full flex items-center gap-1 self-start sm:self-auto">
-                            <span className="material-symbols-outlined text-[14px]">task_alt</span> 100% Hoàn
-                            Hảo
-                          </span>
-                        </div>
-
-                        <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-center bg-slate-50 border border-slate-200/80 p-5 rounded-2xl">
-                          <div className="md:col-span-5 flex flex-col items-center justify-center p-3 bg-white rounded-xl border border-slate-200 shadow-sm">
-                            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">
-                              Sơ đồ thân xe {rentalVehicleTitle(active)}
-                            </span>
-                            <div className="relative w-44 h-72 flex items-center justify-center">
-                              <svg
-                                className="w-full h-full text-slate-300"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="1.5"
-                                viewBox="0 0 160 300"
-                              >
-                                <rect
-                                  className="stroke-slate-800 fill-slate-50"
-                                  height="270"
-                                  rx="35"
-                                  strokeWidth="2"
-                                  width="110"
-                                  x="25"
-                                  y="15"
-                                />
-                                <path
-                                  className="fill-slate-200 stroke-slate-400"
-                                  d="M 35 65 Q 80 55 125 65 L 120 95 Q 80 88 40 95 Z"
-                                />
-                                <path
-                                  className="fill-slate-200 stroke-slate-400"
-                                  d="M 38 230 Q 80 236 122 230 L 125 250 Q 80 258 35 250 Z"
-                                />
-                                <rect
-                                  className="fill-slate-200 stroke-slate-300"
-                                  height="110"
-                                  rx="3"
-                                  width="10"
-                                  x="30"
-                                  y="105"
-                                />
-                                <rect
-                                  className="fill-slate-200 stroke-slate-300"
-                                  height="110"
-                                  rx="3"
-                                  width="10"
-                                  x="120"
-                                  y="105"
-                                />
-                                <rect
-                                  className="stroke-amber-500 fill-amber-50"
-                                  height="100"
-                                  rx="6"
-                                  strokeDasharray="3 3"
-                                  width="64"
-                                  x="48"
-                                  y="110"
-                                />
-                                <rect
-                                  className="fill-slate-900"
-                                  height="35"
-                                  rx="3"
-                                  width="10"
-                                  x="15"
-                                  y="48"
-                                />
-                                <rect
-                                  className="fill-slate-900"
-                                  height="35"
-                                  rx="3"
-                                  width="10"
-                                  x="135"
-                                  y="48"
-                                />
-                                <rect
-                                  className="fill-slate-900"
-                                  height="35"
-                                  rx="3"
-                                  width="10"
-                                  x="15"
-                                  y="215"
-                                />
-                                <rect
-                                  className="fill-slate-900"
-                                  height="35"
-                                  rx="3"
-                                  width="10"
-                                  x="135"
-                                  y="215"
-                                />
-                                <circle
-                                  className="fill-emerald-500 stroke-white stroke-2"
-                                  cx="80"
-                                  cy="35"
-                                  r="5"
-                                />
-                                <circle
-                                  className="fill-emerald-500 stroke-white stroke-2"
-                                  cx="80"
-                                  cy="270"
-                                  r="5"
-                                />
-                                <circle
-                                  className="fill-emerald-500 stroke-white stroke-2"
-                                  cx="30"
-                                  cy="155"
-                                  r="5"
-                                />
-                                <circle
-                                  className="fill-emerald-500 stroke-white stroke-2"
-                                  cx="130"
-                                  cy="155"
-                                  r="5"
-                                />
-                              </svg>
-                              <div className="absolute bottom-2 bg-white/95 px-2.5 py-0.5 rounded-full border border-slate-200 shadow-sm flex items-center gap-1">
-                                <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                                <span className="text-[11px] font-bold text-slate-800">4/4 Điểm an toàn</span>
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="md:col-span-7 flex flex-col gap-2">
-                            {[
-                              { title: "Thân vỏ & Sơn bóng ngoại thất", badge: "Nguyên bản không xước" },
-                              { title: "Kính chắn gió & Cửa kính hông", badge: "Trong suốt, không rạn nứt" },
-                              { title: "Lốp xe & Mâm hợp kim 19 inch", badge: "Gai lốp chuẩn, không cấn" },
-                              { title: "Vệ sinh khoang khách VIP & Thảm", badge: "Sạch sẽ, không mùi" },
-                              { title: "Trang bị kèm theo (Sạc, dù VIP, ETC)", badge: "Đầy đủ 100%" }
-                            ].map((row) => (
-                              <div
-                                key={row.title}
-                                className="flex items-center justify-between gap-2 p-3 bg-white rounded-xl border border-slate-200 shadow-sm"
-                              >
-                                <div className="flex items-center gap-2.5">
-                                  <span className="material-symbols-outlined text-[18px] text-emerald-600 font-bold">
-                                    check_circle
-                                  </span>
-                                  <span className="text-xs font-semibold text-slate-900">{row.title}</span>
-                                </div>
-                                <span className="text-[11px] font-bold text-slate-600 bg-slate-100 px-2.5 py-0.5 rounded-md shrink-0">
-                                  {row.badge}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-
-                        <div className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50/70 border border-amber-200/80 text-xs text-slate-700">
-                          <span className="material-symbols-outlined text-[18px] text-amber-800 shrink-0">
-                            edit_note
-                          </span>
-                          <span>
-                            Ghi chú chuyên viên:{" "}
-                            <em className="text-slate-900 font-semibold">
-                              &quot;Phương tiện được giữ gìn đúng cam kết tiêu chuẩn xe VIP 5 sao.&quot;
-                            </em>
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
-                        <h3 className="text-base font-bold text-slate-900">Biên bản đã lưu trên hệ thống</h3>
-                        <RentalDetails rental={active} />
-                      </div>
-                    </div>
-
-                    {/* RIGHT 4 COLS STICKY */}
-                    <div className="lg:col-span-4 flex flex-col gap-6 lg:sticky lg:top-20">
-                      {/* Card 1: Extra Surcharges */}
-                      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-6 flex flex-col gap-4">
-                        <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
-                          <div className="w-10 h-10 rounded-xl bg-slate-900 text-amber-300 flex items-center justify-center shadow-sm">
-                            <span className="material-symbols-outlined text-[20px]">calculate</span>
-                          </div>
-                          <div>
-                            <h2 className="text-base font-bold text-slate-900 leading-tight">
-                              Chi Phí Phát Sinh Thực Tế
-                            </h2>
-                            <span className="text-xs text-slate-500">
-                              Bóc tách phụ trội hợp đồng #{active.bookingCode}
-                            </span>
-                          </div>
-                        </div>
-                        <div className="flex flex-col gap-2.5">
-                          <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200/70">
-                            <div className="flex flex-col">
-                              <span className="text-xs font-bold text-slate-900">
-                                Phụ trội cự ly (Vượt km)
-                              </span>
-                              <span className="text-[11px] text-slate-500">Đối soát theo GPS</span>
-                            </div>
-                            <span className="text-sm font-bold text-slate-900">
-                              {money(active.extraChargesTotal || 0)}
-                            </span>
-                          </div>
-                          <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200/70">
-                            <div className="flex flex-col">
-                              <span className="text-xs font-bold text-slate-900">
-                                Phụ phí trễ giờ bàn giao
-                              </span>
-                              <span className="text-[11px] text-slate-500">Đúng giờ chuẩn</span>
-                            </div>
-                            <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                              0 đ (Đúng giờ)
-                            </span>
-                          </div>
-                          <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200/70">
-                            <div className="flex flex-col">
-                              <span className="text-xs font-bold text-slate-900">
-                                Vệ sinh &amp; Hư tổn thân vỏ
-                              </span>
-                              <span className="text-[11px] text-slate-500">Khoang VIP đạt chuẩn 5 sao</span>
-                            </div>
-                            <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                              0 đ
-                            </span>
-                          </div>
-                          <div className="flex items-center justify-between pt-2 px-1 border-t border-slate-200">
-                            <span className="text-xs font-bold text-slate-600">Tổng phát sinh khấu trừ:</span>
-                            <span className="text-base font-black text-rose-600">
-                              {money(active.extraChargesTotal || 0)}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Card 2: Dark Escrow Deposit Settlement */}
-                      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-6 flex flex-col gap-4">
-                        <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
-                          <div className="w-10 h-10 rounded-xl bg-slate-900 text-amber-300 flex items-center justify-center shadow-sm">
-                            <span className="material-symbols-outlined text-[20px]">
-                              account_balance_wallet
-                            </span>
-                          </div>
-                          <div>
-                            <h2 className="text-base font-bold text-slate-900 leading-tight">
-                              Quyết Toán Tiền Cọc Đảm Bảo
-                            </h2>
-                            <span className="text-xs text-slate-500">Ví ký quỹ Escrow GoRent SafePay</span>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-col gap-2 bg-gradient-to-br from-slate-900 to-[#131f3e] text-white p-4 rounded-2xl shadow-md">
-                          <div className="flex items-center justify-between text-xs text-slate-300">
-                            <span>Tiền cọc ban đầu của khách:</span>
-                            <span className="font-bold text-white text-sm">
-                              {money(active.securityDepositAmount || 15_000_000)}
-                            </span>
-                          </div>
-                          <div className="flex items-center justify-between text-xs text-rose-300">
-                            <span>Khấu trừ phát sinh:</span>
-                            <span className="font-bold">
-                              -{money(active.depositDeductedAmount || active.extraChargesTotal || 0)}
-                            </span>
-                          </div>
-                          <div className="h-px bg-slate-700/80 my-1" />
-                          <div className="flex items-end justify-between">
-                            <div className="flex flex-col">
-                              <span className="text-[10px] uppercase font-bold tracking-wider text-amber-300">
-                                Số tiền hoàn trả khách
-                              </span>
-                              <span className="text-[11px] text-slate-300">VietQR 24/7 tức thì</span>
-                            </div>
-                            <span className="text-2xl font-black text-amber-300 tracking-tight">
-                              {money(
-                                Math.max(
-                                  0,
-                                  Number(active.securityDepositAmount || 15_000_000) -
-                                    Number(active.depositDeductedAmount || active.extraChargesTotal || 0)
-                                )
-                              )}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700">
-                          <span className="material-symbols-outlined text-[18px] text-slate-800">
-                            credit_card
-                          </span>
-                          <span>
-                            Khách nhận:{" "}
-                            <strong className="text-slate-900">
-                              {active.customer?.fullName || "Khách VIP"}
-                            </strong>
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
-                        <h2 className="font-bold">Biên bản và xác nhận giao/nhận</h2>
+                        </form>
+                      ) : (
                         <p>
-                          Gửi biên bản để khách kiểm tra và xác nhận trong ứng dụng. Trạng thái xác nhận được
-                          ghi nhận trong hồ sơ của đơn.
+                          Đơn đang ở bước {labels[active.status]}. Chưa có thao tác giao nhận cần thực hiện.
                         </p>
-                        <button
-                          type="submit"
-                          form="driver-handover-form"
-                          disabled={busy}
-                          className="primary-button"
-                        >
-                          Hoàn tất và gửi biên bản
-                        </button>
-                        <RentalDocuments key={active.id} rentalId={active.id} />
-                      </div>
-                    </div>
+                      )}
+                    </section>
+                    <aside className="lg:col-span-2 bg-white rounded-2xl p-5 min-w-0">
+                      <>
+                        <RentalDetails rental={active} />
+                        {hasDispute(active) && <DisputePanel key={active.id} rental={active} />}
+                      </>
+                    </aside>
                   </div>
                 </>
               )}

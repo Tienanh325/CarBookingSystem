@@ -103,3 +103,34 @@ test.describe("resource-specific realtime updates", () => {
     expect(calls).toBe(1);
   });
 });
+test("phase53 rating events refresh customer history, targets and the correct rental", () => {
+  const event = { name: "rental.rating.updated", rentalId: "one" };
+  for (const path of [
+    "/rentals/history?as=owner",
+    "/rentals/one",
+    "/owners/me",
+    "/drivers/me",
+    "/drivers/available",
+    "/vehicles/one"
+  ])
+    expect(affectsResource(path, event)).toBe(true);
+  for (const path of ["/rentals/two", "/customers/me/wallet"])
+    expect(affectsResource(path, event)).toBe(false);
+  const ticket = { name: "support.ticket.updated", rentalId: "one" };
+  expect(affectsResource("/rentals/one", ticket)).toBe(true);
+  expect(affectsResource("/rentals/two", ticket)).toBe(false);
+  expect(affectsResource("/support/tickets", ticket)).toBe(true);
+});
+test("phase56 fine updates refresh only the matching file and queue", () => {
+  expect(rentalRoom("/rentals/fines?page=1")).toBeUndefined();
+  const event = { name: "rental.fine.updated", rentalId: "one" };
+  for (const path of [
+    "/rentals/one/fines",
+    "/rentals/one/documents",
+    "/rentals/fines?page=1",
+    "/admin/fines?status=ACCEPTED"
+  ])
+    expect(affectsResource(path, event)).toBe(true);
+  for (const path of ["/rentals/two/fines", "/vehicles", "/rentals/one/dispute", "/customers/me/wallet"])
+    expect(affectsResource(path, event)).toBe(false);
+});

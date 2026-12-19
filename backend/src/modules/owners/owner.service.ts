@@ -1,12 +1,14 @@
+import { issueConfirmedContractTx } from "../rentals/rental-documents.service";
 import { lockRentalForChange } from "../rentals/rental-lock";
 import { saveVehicleBlock, removeVehicleBlock } from "../scheduling/vehicle-blocks.service";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/prisma";
-import { storageReference } from "../../integrations/object-storage.service";
+import { uploadEvidence, verifyEvidence } from "../../integrations/evidence";
+import type { z } from "zod";
+import type { addVehicleDocumentSchema, addVehicleImageSchema } from "./owner.schemas";
 import { emitAdmin, notifyRental } from "../../realtime/socket";
 import { ApiError } from "../../utils/api-error";
-import { resolvePointFromAddress } from "../../utils/geo";
 import { activeRentalLockWhere } from "../vehicles/vehicle.service";
 import { settleCancelledRentalPayment } from "../wallets/wallet.service";
 import { verifyCustomerSelfDriveKyc } from "../kyc/kyc.service";
@@ -83,7 +85,7 @@ export async function updateMe(
 
 export async function listMyVehicles(userId: string) {
   const owner = await ownerProfile(userId);
-  return prisma.vehicle.findMany({
+  const vehicles = await prisma.vehicle.findMany({
     where: { ownerId: owner.id },
     include: {
       vehicleType: true,
@@ -93,21 +95,31 @@ export async function listMyVehicles(userId: string) {
     },
     orderBy: { createdAt: "desc" }
   });
+  const rejected = vehicles.filter((v) => v.registrationStatus === "REJECTED").map((v) => v.id);
+  const reviews = rejected.length
+    ? await prisma.auditLog.findMany({
+        where: { entityType: "VEHICLE", entityId: { in: rejected }, action: "VEHICLE_REVIEW" },
+        orderBy: { createdAt: "desc" },
+        select: { entityId: true, metadata: true }
+      })
+    : [];
+  return vehicles.map((vehicle) => ({
+    ...vehicle,
+    vehicleRejectionReason:
+      (reviews.find((a) => a.entityId === vehicle.id)?.metadata as { reason?: string } | undefined)?.reason ??
+      null
+  }));
 }
 
 export async function createMyVehicle(userId: string, input: any) {
   const owner = await ownerProfile(userId);
-  const { imageUrl, ...data } = input;
-  const resolved = resolvePointFromAddress(String(data.pickupAddress ?? ""));
+  const { imageUrl: _ignored, ...data } = input;
   const created = await prisma.vehicle.create({
     data: {
       ...data,
-      pickupLat: data.pickupLat ?? resolved.lat,
-      pickupLng: data.pickupLng ?? resolved.lng,
       ownershipType: "PARTNER",
       ownerId: owner.id,
-      registrationStatus: "PENDING",
-      ...(imageUrl ? { images: { create: { angle: "EXTERIOR", imageUrl, sortOrder: 0 } } } : {})
+      registrationStatus: "PENDING"
     },
     include: { vehicleType: true, images: true }
   });
@@ -120,19 +132,9 @@ export async function updateMyVehicle(userId: string, vehicleId: string, input: 
   const current = await prisma.vehicle.findFirst({ where: { id: vehicleId, ownerId: owner.id } });
   if (!current) throw new ApiError(404, "VEHICLE_NOT_FOUND", "Khong tim thay xe");
   const { imageUrl: _ignored, ...data } = input;
-  const resolvedCoords =
-    data.pickupAddress && data.pickupLat === undefined && data.pickupLng === undefined
-      ? resolvePointFromAddress(String(data.pickupAddress), {
-          lat: Number(current.pickupLat),
-          lng: Number(current.pickupLng)
-        })
-      : null;
   return prisma.vehicle.update({
     where: { id: vehicleId },
-    data: {
-      ...data,
-      ...(resolvedCoords ? { pickupLat: resolvedCoords.lat, pickupLng: resolvedCoords.lng } : {})
-    },
+    data,
     include: { vehicleType: true, images: true }
   });
 }
@@ -150,40 +152,73 @@ export async function deleteMyVehicle(userId: string, vehicleId: string) {
   return { deleted: true };
 }
 
+async function ownedVehicle(userId: string, vehicleId: string) {
+  const vehicle = await prisma.vehicle.findFirst({ where: { id: vehicleId, owner: { userId } } });
+  if (!vehicle) throw new ApiError(404, "VEHICLE_NOT_FOUND", "Không tìm thấy xe thuộc quyền quản lý.");
+  return vehicle;
+}
+const vehicleScope = (id: string, user: string, kind: string) => "vehicles/" + id + "/" + user + "/" + kind;
+export async function uploadVehicleFile(user: string, id: string, kind: string, data: Buffer, mime: string) {
+  await ownedVehicle(user, id);
+  if (!["IMAGE", "VEHICLE_REGISTRATION", "INSPECTION", "INSURANCE"].includes(kind))
+    throw new ApiError(422, "INVALID_KIND", "Loại hồ sơ không hợp lệ.");
+  return uploadEvidence(vehicleScope(id, user, kind), data, mime, kind !== "IMAGE");
+}
 export async function addVehicleImage(
   userId: string,
   vehicleId: string,
-  input: { angle: string; imageUrl: string; sortOrder: number }
+  input: z.infer<typeof addVehicleImageSchema>
 ) {
-  const owner = await ownerProfile(userId);
-  const vehicle = await prisma.vehicle.findFirst({ where: { id: vehicleId, ownerId: owner.id } });
-  if (!vehicle) throw new ApiError(404, "VEHICLE_NOT_FOUND", "Khong tim thay xe");
-  return prisma.vehicleImage.create({ data: { vehicleId, ...input } });
+  await ownedVehicle(userId, vehicleId);
+  const { objectKey } = verifyEvidence(vehicleScope(vehicleId, userId, "IMAGE"), input.upload);
+  const id = randomUUID();
+  const image = await prisma.$transaction(async (tx) => {
+    await tx.vehicle.updateMany({
+      where: { id: vehicleId, registrationStatus: "REJECTED" },
+      data: { registrationStatus: "PENDING" }
+    });
+    return tx.vehicleImage.create({
+      data: {
+        id,
+        vehicleId,
+        objectKey,
+        imageUrl: "/api/vehicles/images/" + id,
+        angle: input.angle,
+        sortOrder: input.sortOrder
+      }
+    });
+  });
+  emitAdmin();
+  return image;
 }
-
 export async function addVehicleDocument(
   userId: string,
   vehicleId: string,
-  input: {
-    type: "VEHICLE_REGISTRATION" | "INSPECTION" | "INSURANCE";
-    fileUrl?: string;
-    fileName?: string;
-    expiresAt?: Date;
-  }
+  input: z.infer<typeof addVehicleDocumentSchema>
 ) {
-  const owner = await ownerProfile(userId);
-  const vehicle = await prisma.vehicle.findFirst({ where: { id: vehicleId, ownerId: owner.id } });
-  if (!vehicle) throw new ApiError(404, "VEHICLE_NOT_FOUND", "Khong tim thay xe");
-  const key = `vehicles/${vehicleId}/${input.type}/${randomUUID()}-${(input.fileName ?? "doc.png").replace(/[^a-zA-Z0-9._-]/g, "_")}`;
-  const created = await prisma.vehicleDocument.create({
-    data: {
-      vehicleId,
-      type: input.type,
-      fileUrl: input.fileUrl ?? storageReference(key),
-      originalName: input.fileName ?? `${input.type}.png`,
-      expiresAt: input.expiresAt,
-      status: "PENDING"
-    }
+  await ownedVehicle(userId, vehicleId);
+  const file = verifyEvidence(vehicleScope(vehicleId, userId, input.type), input.upload, true);
+  const created = await prisma.$transaction(async (tx) => {
+    await tx.vehicle.updateMany({
+      where: { id: vehicleId, registrationStatus: "REJECTED" },
+      data: { registrationStatus: "PENDING" }
+    });
+    const prior = await tx.vehicleDocument.findFirst({
+      where: { vehicleId, type: input.type },
+      orderBy: { createdAt: "desc" }
+    });
+    if (prior?.status === "PENDING" && prior.objectKey && (!prior.expiresAt || prior.expiresAt > new Date()))
+      throw new ApiError(409, "DOCUMENT_PENDING", "Giấy tờ này đang chờ duyệt.");
+    return tx.vehicleDocument.create({
+      data: {
+        vehicleId,
+        type: input.type,
+        ...file,
+        originalName: input.fileName,
+        expiresAt: input.expiresAt,
+        status: "PENDING"
+      }
+    });
   });
   emitAdmin();
   return created;
@@ -242,6 +277,7 @@ export async function confirmRental(
         where: { id: rentalId },
         data: { status: rental.driverId ? "DRIVER_ASSIGNED" : "CONFIRMED", confirmedAt: new Date() }
       });
+      await issueConfirmedContractTx(tx, rentalId);
       await tx.rentalStatusLog.create({
         data: {
           rentalId,

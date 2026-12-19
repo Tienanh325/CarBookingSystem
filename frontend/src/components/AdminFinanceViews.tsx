@@ -1,3 +1,4 @@
+import { VehiclePickupFields, pickupPayload } from "./VehiclePickupFields";
 import { useState, type FormEvent } from "react";
 import { Check, Edit3, PauseCircle, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { mutate } from "../services/api";
@@ -58,7 +59,7 @@ export function TaxRulesView() {
     <section className="data-panel">
       <div className="data-panel-heading">
         <div>
-          <h2>Thuế VAT & Khấu trừ thuế tại nguồn</h2>
+          <h2>Thuế giá trị gia tăng (VAT) và khấu trừ thuế tại nguồn</h2>
           <p className="muted-copy">
             Cấu hình thuế GTGT đầu ra sàn và thuế khấu trừ hộ chủ xe/tài xế cá nhân.
           </p>
@@ -89,7 +90,7 @@ export function TaxRulesView() {
                 </td>
                 <td>{rule.name}</td>
                 <td>
-                  {rule.taxType} · {rule.appliesTo}
+                  {labels[rule.taxType] ?? rule.taxType} · {labels[rule.appliesTo] ?? rule.appliesTo}
                 </td>
                 <td className="tabular">
                   <strong>{(Number(rule.rate) * 100).toFixed(2)}%</strong>
@@ -123,7 +124,7 @@ export function TaxRulesView() {
                   <label>
                     Loại thuế
                     <select name="taxType" defaultValue="OUTPUT_VAT">
-                      <option value="OUTPUT_VAT">VAT đầu ra sàn</option>
+                      <option value="OUTPUT_VAT">Thuế giá trị gia tăng (VAT) đầu ra</option>
                       <option value="PARTNER_VAT_WITHHOLD">GTGT khấu trừ hộ Chủ xe</option>
                       <option value="PARTNER_PIT_WITHHOLD">TNCN khấu trừ hộ Chủ xe</option>
                       <option value="DRIVER_WITHHOLDING">Khấu trừ hộ Tài xế</option>
@@ -411,17 +412,16 @@ export function FleetView() {
       plateNumber: String(f.get("plateNumber")).trim().toUpperCase(),
       brand: String(f.get("brand")).trim(),
       model: String(f.get("model")).trim(),
-      year: Number(f.get("year") || 2025),
-      transmission: String(f.get("transmission") || "AUTO"),
+      year: Number(f.get("year")),
+      transmission: String(f.get("transmission")),
       fuelType: String(f.get("fuelType") || "ELECTRIC"),
-      seats: Number(f.get("seats") || 5),
+      seats: Number(f.get("seats")),
       supportedModes: String(f.get("supportedModes") || "BOTH"),
       supportsDelivery: f.get("supportsDelivery") === "on",
       hourlyRate: Number(f.get("hourlyRate")),
       dailyRate: Number(f.get("dailyRate")),
       securityDepositAmount: Number(f.get("securityDepositAmount")),
-      pickupAddress: String(f.get("pickupAddress")).trim(),
-      ...(editTarget ? {} : { pickupLat: 10.7769, pickupLng: 106.7009 })
+      ...pickupPayload(f)
     };
     try {
       await mutate(
@@ -457,13 +457,13 @@ export function FleetView() {
     <section className="data-panel">
       <div className="data-panel-heading">
         <div>
-          <h2>Đội xe Platform (B2C) & Tổng hợp toàn sàn</h2>
+          <h2>Danh sách xe công ty và xe đối tác</h2>
           <p className="muted-copy">
             Quản lý đội xe tự doanh công ty (100% doanh thu) và theo dõi xe đối tác.
           </p>
         </div>
         <button className="primary-button compact" onClick={() => setVehicleModal("new")}>
-          <Plus size={15} /> Thêm xe công ty (B2C)
+          <Plus size={15} /> Thêm xe công ty
         </button>
       </div>
       <div className="filter-bar">
@@ -479,8 +479,8 @@ export function FleetView() {
           {(
             [
               ["", "Tất cả"],
-              ["PLATFORM", "Đội xe GoRent (B2C)"],
-              ["PARTNER", "Xe Đối tác (P2P)"]
+              ["PLATFORM", "Đội xe GoRent"],
+              ["PARTNER", "Xe Đối tác"]
             ] as const
           ).map(([val, label]) => (
             <button
@@ -606,11 +606,7 @@ export function FleetView() {
       />
       {vehicleModal && (
         <Modal
-          title={
-            editTarget
-              ? `Sửa thông tin xe ${editTarget.plateNumber}`
-              : "Thêm xe Đội xe Công ty (Model B - 100% DT sàn)"
-          }
+          title={editTarget ? `Sửa thông tin xe ${editTarget.plateNumber}` : "Thêm xe công ty"}
           close={() => setVehicleModal(null)}
         >
           <form key={editTarget?.id ?? "new-fleet"} className="live-form" onSubmit={saveVehicle}>
@@ -641,7 +637,14 @@ export function FleetView() {
               </label>
               <label>
                 Số chỗ
-                <input name="seats" type="number" defaultValue={editTarget?.seats ?? 5} min={1} max={45} />
+                <input
+                  name="seats"
+                  type="number"
+                  required
+                  defaultValue={editTarget?.seats ?? ""}
+                  min={1}
+                  max={45}
+                />
               </label>
             </div>
             <div className="coordinate-fields">
@@ -661,7 +664,7 @@ export function FleetView() {
                   <option value="ELECTRIC">Xe điện</option>
                   <option value="GASOLINE">Xăng</option>
                   <option value="DIESEL">Dầu</option>
-                  <option value="HYBRID">Hybrid</option>
+                  <option value="HYBRID">Xe lai xăng điện</option>
                 </select>
               </label>
               <label>
@@ -676,21 +679,11 @@ export function FleetView() {
             <div className="coordinate-fields">
               <label>
                 Giá giờ (đ)
-                <input
-                  name="hourlyRate"
-                  type="number"
-                  defaultValue={Number(editTarget?.hourlyRate ?? 150000)}
-                  required
-                />
+                <input name="hourlyRate" type="number" defaultValue={editTarget?.hourlyRate ?? ""} required />
               </label>
               <label>
                 Giá ngày (đ)
-                <input
-                  name="dailyRate"
-                  type="number"
-                  defaultValue={Number(editTarget?.dailyRate ?? 950000)}
-                  required
-                />
+                <input name="dailyRate" type="number" defaultValue={editTarget?.dailyRate ?? ""} required />
               </label>
             </div>
             <label>
@@ -698,18 +691,32 @@ export function FleetView() {
               <input
                 name="securityDepositAmount"
                 type="number"
-                defaultValue={Number(editTarget?.securityDepositAmount ?? 5000000)}
+                defaultValue={editTarget?.securityDepositAmount ?? ""}
                 required
               />
             </label>
-            <label>
-              Địa chỉ Depot
-              <input
-                name="pickupAddress"
-                required
-                defaultValue={editTarget?.pickupAddress ?? "Depot GoRent Quận 1, TP.HCM"}
-              />
-            </label>
+            <div className="coordinate-fields">
+              <label>
+                Năm sản xuất
+                <input
+                  type="number"
+                  required
+                  min={2000}
+                  max={2030}
+                  name="year"
+                  defaultValue={editTarget?.year ?? ""}
+                />
+              </label>
+              <label>
+                Hộp số
+                <select name="transmission" required defaultValue={editTarget?.transmission ?? ""}>
+                  <option value="">Chọn hộp số</option>
+                  <option value="AUTO">Tự động</option>
+                  <option value="MANUAL">Số sàn</option>
+                </select>
+              </label>
+            </div>
+            <VehiclePickupFields vehicle={editTarget} disabled={busy} />
             <label className="check-label">
               <input
                 name="supportsDelivery"

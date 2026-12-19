@@ -46,7 +46,7 @@ export async function listAccessMatrix() {
 
 export async function updateRolePermissions(roleId: string, permissionIds: string[], actorId: string) {
   const role = await prisma.role.findUnique({ where: { id: roleId } });
-  if (!role) throw new ApiError(404, "ROLE_NOT_FOUND", "Khong tim thay vai tro");
+  if (!role) throw new ApiError(404, "ROLE_NOT_FOUND", "Không tìm thấy vai trò.");
   return prisma.$transaction(async (tx) => {
     await tx.rolePermission.deleteMany({ where: { roleId } });
     if (permissionIds.length)
@@ -74,7 +74,7 @@ export async function updateRolePermissions(roleId: string, permissionIds: strin
 
 export async function updateUserRoles(userId: string, roleIds: string[], actorId: string) {
   const user = await prisma.user.findUnique({ where: { id: userId } });
-  if (!user) throw new ApiError(404, "USER_NOT_FOUND", "Khong tim thay nguoi dung");
+  if (!user) throw new ApiError(404, "USER_NOT_FOUND", "Không tìm thấy người dùng.");
   return prisma.$transaction(async (tx) => {
     await tx.userRole.deleteMany({ where: { userId } });
     if (roleIds.length) await tx.userRole.createMany({ data: roleIds.map((roleId) => ({ userId, roleId })) });

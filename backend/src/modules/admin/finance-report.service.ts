@@ -6,22 +6,22 @@ import { computePlatformProfitSummary, financialTotals, type MoneyValue } from "
 export function reportWindow(period: "day" | "month", date: string) {
   const key = period === "day" ? date : date.slice(0, 7);
   const match = key.match(period === "day" ? /^(\d{4})-(\d{2})-(\d{2})$/ : /^(\d{4})-(\d{2})$/);
-  if (!match) throw new ApiError(422, "REPORT_DATE_INVALID", "Ngay bao cao khong hop le");
+  if (!match) throw new ApiError(422, "REPORT_DATE_INVALID", "Ngày báo cáo không hợp lệ.");
   const year = Number(match[1]);
   const month = Number(match[2]);
   const day = period === "day" ? Number(match[3]) : 1;
   if (month < 1 || month > 12) {
-    throw new ApiError(422, "REPORT_DATE_INVALID", "Ngay bao cao khong hop le");
+    throw new ApiError(422, "REPORT_DATE_INVALID", "Ngày báo cáo không hợp lệ.");
   }
   const start = new Date(
     `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}T00:00:00+07:00`
   );
   if (Number.isNaN(start.getTime())) {
-    throw new ApiError(422, "REPORT_DATE_INVALID", "Ngay bao cao khong hop le");
+    throw new ApiError(422, "REPORT_DATE_INVALID", "Ngày báo cáo không hợp lệ.");
   }
   const normalizedKey = new Date(start.getTime() + 7 * 60 * 60_000).toISOString().slice(0, 10);
   if (period === "day" && normalizedKey !== key) {
-    throw new ApiError(422, "REPORT_DATE_INVALID", "Ngay bao cao khong hop le");
+    throw new ApiError(422, "REPORT_DATE_INVALID", "Ngày báo cáo không hợp lệ.");
   }
   const end =
     period === "day"

@@ -1,3 +1,5 @@
+import { evidenceBody } from "../../integrations/evidence";
+import { uploadInspection } from "../rentals/inspection-upload";
 import { paginationSchema } from "../../utils/pagination";
 import { Router } from "express";
 import { authorize, requireAuth } from "../../middlewares/auth.middleware";
@@ -62,6 +64,7 @@ driverRouter.post(
   validate({ params: rentalParamSchema }),
   controller.headingToHandover
 );
+driverRouter.post("/rentals/:id/photos/:stage", evidenceBody, uploadInspection("DRIVER"));
 driverRouter.post(
   "/rentals/:id/check-in",
   validate({ params: rentalParamSchema, body: checkInPayloadSchema }),

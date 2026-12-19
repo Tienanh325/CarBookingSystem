@@ -50,7 +50,7 @@ export async function submitCustomerDocument(
   }
 ) {
   if (input.type === "DRIVER_LICENSE" && !input.licenseClass) {
-    throw new ApiError(422, "LICENSE_CLASS_REQUIRED", "Vui long chon hang giay phep lai xe");
+    throw new ApiError(422, "LICENSE_CLASS_REQUIRED", "Vui lòng chọn hạng giấy phép lái xe.");
   }
   const key = `customers/${userId}/${input.type}/${randomUUID()}-${(input.fileName ?? "kyc.png").replace(/[^a-zA-Z0-9._-]/g, "_")}`;
   return prisma.customerDocument.create({
@@ -80,7 +80,7 @@ export async function createCustomerDocumentUpload(
   }
 ) {
   if (input.type === "DRIVER_LICENSE" && !input.licenseClass) {
-    throw new ApiError(422, "LICENSE_CLASS_REQUIRED", "Vui long chon hang giay phep lai xe");
+    throw new ApiError(422, "LICENSE_CLASS_REQUIRED", "Vui lòng chọn hạng giấy phép lái xe.");
   }
   const safeName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
   const key = `customers/${userId}/${input.type}/${randomUUID()}-${safeName}`;
@@ -175,7 +175,7 @@ export async function listAllCustomerKyc(query: {
 export async function getCustomerDocumentDownloadUrl(id: string, userId: string, staff = false) {
   const doc = await prisma.customerDocument.findUnique({ where: { id } });
   if (!doc || (!staff && doc.userId !== userId)) {
-    throw new ApiError(404, "DOCUMENT_NOT_FOUND", "Khong tim thay ho so KYC");
+    throw new ApiError(404, "DOCUMENT_NOT_FOUND", "Không tìm thấy hồ sơ xác minh.");
   }
   if (!doc.objectKey || !isObjectStorageConfigured()) {
     return { url: doc.fileUrl, expiresInSeconds: 300 };
@@ -189,7 +189,7 @@ export async function reviewCustomerKyc(
   input: { status: "APPROVED" | "REJECTED"; reason?: string }
 ) {
   const doc = await prisma.customerDocument.findUnique({ where: { id } });
-  if (!doc) throw new ApiError(404, "DOCUMENT_NOT_FOUND", "Khong tim thay ho so KYC");
+  if (!doc) throw new ApiError(404, "DOCUMENT_NOT_FOUND", "Không tìm thấy hồ sơ xác minh.");
   if (input.status === "APPROVED") await verifyUploadedDocument(doc);
   const updated = await prisma.$transaction(async (tx) => {
     const res = await tx.customerDocument.update({

@@ -85,7 +85,7 @@ export const approveRefund = asyncHandler(async (req: Request, res: Response) =>
   res.json(
     ok(
       await service.reviewRefund(req.params.id as string, req.auth!.userId, true),
-      "Duyet hoan tien thanh cong"
+      "Đã duyệt và hoàn tiền vào ví."
     )
   );
 });
@@ -94,7 +94,7 @@ export const rejectRefund = asyncHandler(async (req: Request, res: Response) => 
   res.json(
     ok(
       await service.reviewRefund(req.params.id as string, req.auth!.userId, false, req.body.reason),
-      "Tu choi hoan tien thanh cong"
+      "Đã từ chối yêu cầu hoàn tiền."
     )
   );
 });

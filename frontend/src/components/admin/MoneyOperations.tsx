@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Download } from "lucide-react";
 
-import { ConfirmReasonModal, Feedback, Pager, SearchControl } from "../LiveUI";
+import { Modal, ConfirmReasonModal, Feedback, Pager, SearchControl } from "../LiveUI";
 
 import { StatusBadge, statusTone } from "../StatusBadge";
 import { downloadFile, mutate } from "../../services/api";
@@ -33,16 +33,24 @@ export function WithdrawalView() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [rejectItem, setRejectItem] = useState<Withdrawal | null>(null);
+  const [approval, ask] = useState<Withdrawal | null>(null);
+  const [notice, notify] = useState("");
   const params = new URLSearchParams({ status, page: String(page), limit: "10" });
   if (search.trim()) params.set("search", search.trim());
   const resource = useResource<Page<Withdrawal>>(`/admin/withdrawals?${params}`);
   async function review(item: Withdrawal, approve: boolean, reason?: string) {
+    notify("");
     setBusy(true);
     setError("");
     try {
       await mutate(
         `/admin/withdrawals/${item.id}/${approve ? "approve" : "reject"}`,
         approve ? {} : { reason }
+      );
+      notify(
+        approve
+          ? "Đã duyệt yêu cầu " + money(item.amount) + "."
+          : "Đã từ chối yêu cầu " + money(item.amount) + "."
       );
       await resource.reload();
     } catch (e) {
@@ -76,6 +84,11 @@ export function WithdrawalView() {
           <option value="REJECTED">Từ chối</option>
         </select>
       </div>
+      {notice && (
+        <p className="inline-success" role="status">
+          {notice}
+        </p>
+      )}
       <Feedback error={error || resource.error} loading={resource.loading} />
       <div className="table-scroll">
         <table className="data-table">
@@ -110,11 +123,7 @@ export function WithdrawalView() {
                 <td>
                   {item.status === "PENDING" && (
                     <div className="dual-actions">
-                      <button
-                        className="primary-button compact"
-                        disabled={busy}
-                        onClick={() => void review(item, true)}
-                      >
+                      <button className="primary-button compact" disabled={busy} onClick={() => ask(item)}>
                         Duyệt
                       </button>
                       <button
@@ -138,6 +147,31 @@ export function WithdrawalView() {
         </table>
       </div>
       <Pager page={page} total={resource.data?.total ?? 0} change={setPage} />
+      {approval && (
+        <Modal
+          title="Xác nhận duyệt yêu cầu"
+          close={() => {
+            if (!busy) ask(null);
+          }}
+        >
+          <p>
+            {"Rút tiền cho " + approval.accountName} · {money(approval.amount)}
+          </p>
+          <button
+            className="primary-button"
+            disabled={busy}
+            onClick={async () => {
+              await review(approval, true);
+              ask(null);
+            }}
+          >
+            Xác nhận duyệt
+          </button>
+          <button className="secondary-button" disabled={busy} onClick={() => ask(null)}>
+            Quay lại
+          </button>
+        </Modal>
+      )}
       {rejectItem && (
         <ConfirmReasonModal
           title="Từ chối lệnh rút tiền"
@@ -163,14 +197,22 @@ export function RefundView() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [rejectItem, setRejectItem] = useState<RefundRequest | null>(null);
+  const [approval, ask] = useState<RefundRequest | null>(null);
+  const [notice, notify] = useState("");
   const params = new URLSearchParams({ status, page: String(page), limit: "10" });
   if (search.trim()) params.set("search", search.trim());
   const resource = useResource<Page<RefundRequest>>(`/admin/refunds?${params}`);
   async function review(item: RefundRequest, approve: boolean, reason?: string) {
+    notify("");
     setBusy(true);
     setError("");
     try {
       await mutate(`/admin/refunds/${item.id}/${approve ? "approve" : "reject"}`, approve ? {} : { reason });
+      notify(
+        approve
+          ? "Đã duyệt yêu cầu " + money(item.amount) + "."
+          : "Đã từ chối yêu cầu " + money(item.amount) + "."
+      );
       await resource.reload();
     } catch (e) {
       setError((e as Error).message);
@@ -203,6 +245,11 @@ export function RefundView() {
           <option value="REJECTED">Từ chối</option>
         </select>
       </div>
+      {notice && (
+        <p className="inline-success" role="status">
+          {notice}
+        </p>
+      )}
       <Feedback error={error || resource.error} loading={resource.loading} />
       <div className="table-scroll">
         <table className="data-table">
@@ -234,11 +281,7 @@ export function RefundView() {
                 <td>
                   {item.status === "PENDING" && (
                     <div className="dual-actions">
-                      <button
-                        className="primary-button compact"
-                        disabled={busy}
-                        onClick={() => void review(item, true)}
-                      >
+                      <button className="primary-button compact" disabled={busy} onClick={() => ask(item)}>
                         Duyệt
                       </button>
                       <button
@@ -262,6 +305,31 @@ export function RefundView() {
         </table>
       </div>
       <Pager page={page} total={resource.data?.total ?? 0} change={setPage} />
+      {approval && (
+        <Modal
+          title="Xác nhận duyệt yêu cầu"
+          close={() => {
+            if (!busy) ask(null);
+          }}
+        >
+          <p>
+            {"Hoàn tiền cho " + approval.payment.customer.fullName} · {money(approval.amount)}
+          </p>
+          <button
+            className="primary-button"
+            disabled={busy}
+            onClick={async () => {
+              await review(approval, true);
+              ask(null);
+            }}
+          >
+            Xác nhận duyệt
+          </button>
+          <button className="secondary-button" disabled={busy} onClick={() => ask(null)}>
+            Quay lại
+          </button>
+        </Modal>
+      )}
       {rejectItem && (
         <ConfirmReasonModal
           title="Từ chối yêu cầu hoàn tiền / hoàn cọc"
@@ -325,7 +393,7 @@ export function ReconciliationView() {
         <table className="data-table">
           <thead>
             <tr>
-              <th>Mã GD / Reference</th>
+              <th>Mã giao dịch hoặc mã tham chiếu</th>
               <th>Số tiền / Kỳ vọng</th>
               <th>Phân loại</th>
               <th>Trạng thái</th>
@@ -424,8 +492,7 @@ export function FinanceReportView() {
         Xuất báo cáo Tài chính, Thuế & Chi phí (CSV)
       </h2>
       <p className="muted-copy" style={{ marginTop: 6 }}>
-        Bao gồm 16 chỉ tiêu chuẩn kế toán: GMV, Cọc giữ hộ, DT gộp, VAT đầu ra, DT thuần, Thuế khấu trừ, Chi
-        phí vận hành, Trợ giá KM & Lợi nhuận ròng.
+        Báo cáo gồm 16 chỉ tiêu về giá trị đơn thuê, tiền cọc, doanh thu, thuế, chi phí và lợi nhuận.
       </p>
       <form className="live-form" onSubmit={download}>
         <div className="coordinate-fields">

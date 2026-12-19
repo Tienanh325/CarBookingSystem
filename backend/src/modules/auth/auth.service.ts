@@ -234,6 +234,7 @@ export async function getProfile(userId: string) {
           taxProfileType: true,
           verificationStatus: true,
           ratingAvg: true,
+          ratingCount: true,
           totalRentals: true
         }
       },
@@ -247,6 +248,7 @@ export async function getProfile(userId: string) {
           verificationStatus: true,
           onlineStatus: true,
           ratingAvg: true,
+          ratingCount: true,
           totalRentals: true
         }
       }

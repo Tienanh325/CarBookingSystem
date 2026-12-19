@@ -19,9 +19,12 @@ export const reviewDocumentSchema = z.object({
   reason: z.string().trim().min(3).max(500).optional()
 });
 
-export const reviewVehicleSchema = z.object({
-  status: z.enum(["APPROVED", "REJECTED", "SUSPENDED"])
-});
+export const reviewVehicleSchema = z
+  .object({
+    status: z.enum(["APPROVED", "REJECTED", "SUSPENDED"]),
+    reason: z.string().trim().min(3).max(500).optional()
+  })
+  .refine((v) => v.status !== "REJECTED" || Boolean(v.reason), "Hãy nhập lý do từ chối xe.");
 
 export const assetListSchema = z.object({
   search: z.string().trim().optional(),

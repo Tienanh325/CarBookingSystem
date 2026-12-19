@@ -40,7 +40,7 @@ export function OwnerHomeView({
     },
     {
       icon: BadgeCheck,
-      title: "Khách thuê định danh eKYC 100%",
+      title: "Khách thuê định danh điện tử (eKYC) 100%",
       desc: "Khách hàng bắt buộc xác thực CCCD gắn chip, giấy phép lái xe hợp lệ và không có lịch sử xấu trước khi được nhận chìa khóa xe."
     },
     {
@@ -120,7 +120,7 @@ export function OwnerHomeView({
     },
     {
       q: "Nếu khách thuê bị phạt nguội vi phạm giao thông thì ai chịu trách nhiệm?",
-      a: "Khách thuê xe phải chịu 100% trách nhiệm về lỗi vi phạm giao thông trong thời gian sử dụng xe. Hợp đồng điện tử GoRent có điều khoản truy thu tiền phạt nguội và biên bản điện tử lưu rõ mốc thời gian nhận/trả xe làm bằng chứng pháp lý."
+      a: "Chủ xe có thể gửi thông báo phạt nguội trong lịch sử đơn đã hoàn tất. GoRent đối chiếu biển số, thời gian sử dụng xe và chứng từ trước khi xác định trách nhiệm. Bên được yêu cầu thanh toán có thể khiếu nại."
     },
     {
       q: "Mức phí hoa hồng nền tảng và thuế thu nhập được tính ra sao?",
@@ -141,12 +141,13 @@ export function OwnerHomeView({
       >
         <div className="sigo-hero-content">
           <div className="sigo-hero-badge">
-            <Sparkles size={16} /> Mạng lưới Đối tác Chủ xe GoRent P2P
+            <Sparkles size={16} /> Mạng lưới Đối tác Chủ xe GoRent (P2P)
           </div>
           <h1 className="sigo-hero-title">Gia nhập mạng lưới Chủ xe GoRent — Thu nhập 15 - 35 triệu/tháng</h1>
           <p className="sigo-hero-subtitle">
             Biến xe ô tô nhàn rỗi thành nguồn thu nhập thụ động bền vững. Tiếp cận hơn 15.000 khách thuê định
-            danh eKYC uy tín, được bảo vệ bởi gói bảo hiểm 2 chiều và quản lý lịch trình hoàn toàn chủ động.
+            danh điện tử (eKYC) uy tín, được bảo vệ bởi gói bảo hiểm 2 chiều và quản lý lịch trình hoàn toàn
+            chủ động.
           </p>
 
           <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginTop: 20 }}>
@@ -382,7 +383,7 @@ export function OwnerHomeView({
               </div>
             </div>
             <ul className="guide-req-list">
-              <li>Có lắp thiết bị định vị GPS hành trình hoạt động ổn định.</li>
+              <li>Có lắp thiết bị định vị (GPS) hành trình hoạt động ổn định.</li>
               <li>Vệ sinh nội ngoại thất sạch sẽ, không mùi khó chịu trước khi giao.</li>
               <li>Trang bị sẵn bình chữa cháy mini và lốp dự phòng kèm dụng cụ.</li>
             </ul>

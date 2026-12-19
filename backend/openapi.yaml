@@ -723,6 +723,11 @@ paths:
         - Owners
       operationId: postOwnersMeVehiclesByIdImages
       summary: POST /api/owners/me/vehicles/{id}/images
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/VehicleImageUpload" }
       security:
         - bearerAuth: []
       parameters:
@@ -750,6 +755,11 @@ paths:
         - Owners
       operationId: postOwnersMeVehiclesByIdDocuments
       summary: POST /api/owners/me/vehicles/{id}/documents
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/VehicleFileUpload" }
       security:
         - bearerAuth: []
       parameters:
@@ -916,6 +926,11 @@ paths:
         - Owners
       operationId: postOwnersRentalsByIdCheckIn
       summary: POST /api/owners/rentals/{id}/check-in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InspectionIn" }
       security:
         - bearerAuth: []
       parameters:
@@ -943,6 +958,11 @@ paths:
         - Owners
       operationId: postOwnersRentalsByIdCheckOut
       summary: POST /api/owners/rentals/{id}/check-out
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Inspection" }
       security:
         - bearerAuth: []
       parameters:
@@ -1296,6 +1316,11 @@ paths:
         - Drivers
       operationId: postDriversRentalsByIdCheckIn
       summary: POST /api/drivers/rentals/{id}/check-in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InspectionIn" }
       security:
         - bearerAuth: []
       parameters:
@@ -1323,6 +1348,11 @@ paths:
         - Drivers
       operationId: postDriversRentalsByIdCheckOut
       summary: POST /api/drivers/rentals/{id}/check-out
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Inspection" }
       security:
         - bearerAuth: []
       parameters:
@@ -1501,6 +1531,11 @@ paths:
         - Rentals
       operationId: postRentalsByIdConfirmCheckin
       summary: POST /api/rentals/{id}/confirm-checkin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/HandoverPin" }
       security:
         - bearerAuth: []
       parameters:
@@ -1605,12 +1640,238 @@ paths:
           $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/Unprocessable"
+  /api/rentals/fines:
+    get:
+      operationId: myTrafficFines
+      summary: Tìm hồ sơ phạt nguội của các đơn đã tham gia
+      tags: [Rentals]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: search, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string, enum: [VERIFY, NOTIFIED, APPEALED, ACCEPTED, PAYMENT_REVIEW, SETTLED, DISMISSED] } }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { description: Hồ sơ đã thay đổi hoặc trùng dữ liệu }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+  /api/admin/fines:
+    get:
+      operationId: listTrafficFines
+      summary: Danh sách phạt nguội và số tiền theo trạng thái, phương thức thu
+      tags: [Rentals]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: search, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string, enum: [VERIFY, NOTIFIED, APPEALED, ACCEPTED, PAYMENT_REVIEW, SETTLED, DISMISSED] } }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { description: Hồ sơ đã thay đổi hoặc trùng dữ liệu }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+  /api/rentals/{id}/fines:
+    get:
+      operationId: inspectTrafficFines
+      summary: Xem diễn biến hoặc lấy đường dẫn có thời hạn theo fileId
+      tags: [Rentals]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: fileId, in: query, schema: { type: string, format: uuid } }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { description: Hồ sơ đã thay đổi hoặc trùng dữ liệu }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+    post:
+      operationId: openTrafficFine
+      summary: Tiếp nhận thông báo vi phạm của đơn đã hoàn tất
+      tags: [Rentals]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: "#/components/schemas/FineNotice" } }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { description: Hồ sơ đã thay đổi hoặc trùng dữ liệu }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+  /api/rentals/{id}/fines/files/{kind}:
+    post:
+      operationId: uploadFineFile
+      summary: Tải chứng từ riêng tư, tối đa 5 MB
+      tags: [Rentals]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: kind, in: path, required: true, schema: { type: string, enum: [NOTICE, ADVANCE, APPEAL, PAYMENT] } }
+      requestBody:
+        required: true
+        content:
+          image/png: { schema: { type: string, format: binary } }
+          image/jpeg: { schema: { type: string, format: binary } }
+          application/pdf: { schema: { type: string, format: binary } }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { description: Hồ sơ đã thay đổi hoặc trùng dữ liệu }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+  /api/rentals/{id}/fines/{fineId}/respond:
+    post:
+      operationId: respondFine
+      summary: Bên chịu trách nhiệm xác nhận, khiếu nại, thanh toán hoặc gửi biên lai
+      tags: [Rentals]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: fineId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: "#/components/schemas/FineResponse" } }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { description: Hồ sơ đã thay đổi hoặc trùng dữ liệu }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+  /api/admin/rentals/{id}/fines/{fineId}/review:
+    post:
+      operationId: reviewFine
+      summary: Xác minh trách nhiệm, xử lý khiếu nại hoặc đóng hồ sơ
+      tags: [Rentals]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: fineId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: "#/components/schemas/FineReview" } }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { description: Hồ sơ đã thay đổi hoặc trùng dữ liệu }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+  /api/admin/rentals/{id}/fines/{fineId}/reconcile:
+    post:
+      operationId: reconcileFine
+      summary: Đối chiếu biên lai ngoài ví theo mã giao dịch và số tiền
+      tags: [Rentals]
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: fineId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: "#/components/schemas/FineReconcile" } }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { description: Hồ sơ đã thay đổi hoặc trùng dữ liệu }
+        "422": { $ref: "#/components/responses/Unprocessable" }
   /api/rentals/{id}/dispute:
     post:
       tags:
         - Rentals
       operationId: postRentalsByIdDispute
       summary: POST /api/rentals/{id}/dispute
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/ApiErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+    get:
+      tags:
+        - Rentals
+      operationId: getRentalDispute
+      summary: Xem hồ sơ hoặc tải bằng chứng theo fileId
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: fileId
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/ApiErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /api/rentals/{id}/dispute/files:
+    post:
+      tags:
+        - Rentals
+      operationId: postRentalDisputefiles
+      summary: POST /api/rentals/{id}/dispute/files
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/ApiErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /api/rentals/{id}/dispute/evidence:
+    post:
+      tags:
+        - Rentals
+      operationId: postRentalDisputeevidence
+      summary: POST /api/rentals/{id}/dispute/evidence
       security:
         - bearerAuth: []
       parameters:
@@ -1691,7 +1952,26 @@ paths:
       tags:
         - Rentals
       operationId: postRentalsByIdRating
-      summary: POST /api/rentals/{id}/rating
+      summary: Đánh giá chuyến đã hoàn thành
+      description: Mỗi chuyến chỉ chấm một lần. Bắt buộc chấm tất cả mục có mặt trên đơn và bỏ qua mục không có. Điểm thấp nhất từ 3 sao trở xuống tạo một yêu cầu hỗ trợ.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                vehicleScore: { type: integer, minimum: 1, maximum: 5 }
+                ownerScore: { type: integer, minimum: 1, maximum: 5 }
+                driverScore: { type: integer, minimum: 1, maximum: 5 }
+                comment: { type: string, maxLength: 500, description: Nhận xét công khai về xe }
+                ownerComment: { type: string, maxLength: 500 }
+                driverComment: { type: string, maxLength: 500 }
+              anyOf:
+                - required: [vehicleScore]
+                - required: [ownerScore]
+                - required: [driverScore]
       security:
         - bearerAuth: []
       parameters:
@@ -1701,8 +1981,10 @@ paths:
           schema:
             type: string
       responses:
-        "200":
+        "201":
           $ref: "#/components/responses/Success"
+        "409":
+          description: Chuyến chưa hoàn thành hoặc đã đánh giá
         "400":
           $ref: "#/components/responses/ApiErrorResponse"
         "401":
@@ -2696,6 +2978,11 @@ paths:
         - Admin
       operationId: postAdminRentalsByIdCheckIn
       summary: POST /api/admin/rentals/{id}/check-in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InspectionIn" }
       security:
         - bearerAuth: []
       parameters:
@@ -2723,6 +3010,11 @@ paths:
         - Admin
       operationId: postAdminRentalsByIdCheckOut
       summary: POST /api/admin/rentals/{id}/check-out
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Inspection" }
       security:
         - bearerAuth: []
       parameters:
@@ -2872,6 +3164,12 @@ paths:
         - Admin
       operationId: getAdminSupportTickets
       summary: GET /api/admin/support/tickets
+      parameters:
+        - { in: query, name: source, schema: { type: string, enum: [rating] } }
+        - { in: query, name: status, schema: { type: string, enum: [OPEN, IN_PROGRESS, RESOLVED, CLOSED] } }
+        - { in: query, name: priority, schema: { type: string, enum: [LOW, MEDIUM, HIGH, URGENT] } }
+        - { in: query, name: page, schema: { type: integer, minimum: 1 } }
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 100 } }
       security:
         - bearerAuth: []
       responses:
@@ -4370,7 +4668,7 @@ paths:
     get:
       tags: [Rentals]
       operationId: exportRentalDocuments
-      summary: Download a private printable HTML or JSON dossier
+      summary: Tải bộ chứng từ theo đơn hoặc một chứng từ PDF riêng
       security:
         - bearerAuth: []
       parameters:
@@ -4380,11 +4678,17 @@ paths:
           schema: { type: string, format: uuid }
         - name: format
           in: query
-          schema: { type: string, enum: [html, json], default: html }
+          schema: { type: string, enum: [html, json, pdf], default: html }
+        - name: type
+          in: query
+          description: Chỉ tách chứng từ với format=pdf. Trả về 409 khi chưa có chứng từ tương ứng.
+          schema: { type: string, enum: [bundle, contract, handover, return, invoice], default: bundle }
       responses:
         "200":
-          description: Attachment with private no-store cache policy
+          description: Tệp tải xuống riêng tư theo quyền truy cập đơn thuê
           content:
+            application/pdf:
+              schema: { type: string, format: binary }
             text/html:
               schema: { type: string }
             application/json:
@@ -4782,7 +5086,7 @@ paths:
   /api/admin/rentals/{id}/replacement:
     post:
       operationId: proposeReplacement
-      summary: Đề nghị đổi xe cùng chủ/loại trước bàn giao; quyền rentals.manage
+      summary: Đề nghị đổi xe cùng chủ và loại trước bàn giao hoặc giữa chuyến (rentals.manage)
       tags:
         - Rentals
       security:
@@ -4804,6 +5108,14 @@ paths:
                 - vehicleId
                 - reason
               properties:
+                handover:
+                  type: object
+                  description: Bắt buộc khi đang thuê. Gửi hai ảnh riêng theo thứ tự SWAP_OUT và SWAP_IN.
+                  required: [location, outgoing, incoming]
+                  properties:
+                    location: { type: string, minLength: 3, maxLength: 255 }
+                    outgoing: { $ref: "#/components/schemas/SwapReading" }
+                    incoming: { $ref: "#/components/schemas/SwapReading" }
                 vehicleId:
                   type: string
                   format: uuid
@@ -4868,6 +5180,106 @@ paths:
           description: State or schedule conflict
         "422":
           description: Validation failed
+  /api/owners/rentals/{id}/photos/{stage}:
+    post:
+      operationId: ownersInspectionUpload
+      summary: Tải ảnh biên bản giao hoặc trả xe
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: stage, in: path, required: true, schema: { type: string, enum: [CHECK_IN, CHECK_OUT] } }
+      requestBody:
+        required: true
+        description: Tối đa 5 MB. Gửi lại toàn bộ data của phản hồi trong vòng một giờ khi lưu biên bản hoặc hồ sơ.
+        content:
+          image/png: { schema: { type: string, format: binary } }
+          image/jpeg: { schema: { type: string, format: binary } }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/drivers/rentals/{id}/photos/{stage}:
+    post:
+      operationId: driversInspectionUpload
+      summary: Tải ảnh biên bản giao hoặc trả xe
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: stage, in: path, required: true, schema: { type: string, enum: [CHECK_IN, CHECK_OUT] } }
+      requestBody:
+        required: true
+        description: Tối đa 5 MB. Gửi lại toàn bộ data của phản hồi trong vòng một giờ khi lưu biên bản hoặc hồ sơ.
+        content:
+          image/png: { schema: { type: string, format: binary } }
+          image/jpeg: { schema: { type: string, format: binary } }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/admin/rentals/{id}/photos/{stage}:
+    post:
+      operationId: adminInspectionUpload
+      summary: Tải ảnh biên bản giao hoặc trả xe
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: stage, in: path, required: true, schema: { type: string, enum: [CHECK_IN, CHECK_OUT, SWAP_OUT, SWAP_IN] } }
+      requestBody:
+        required: true
+        description: Tối đa 5 MB. Gửi lại toàn bộ data của phản hồi trong vòng một giờ khi lưu biên bản hoặc hồ sơ.
+        content:
+          image/png: { schema: { type: string, format: binary } }
+          image/jpeg: { schema: { type: string, format: binary } }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/owners/me/vehicles/{id}/files/{kind}:
+    post:
+      operationId: uploadVehicleFile
+      summary: Tải ảnh xe hoặc giấy tờ đối tác
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: kind, in: path, required: true, schema: { type: string, enum: [IMAGE, VEHICLE_REGISTRATION, INSPECTION, INSURANCE] } }
+      requestBody:
+        required: true
+        description: Tối đa 5 MB. Gửi lại toàn bộ data của phản hồi trong vòng một giờ khi lưu biên bản hoặc hồ sơ.
+        content:
+          image/png: { schema: { type: string, format: binary } }
+          image/jpeg: { schema: { type: string, format: binary } }
+          application/pdf: { schema: { type: string, format: binary } }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/vehicles/images/{photoId}:
+    get:
+      operationId: vehicleImage
+      summary: Xem ảnh công khai của xe
+      security: []
+      parameters:
+        - { name: photoId, in: path, required: true, schema: { type: string } }
+      responses:
+        "302": { description: Liên kết ảnh xe }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/rentals/{id}/photos/{photoId}:
+    get:
+      operationId: inspectionPhoto
+      summary: Lấy liên kết có thời hạn để xem ảnh biên bản
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: photoId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/admin/vehicle-documents/{id}/download-url:
+    get:
+      operationId: vehicleDocumentDownload
+      summary: Xem tệp giấy tờ xe đối tác
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "404": { $ref: "#/components/responses/NotFound" }
 components:
   securitySchemes:
     bearerAuth:
@@ -4875,6 +5287,107 @@ components:
       scheme: bearer
       bearerFormat: JWT
   schemas:
+    FineNotice:
+      type: object
+      required: [plateNumber, occurredAt, noticeNo, issuer, amount, location, violation, upload]
+      properties:
+        plateNumber: { type: string }
+        occurredAt: { type: string, format: date-time }
+        noticeNo: { type: string }
+        issuer: { type: string }
+        amount: { type: integer, minimum: 1 }
+        location: { type: string }
+        violation: { type: string }
+        upload: { $ref: "#/components/schemas/UploadReceipt" }
+    FineReview:
+      type: object
+      required: [version, action, note]
+      description: Khi phân trách nhiệm cần số tiền, bên nộp, bên nhận, xác nhận đã đối chiếu và chứng từ nếu có ứng trước.
+      properties:
+        version: { type: integer }
+        action: { enum: [ASSIGN, DISMISS] }
+        note: { type: string }
+        checked: { const: true }
+        responsible: { enum: [CUSTOMER, DRIVER, OWNER] }
+        payee: { enum: [OWNER, PLATFORM, AUTHORITY] }
+        priorChargeCheck: { type: string }
+        amount: { type: integer }
+        upload: { $ref: "#/components/schemas/UploadReceipt" }
+    FineResponse:
+      type: object
+      required: [version, action]
+      description: Khiếu nại cần lý do. Các thao tác khác cần số tiền. Gửi biên lai cần mã giao dịch và chứng từ.
+      properties:
+        version: { type: integer }
+        action: { enum: [ACCEPT, APPEAL, PAY_WALLET, SUBMIT_RECEIPT] }
+        note: { type: string }
+        amount: { type: integer }
+        reference: { type: string }
+        upload: { $ref: "#/components/schemas/UploadReceipt" }
+    FineReconcile:
+      type: object
+      required: [version, action, note, amount, reference]
+      properties:
+        version: { type: integer }
+        action: { enum: [CONFIRM, REJECT] }
+        note: { type: string }
+        amount: { type: integer }
+        reference: { type: string }
+    UploadReceipt:
+      type: object
+      required: [key, size, mimeType, expires, signature]
+      properties:
+        key: { type: string }
+        size: { type: integer, maximum: 5242880 }
+        mimeType: { type: string, enum: [image/png, image/jpeg, application/pdf] }
+        expires: { type: integer, description: Thời hạn xác nhận tính bằng mili giây từ mốc Unix }
+        signature: { type: string }
+    VehicleImageUpload:
+      type: object
+      required: [upload]
+      properties:
+        upload: { $ref: "#/components/schemas/UploadReceipt" }
+        angle: { type: string }
+        sortOrder: { type: integer, minimum: 0, maximum: 20 }
+    VehicleFileUpload:
+      type: object
+      required: [type, upload]
+      properties:
+        upload: { $ref: "#/components/schemas/UploadReceipt" }
+        type: { type: string, enum: [VEHICLE_REGISTRATION, INSPECTION, INSURANCE] }
+        fileName: { type: string }
+        expiresAt: { type: string, format: date-time, description: Bắt buộc đối với đăng kiểm và bảo hiểm }
+    HandoverPin:
+      type: object
+      required: [pin]
+      properties:
+        pin: { type: string, pattern: "^[0-9]{4}$" }
+    SwapReading:
+      type: object
+      required: [km, fuel, photo]
+      properties:
+        km: { type: integer, minimum: 0, maximum: 2000000 }
+        fuel: { type: integer, minimum: 0, maximum: 100 }
+        photo: { $ref: "#/components/schemas/UploadReceipt" }
+    Inspection:
+      type: object
+      required: [photos, odometerKm, fuelLevelPct]
+      properties:
+        legSequence: { type: integer, minimum: 1, description: Khi trả xe đã đổi phải gửi số thứ tự chặng cuối cùng trong legs }
+        odometerKm: { type: integer, minimum: 0 }
+        fuelLevelPct: { type: integer, minimum: 0, maximum: 100 }
+        conditionNotes: { type: string }
+        photos:
+          type: array
+          minItems: 1
+          maxItems: 12
+          items: { $ref: "#/components/schemas/UploadReceipt" }
+    InspectionIn:
+      allOf:
+        - $ref: "#/components/schemas/Inspection"
+        - type: object
+          properties:
+            pin: { type: string, pattern: "^[0-9]{4}$", description: Bỏ trống để chờ khách tự nhập mã }
     ApiSuccess:
       type: object
       required:

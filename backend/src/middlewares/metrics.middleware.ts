@@ -1,5 +1,5 @@
 import type { RequestHandler } from "express";
-import { Counter, Histogram, Registry, collectDefaultMetrics } from "prom-client";
+import { Counter, Histogram, Registry, collectDefaultMetrics } from "@prometheus-io/client";
 export const metricsRegistry = new Registry();
 collectDefaultMetrics({ register: metricsRegistry, prefix: "goride_" });
 const requests = new Counter({
@@ -17,7 +17,12 @@ const duration = new Histogram({
 export const metricsMiddleware: RequestHandler = (req, res, next) => {
   const end = duration.startTimer();
   res.on("finish", () => {
-    const labels = { method: req.method, route: req.route?.path ?? req.path, status: String(res.statusCode) };
+    // Unmatched URLs can contain private identifiers and create unbounded time series.
+    const labels = {
+      method: req.method,
+      route: req.route?.path ?? "unmatched",
+      status: String(res.statusCode)
+    };
     requests.inc(labels);
     end(labels);
   });

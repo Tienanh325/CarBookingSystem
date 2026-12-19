@@ -7,7 +7,7 @@ import { StatusBadge } from "../StatusBadge";
 import { mutate } from "../../services/api";
 import { useResource } from "../../services/live";
 
-import { money, type Promotion, type VehicleType } from "../../types";
+import { labels, money, type Promotion, type VehicleType } from "../../types";
 
 function normalizeSearch(value: string) {
   return value
@@ -83,7 +83,7 @@ export function SurchargeView({ canManageRules }: { canManageRules: boolean }) {
                 <td>
                   <strong>{r.name}</strong>
                 </td>
-                <td>{r.type}</td>
+                <td>{labels[r.type] ?? r.type}</td>
                 <td className="tabular">x{r.multiplier}</td>
                 <td className="tabular">{money(r.fixedAmount)}</td>
                 <td>
@@ -107,10 +107,10 @@ export function SurchargeView({ canManageRules }: { canManageRules: boolean }) {
               <label>
                 Loại phụ phí
                 <select name="type" defaultValue="WEEKEND">
-                  <option value="WEEKEND">WEEKEND (Cuối tuần)</option>
-                  <option value="HOLIDAY">HOLIDAY (Ngày lễ)</option>
-                  <option value="PEAK_HOUR">PEAK_HOUR (Cao điểm)</option>
-                  <option value="OUT_OF_HOURS">OUT_OF_HOURS (Ngoài giờ)</option>
+                  <option value="WEEKEND">Cuối tuần</option>
+                  <option value="HOLIDAY">Ngày lễ</option>
+                  <option value="PEAK_HOUR">Giờ cao điểm</option>
+                  <option value="OUT_OF_HOURS">Ngoài giờ</option>
                 </select>
               </label>
               <label>
@@ -188,7 +188,7 @@ export function PromotionsView() {
     <section className="data-panel">
       <div className="data-panel-heading">
         <div>
-          <h2>Khuyến mãi & Cơ chế Đồng tài trợ (Platform vs Owner)</h2>
+          <h2>Khuyến mãi và tỷ lệ tài trợ</h2>
           <p className="muted-copy">
             Phần trợ giá của sàn sẽ được ghi nhận vào chi phí để tính lợi nhuận ròng.
           </p>
@@ -231,7 +231,12 @@ export function PromotionsView() {
                 <td>{p.name}</td>
                 <td className="tabular">{p.type === "PERCENTAGE" ? `${p.value}%` : money(p.value)}</td>
                 <td>
-                  {p.sponsorType} ({Math.round(Number(p.platformShareRate) * 100)}% sàn)
+                  {p.sponsorType === "PLATFORM"
+                    ? "Nền tảng"
+                    : p.sponsorType === "PARTNER"
+                      ? "Chủ xe"
+                      : "Đồng tài trợ"}{" "}
+                  ({Math.round(Number(p.platformShareRate) * 100)}% sàn)
                 </td>
                 <td>
                   <StatusBadge tone={p.isActive ? "success" : "neutral"}>

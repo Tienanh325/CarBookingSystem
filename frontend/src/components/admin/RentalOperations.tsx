@@ -1,3 +1,8 @@
+import { FinePanel } from "../fines/FinePanel";
+import { RentalOperations as Exceptions } from "../RentalOperations";
+import { DisputePanel, hasDispute } from "../DisputePanel";
+import { InspectionFields, readPhotos, DamageClaim, readDamageClaim } from "../Evidence";
+import { DisputeForm } from "../AdminStitchScreens";
 import { useState, type FormEvent } from "react";
 import { Eye, RefreshCw } from "lucide-react";
 
@@ -28,8 +33,6 @@ export function RentalsAdminView({ canManageRentals }: { canManageRentals: boole
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<RentalBooking | null>(null);
   const [driverId, setDriverId] = useState("");
-  const [disputeNote, setDisputeNote] = useState("");
-  const [chargeDecisions, setChargeDecisions] = useState<Record<string, "CONFIRMED" | "WAIVED">>({});
   const [cancelReason, setCancelReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -43,9 +46,9 @@ export function RentalsAdminView({ canManageRentals }: { canManageRentals: boole
     try {
       const detail = await apiRequest<RentalBooking>(`/admin/rentals/${id}`);
       setSelected(detail);
-      const initialDecisions: Record<string, "CONFIRMED" | "WAIVED"> = {};
-      for (const c of detail.extraCharges ?? []) initialDecisions[c.id] = "CONFIRMED";
-      setChargeDecisions(initialDecisions);
+      setCancelReason("");
+      setDriverId("");
+      setError("");
     } catch (e) {
       setError((e as Error).message);
     }
@@ -73,7 +76,7 @@ export function RentalsAdminView({ canManageRentals }: { canManageRentals: boole
       fuelLevelPct: Number(f.get("fuelLevelPct")),
       conditionNotes: String(f.get("conditionNotes") || ""),
       ...(f.get("pin") ? { pin: String(f.get("pin")) } : {}),
-      photos: []
+      photos: readPhotos(f)
     });
   }
 
@@ -81,10 +84,12 @@ export function RentalsAdminView({ canManageRentals }: { canManageRentals: boole
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     await act(`/admin/rentals/${rentalId}/check-out`, {
+      legSequence: selected?.legs?.at(-1)?.sequence,
+      photos: readPhotos(f),
       odometerKm: Number(f.get("odometerKm")),
       fuelLevelPct: Number(f.get("fuelLevelPct")),
       conditionNotes: String(f.get("conditionNotes") || ""),
-      extraCharges: []
+      extraCharges: readDamageClaim(f)
     });
   }
 
@@ -162,7 +167,7 @@ export function RentalsAdminView({ canManageRentals }: { canManageRentals: boole
                 <td className="tabular">
                   <strong>{money(r.finalTotal ?? r.estimatedRentalTotal)}</strong>
                   <small className="record-id">
-                    DT thuần: {money(r.platformNetRevenue)} · Cọc: {money(r.depositHeldAmount)}
+                    Doanh thu thuần: {money(r.platformNetRevenue)} · Cọc: {money(r.depositHeldAmount)}
                   </small>
                 </td>
                 <td>
@@ -194,6 +199,15 @@ export function RentalsAdminView({ canManageRentals }: { canManageRentals: boole
           <div style={{ display: "grid", gap: 16 }}>
             <Feedback error={error} />
             <RentalDetails rental={selected} />
+            {canManageRentals && selected.vehicleId && selected.status === "COMPLETED" && (
+              <FinePanel key={"fine-" + selected.id} rentalId={selected.id} />
+            )}
+            {canManageRentals && selected.status === "IN_RENTAL" && selected.vehicleId && (
+              <Exceptions key={selected.id} rentalId={selected.id} canManage />
+            )}
+            {canManageRentals && selected.status === "COMPLETED" && hasDispute(selected) && (
+              <DisputePanel key={selected.id} rental={selected} readOnly />
+            )}
 
             {canManageRentals &&
               (selected.rentalMode === "WITH_DRIVER" || selected.rentalMode === "DRIVER_ONLY") &&
@@ -225,24 +239,30 @@ export function RentalsAdminView({ canManageRentals }: { canManageRentals: boole
 
             {canManageRentals &&
               selected.vehicle?.ownershipType === "PLATFORM" &&
+              !(
+                selected.status === "READY_FOR_HANDOVER" &&
+                selected.inspections?.some((i) => i.type === "CHECK_IN" && i.photos?.some((p) => p.objectKey))
+              ) &&
               ["CONFIRMED", "DRIVER_ASSIGNED", "READY_FOR_HANDOVER"].includes(selected.status) && (
                 <form
+                  key={selected.id + "In"}
                   className="live-form surface-card"
                   style={{ background: "var(--surface-subtle)", margin: 0 }}
                   onSubmit={(e) => void submitB2cCheckIn(e, selected.id)}
                 >
-                  <strong style={{ fontSize: 14 }}>Check-in Đội xe Công ty (B2C)</strong>
+                  <InspectionFields path={`/admin/rentals/${selected.id}/photos/CHECK_IN`} />
+                  <strong style={{ fontSize: 14 }}>Bàn giao xe công ty</strong>
                   <div className="coordinate-fields">
                     <label>
-                      ODO giao (km)
-                      <input name="odometerKm" type="number" defaultValue={10000} required min={0} />
+                      Số công tơ mét khi giao (km)
+                      <input name="odometerKm" type="number" required min={0} />
                     </label>
                     <label>
                       Nhiên liệu / Pin (%)
                       <input
                         name="fuelLevelPct"
                         type="number"
-                        defaultValue={100}
+
                         required
                         min={0}
                         max={100}
@@ -250,11 +270,17 @@ export function RentalsAdminView({ canManageRentals }: { canManageRentals: boole
                     </label>
                   </div>
                   <div className="coordinate-fields">
-                    <input name="pin" maxLength={4} placeholder="PIN 4 số (tùy chọn)" />
+                    <input
+                      name="pin"
+                      inputMode="numeric"
+                      pattern="[0-9]{4}"
+                      maxLength={4}
+                      placeholder="Mã bàn giao 4 số (nếu có)"
+                    />
                     <input name="conditionNotes" placeholder="Ghi chú giao xe..." />
                   </div>
                   <button className="primary-button compact" disabled={busy}>
-                    Xác nhận Check-in B2C
+                    Xác nhận bàn giao xe
                   </button>
                 </form>
               )}
@@ -263,102 +289,54 @@ export function RentalsAdminView({ canManageRentals }: { canManageRentals: boole
               selected.vehicle?.ownershipType === "PLATFORM" &&
               ["IN_RENTAL", "OVERDUE"].includes(selected.status) && (
                 <form
+                  key={selected.id + "Out" + (selected.legs?.length ?? 0)}
                   className="live-form surface-card"
                   style={{ background: "var(--surface-subtle)", margin: 0 }}
                   onSubmit={(e) => void submitB2cCheckOut(e, selected.id)}
                 >
-                  <strong style={{ fontSize: 14 }}>Check-out Đội xe Công ty (B2C)</strong>
+                  <InspectionFields path={`/admin/rentals/${selected.id}/photos/CHECK_OUT`} />
+                  <strong style={{ fontSize: 14 }}>Nhận lại xe công ty</strong>
                   <div className="coordinate-fields">
                     <label>
-                      ODO trả (km)
-                      <input name="odometerKm" type="number" defaultValue={10120} required min={0} />
+                      Số công tơ mét khi trả (km)
+                      <input name="odometerKm" type="number" required min={0} />
                     </label>
                     <label>
                       Nhiên liệu / Pin (%)
                       <input
                         name="fuelLevelPct"
                         type="number"
-                        defaultValue={100}
+
                         required
                         min={0}
                         max={100}
                       />
                     </label>
                   </div>
+                  {selected.vehicleId && <DamageClaim />}
                   <input name="conditionNotes" placeholder="Ghi chú thu hồi xe..." />
                   <button className="primary-button compact" disabled={busy}>
-                    Hoàn tất Check-out B2C
+                    Xác nhận đã nhận lại xe
                   </button>
                 </form>
               )}
 
             {canManageRentals && selected.status === "DISPUTED" && (
-              <div
-                className="live-form surface-card"
-                style={{ background: "var(--surface-subtle)", margin: 0 }}
-              >
-                <strong style={{ fontSize: 14 }}>Phán quyết tranh chấp từng khoản phí</strong>
-                {(selected.extraCharges ?? []).map((c) => (
-                  <div
-                    key={c.id}
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      gap: 10,
-                      padding: "8px 10px",
-                      border: "1px solid var(--line)",
-                      borderRadius: 8,
-                      background: "var(--surface)"
-                    }}
-                  >
-                    <div style={{ fontSize: 12.5 }}>
-                      <strong>{labels[c.category] ?? c.category}</strong> · {money(c.amount)}
-                      <small style={{ display: "block", color: "var(--muted)" }}>{c.description}</small>
-                    </div>
-                    <select
-                      value={chargeDecisions[c.id] ?? "CONFIRMED"}
-                      onChange={(e) =>
-                        setChargeDecisions((prev) => ({
-                          ...prev,
-                          [c.id]: e.target.value as "CONFIRMED" | "WAIVED"
-                        }))
-                      }
-                      style={{ width: "auto", minWidth: 130 }}
-                    >
-                      <option value="CONFIRMED">Chấp nhận thu</option>
-                      <option value="WAIVED">Miễn giảm (Waive)</option>
-                    </select>
-                  </div>
-                ))}
-                <label>
-                  Ghi chú phán quyết của Admin
-                  <input
-                    value={disputeNote}
-                    onChange={(e) => setDisputeNote(e.target.value)}
-                    placeholder="Ghi chú xử lý tranh chấp..."
-                  />
-                </label>
-                <button
-                  className="primary-button"
-                  disabled={busy || disputeNote.trim().length < 3}
-                  onClick={() =>
-                    void act(`/admin/rentals/${selected.id}/resolve-dispute`, {
-                      note: disputeNote,
-                      resolutions: (selected.extraCharges ?? []).map((c) => ({
-                        chargeId: c.id,
-                        status: chargeDecisions[c.id] ?? "CONFIRMED"
-                      }))
-                    })
-                  }
-                >
-                  Chốt phán quyết & Tất toán đơn
-                </button>
-              </div>
+              <DisputeForm
+                key={selected.id}
+                rental={selected}
+                canManage={canManageRentals}
+                done={() => {
+                  setSelected(null);
+                  void resource.reload();
+                }}
+              />
             )}
 
             {canManageRentals &&
+              !selected.legs?.length &&
               ![
+                "DISPUTED",
                 "COMPLETED",
                 "CANCELLED_BY_CUSTOMER",
                 "CANCELLED_BY_OWNER",
@@ -370,11 +348,11 @@ export function RentalsAdminView({ canManageRentals }: { canManageRentals: boole
                   style={{ background: "var(--surface-subtle)", margin: 0 }}
                 >
                   <label>
-                    Hủy đơn khẩn cấp bởi Admin
+                    Quản trị viên hủy đơn khẩn cấp
                     <input
                       value={cancelReason}
                       onChange={(e) => setCancelReason(e.target.value)}
-                      placeholder="Lý do Admin hủy đơn (tối thiểu 3 ký tự)..."
+                      placeholder="Lý do hủy đơn (tối thiểu 3 ký tự)..."
                     />
                   </label>
                   <button

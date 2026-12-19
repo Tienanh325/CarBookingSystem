@@ -1,3 +1,5 @@
+import { RentalLegs } from "./RentalLegs";
+import { EvidencePhoto } from "./Evidence";
 import { RentalDocuments } from "./RentalDocuments";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AlertCircle, Check, FileText, KeyRound, MapPin, Search, ShieldCheck, User, X } from "lucide-react";
@@ -65,6 +67,7 @@ export function Modal({ title, close, children }: { title: string; close: () => 
 }
 
 export function ConfirmReasonModal({
+  error,
   title,
   description,
   label = "Lý do / Ghi chú kiểm toán",
@@ -77,6 +80,7 @@ export function ConfirmReasonModal({
   close
 }: {
   title: string;
+  error?: string;
   description?: string;
   label?: string;
   placeholder?: string;
@@ -98,6 +102,7 @@ export function ConfirmReasonModal({
         }}
       >
         {description && <p className="muted-copy">{description}</p>}
+        <Feedback error={error} />
         <label>
           {label}
           <textarea
@@ -152,6 +157,7 @@ export function RentalDetails({ rental }: { rental: RentalBooking }) {
   return (
     <div className="ride-details">
       <RentalDocuments key={rental.id} rentalId={rental.id} />
+      <RentalLegs legs={rental.legs} />
       <div
         style={{
           display: "flex",
@@ -296,7 +302,7 @@ export function RentalDetails({ rental }: { rental: RentalBooking }) {
           </div>
         )}
         <div className="quote-breakdown-row">
-          <span>VAT ({Math.round(Number(rental.vatRate) * 100)}%)</span>
+          <span>Thuế giá trị gia tăng (VAT) · {Math.round(Number(rental.vatRate) * 100)}%</span>
           <strong>{money(rental.vatAmount)}</strong>
         </div>
         <div
@@ -322,7 +328,7 @@ export function RentalDetails({ rental }: { rental: RentalBooking }) {
         )}
         {Number(rental.extraChargesTotal) > 0 && (
           <div className="quote-breakdown-row">
-            <span>Phí phát sinh sau Check-out</span>
+            <span>Phí phát sinh khi trả xe</span>
             <strong>
               {money(rental.extraChargesTotal)} (Thu hộ cầu đường: {money(rental.extraPassthroughTotal)})
             </strong>
@@ -355,7 +361,7 @@ export function RentalDetails({ rental }: { rental: RentalBooking }) {
               <div>
                 <strong>{labels[charge.category] ?? charge.category}</strong>: {charge.description}
                 <small style={{ display: "block", color: "var(--muted)" }}>
-                  {charge.taxable ? "Chịu thuế VAT" : "Thu hộ miễn tính doanh thu sàn"}
+                  {charge.taxable ? "Chịu thuế giá trị gia tăng (VAT)" : "Thu hộ miễn tính doanh thu sàn"}
                 </small>
               </div>
               <div style={{ textAlign: "right" }}>
@@ -376,10 +382,23 @@ export function RentalDetails({ rental }: { rental: RentalBooking }) {
           <strong style={{ fontSize: 13 }}>Biên bản giao & nhận xe</strong>
           {rental.inspections.map((ins) => (
             <div key={ins.id} style={{ fontSize: 12.5, color: "var(--ink-secondary)" }}>
-              <strong>{ins.type === "CHECK_IN" ? "Check-in bàn giao" : "Check-out thu hồi"}</strong>: ODO{" "}
+              <strong>{ins.type === "CHECK_IN" ? "Bàn giao xe" : "Nhận lại xe"}</strong>: Số công tơ mét{" "}
               <span className="mono">{ins.odometerKm}</span> km · Nhiên liệu/Pin{" "}
               <span className="mono">{ins.fuelLevelPct}%</span>
               {ins.conditionNotes ? ` · ${ins.conditionNotes}` : ""}
+              <div className="grid grid-cols-2 gap-2">
+                {ins.photos?.map((p, i) => (
+                  <EvidencePhoto
+                    key={p.id}
+                    rentalId={rental.id}
+                    photoId={p.id}
+                    label={"Ảnh biên bản " + (i + 1)}
+                  />
+                ))}
+              </div>
+              {ins.type === "CHECK_IN" && rental.status === "READY_FOR_HANDOVER" && (
+                <p>Đang chờ khách xác nhận mã bàn giao.</p>
+              )}
             </div>
           ))}
         </div>
@@ -389,7 +408,8 @@ export function RentalDetails({ rental }: { rental: RentalBooking }) {
         <div className="inline-success" style={{ margin: 0 }}>
           <FileText size={16} />
           <span>
-            Hóa đơn VAT <strong className="mono">{rental.invoice.invoiceNumber}</strong> · Tổng{" "}
+            Hóa đơn thuế giá trị gia tăng (VAT){" "}
+            <strong className="mono">{rental.invoice.invoiceNumber}</strong> · Tổng{" "}
             <strong>{money(rental.invoice.total)}</strong>
           </span>
         </div>

@@ -12,10 +12,17 @@ import {
 import { useState, type FormEvent } from "react";
 import { apiRequest, mutate } from "../services/api";
 import { useLive, useResource } from "../services/live";
-import { terminal, type RentalBooking } from "../types";
+import { labels, terminal, type RentalBooking } from "../types";
 
 type Contact = { id: string; name: string; relationship?: string; phone: string; isPrimary: boolean };
-type Ticket = { id: string; ticketNo: string; subject: string; status: string; priority: string };
+type Ticket = {
+  resolution?: string | null;
+  id: string;
+  ticketNo: string;
+  subject: string;
+  status: string;
+  priority: string;
+};
 type Message = { id: string; body: string; createdAt: string; sender: { id: string; fullName: string } };
 
 export function SafetyCenter() {
@@ -68,7 +75,7 @@ export function SafetyCenter() {
           lng: position?.coords.longitude,
           message: "Yêu cầu hỗ trợ khẩn cấp từ GoRent"
         }),
-      "Đã gửi cảnh báo SOS đến đội vận hành."
+      "Đã gửi cảnh báo khẩn cấp (SOS) đến đội vận hành."
     );
   }
 
@@ -168,7 +175,7 @@ export function SafetyCenter() {
                 disabled={busy}
                 onClick={() => void sos()}
               >
-                <ShieldAlert size={16} /> Gửi SOS khẩn cấp
+                <ShieldAlert size={16} /> Gửi cảnh báo khẩn cấp (SOS)
               </button>
               <button
                 className="secondary-button compact"
@@ -262,7 +269,7 @@ export function SafetyCenter() {
             )}
             <details>
               <summary>
-                <LifeBuoy size={17} /> Ticket hỗ trợ ({tickets.data?.items.length ?? 0})
+                <LifeBuoy size={17} /> Yêu cầu hỗ trợ ({tickets.data?.items.length ?? 0})
               </summary>
               <div className="compact-list">
                 {tickets.data?.items.map((ticket) => (
@@ -272,7 +279,20 @@ export function SafetyCenter() {
                         {ticket.ticketNo} · {ticket.subject}
                       </strong>
                       <small>
-                        {ticket.status} · {ticket.priority}
+                        {labels[ticket.status] ?? ticket.status} · Ưu tiên{" "}
+                        {
+                          (
+                            { HIGH: "cao", LOW: "thấp", URGENT: "khẩn cấp", MEDIUM: "trung bình" } as Record<
+                              string,
+                              string
+                            >
+                          )[ticket.priority]
+                        }
+                        {ticket.resolution && (
+                          <span className="block break-words whitespace-pre-wrap">
+                            Kết quả xử lý — {ticket.resolution}
+                          </span>
+                        )}
                       </small>
                     </span>
                   </div>

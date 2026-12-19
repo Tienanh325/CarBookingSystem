@@ -9,6 +9,7 @@ export const createTicketSchema = z.object({
 });
 export const ticketMessageSchema = z.object({ body: z.string().trim().min(1).max(5000) });
 export const ticketListSchema = z.object({
+  source: z.enum(["rating"]).optional(),
   status: z.enum(["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"]).optional(),
   priority: z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]).optional(),
   page: z.coerce.number().int().positive().default(1),

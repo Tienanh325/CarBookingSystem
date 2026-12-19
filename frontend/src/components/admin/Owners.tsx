@@ -1,3 +1,4 @@
+import { ratingText } from "../../types";
 import { useState, type FormEvent } from "react";
 import { Ban, Check, Pencil, Plus, RefreshCw, X } from "lucide-react";
 
@@ -270,7 +271,7 @@ export function OwnersAdminView({ canApprove }: { canApprove: boolean }) {
     <section className="data-panel">
       <div className="data-panel-heading">
         <div>
-          <h2>Quản lý Chủ xe Đối tác (Model A — P2P)</h2>
+          <h2>Quản lý chủ xe đối tác</h2>
           <p className="muted-copy">Kiểm duyệt hồ sơ pháp lý, mã số thuế và chính sách khấu trừ hộ.</p>
         </div>
         {canApprove && (
@@ -423,8 +424,7 @@ export function OwnersAdminView({ canApprove }: { canApprove: boolean }) {
                   <Badge status={detailOwner.verificationStatus} />
                 </div>
                 <span>
-                  Tổng chuyến: {detailOwner.totalRentals} · Đánh giá: ★{" "}
-                  {Number(detailOwner.ratingAvg ?? 5).toFixed(1)}
+                  Tổng chuyến: {detailOwner.totalRentals} · {ratingText(detailOwner)}
                 </span>
               </div>
             </div>

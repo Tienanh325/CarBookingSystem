@@ -1,3 +1,4 @@
+import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { mutate, saveSession } from "../services/api";
@@ -29,7 +30,7 @@ export function PortalUserMenu({ variant = "light" }: { variant?: "light" | "com
     { path: "/customer", label: "Khách thuê xe", icon: "directions_car" },
     { path: "/owner", label: "Chủ xe đối tác", icon: "garage_home" },
     { path: "/driver", label: "Cổng tài xế VIP", icon: "badge" },
-    { path: "/admin", label: "Trung tâm Admin", icon: "admin_panel_settings" }
+    { path: "/admin", label: "Trung tâm quản trị", icon: "admin_panel_settings" }
   ].filter((item) => {
     if (!user) return item.path === "/customer";
     if (item.path === "/admin") return canAccessOperationsPortal(roles, user.permissions);
@@ -102,7 +103,7 @@ export function PortalUserMenu({ variant = "light" }: { variant?: "light" | "com
             </div>
             <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white" />
           </div>
-          <span className="material-symbols-outlined text-on-surface-variant text-[18px]">expand_more</span>
+          <ChevronDown size={18} className="text-on-surface-variant" aria-hidden />
         </button>
 
         {open && (

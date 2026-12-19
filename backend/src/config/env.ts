@@ -21,6 +21,7 @@ export const env = {
     .map((origin) => origin.trim())
     .filter(Boolean),
   apiRateLimit: readNumber("API_RATE_LIMIT", 600),
+  authRateLimit: nodeEnv === "test" ? readNumber("TEST_AUTH_RATE_LIMIT", 30) : 30,
   databaseUrl: process.env.DATABASE_URL,
   redisUrl: process.env.REDIS_URL,
   metricsToken: process.env.METRICS_TOKEN,

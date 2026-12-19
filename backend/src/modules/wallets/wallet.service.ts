@@ -1,3 +1,4 @@
+import { emitToUser, emitAdmin } from "../../realtime/socket";
 import {
   Prisma,
   type PartnerLedgerType,
@@ -293,7 +294,7 @@ export async function createRefundRequestTx(
     amount: input.amount,
     pendingSettlementDelta: input.amount,
     type: "SETTLEMENT",
-    description: `Pending refund/deposit release ${request.id}`
+    description: `Chờ duyệt hoàn tiền ${request.id}`
   });
   await tx.payment.update({ where: { id: input.payment.id }, data: { status: "REFUND_PENDING" } });
   await writeFinancialAudit(tx, {
@@ -313,6 +314,25 @@ export async function requestRentalRefund(
 ) {
   return prisma.$transaction(
     async (tx) => {
+      const rental = await tx.rentalBooking.findFirst({
+        where: { id: rentalId, customerId: userId },
+        select: { status: true }
+      });
+      if (
+        rental &&
+        ![
+          "COMPLETED",
+          "CANCELLED_BY_CUSTOMER",
+          "CANCELLED_BY_OWNER",
+          "CANCELLED_BY_SYSTEM",
+          "EXPIRED"
+        ].includes(rental.status)
+      )
+        throw new ApiError(
+          409,
+          "REFUND_BEFORE_SETTLEMENT",
+          "Hãy hoàn tất quyết toán đơn trước khi yêu cầu hoàn tiền."
+        );
       const payment = await tx.payment.findFirst({
         where: { rentalId, customerId: userId, status: { in: ["PAID", "PARTIALLY_PAID", "REFUND_PENDING"] } },
         orderBy: { createdAt: "desc" }
@@ -514,14 +534,38 @@ export async function reconcileCompletedRentalSettlement(
     customerId: string;
     finalTotal: number;
     depositRefundedAmount: number;
+    dispute?: { method: PaymentMethod; held: number };
     actorId?: string;
   }
 ) {
   const payments = await tx.payment.findMany({
-    where: { rentalId: input.rentalId, status: { not: "VOIDED" } },
+    where: { rentalId: input.rentalId, status: { notIn: ["VOIDED", "FAILED"] } },
     orderBy: { createdAt: "asc" }
   });
-  const primary = payments[0];
+  const primary = payments.find((p) => p.purpose === "RENTAL_INITIAL") ?? payments[0];
+  if (
+    input.dispute &&
+    !(input.dispute.method === "CASH" && !primary && !payments.length && input.dispute.held === 0) &&
+    (!primary ||
+      primary.method !== input.dispute.method ||
+      payments.some(
+        (p) =>
+          p.customerId !== input.customerId ||
+          p.method !== primary.method ||
+          ["REFUND_PENDING", "REFUNDED"].includes(p.status) ||
+          Number(p.refundedAmount) > 0
+      ) ||
+      (primary.method === "CASH"
+        ? input.dispute.held !== 0
+        : Number(primary.depositHoldAmount) !== input.dispute.held) ||
+      (primary.method === "WALLET" && primary.status !== "AUTHORIZED") ||
+      (primary.method === "VIETQR" && primary.status !== "PAID"))
+  )
+    throw new ApiError(
+      409,
+      "DISPUTE_PAYMENT_MISMATCH",
+      "Giao dịch và tiền cọc chưa khớp. Hãy đối soát trước khi chốt."
+    );
   if (!primary) {
     return tx.payment.create({
       data: {
@@ -572,6 +616,11 @@ export async function reconcileCompletedRentalSettlement(
       create: { userId: input.customerId },
       update: { updatedAt: new Date() }
     });
+    if (
+      Number(wallet.heldBalance) < totalAuthorized ||
+      (input.dispute && released !== input.depositRefundedAmount)
+    )
+      throw new ApiError(409, "WALLET_HOLD_MISMATCH", "Số tiền tạm giữ trong ví chưa khớp với quyết toán.");
     const availableCapture = Math.min(extraNeeded, Number(wallet.availableBalance));
     const receivable = extraNeeded - availableCapture;
 
@@ -592,7 +641,7 @@ export async function reconcileCompletedRentalSettlement(
         amount: -heldCapture,
         heldDelta: -heldCapture,
         type: "CAPTURE",
-        description: `Capture rental & extra charges for ${input.rentalId}`
+        description: `Thu tiền thuê và phụ phí đơn ${input.rentalId}`
       });
     }
     if (released > 0) {
@@ -603,7 +652,7 @@ export async function reconcileCompletedRentalSettlement(
         availableDelta: released,
         heldDelta: -released,
         type: "RELEASE",
-        description: `Release unused deposit hold for ${input.rentalId}`
+        description: `Trả cọc còn dư vào ví cho đơn ${input.rentalId}`
       });
     }
     if (availableCapture > 0) {
@@ -613,7 +662,7 @@ export async function reconcileCompletedRentalSettlement(
         amount: -availableCapture,
         availableDelta: -availableCapture,
         type: "CAPTURE",
-        description: `Capture additional checkout charges for ${input.rentalId}`
+        description: `Thu phần phí vượt cọc cho đơn ${input.rentalId}`
       });
     }
     if (receivable > 0) {
@@ -623,24 +672,26 @@ export async function reconcileCompletedRentalSettlement(
         amount: receivable,
         platformReceivableDelta: receivable,
         type: "RECEIVABLE",
-        description: `Outstanding rental balance for ${input.rentalId}`
+        description: `Còn phải thu cho đơn ${input.rentalId}`
       });
     }
 
-    const totalCapturedOnPrimary = heldCapture + availableCapture;
+    const extensions = authorizedPayments.filter((p) => p.id !== primary.id);
+    const extensionTotal = extensions.reduce((sum, p) => sum + Number(p.amount), 0);
+    const totalCapturedOnPrimary = heldCapture + availableCapture - extensionTotal;
     await tx.payment.update({
       where: { id: primary.id },
       data: {
-        amount: input.finalTotal,
+        amount: input.finalTotal - extensionTotal,
         capturedAmount: totalCapturedOnPrimary,
         status: receivable > 0 ? "PARTIALLY_PAID" : "PAID",
         paidAt: new Date()
       }
     });
-    for (const extraP of authorizedPayments.slice(1)) {
+    for (const extraP of extensions) {
       await tx.payment.update({
         where: { id: extraP.id },
-        data: { status: "PAID", paidAt: new Date() }
+        data: { status: "PAID", capturedAmount: extraP.amount, paidAt: new Date() }
       });
     }
     await writeFinancialAudit(tx, {
@@ -668,11 +719,13 @@ export async function reconcileCompletedRentalSettlement(
     throw new ApiError(409, "PAYMENT_REQUIRED", "Don thue chua duoc thanh toan VietQR");
   }
   const diff = input.finalTotal - paidTotal;
+  if (input.dispute && Math.max(0, -diff) !== input.depositRefundedAmount)
+    throw new ApiError(409, "REFUND_MISMATCH", "Số tiền đã thu không khớp với tiền cọc cần hoàn.");
   if (diff < 0) {
     await createRefundRequestTx(tx, {
       payment: primary,
       amount: Math.abs(diff),
-      reason: `Hoan coc du sau quyet toan don ${input.rentalId}`,
+      reason: `Hoàn cọc dư sau quyết toán đơn ${input.rentalId}`,
       requestedById: input.actorId ?? input.customerId
     });
   } else if (diff > 0) {
@@ -687,7 +740,7 @@ export async function reconcileCompletedRentalSettlement(
       amount: diff,
       platformReceivableDelta: diff,
       type: "RECEIVABLE",
-      description: `Outstanding post-rental charge for ${input.rentalId}`
+      description: `Còn phải thu sau chuyến ${input.rentalId}`
     });
     await tx.payment.update({
       where: { id: primary.id },
@@ -1068,7 +1121,7 @@ export async function createWithdrawalForPayee(
           }
         });
         if (!reserved.count) {
-          throw new ApiError(422, "WITHDRAWAL_INSUFFICIENT_BALANCE", "So du kha dung khong du");
+          throw new ApiError(422, "WITHDRAWAL_INSUFFICIENT_BALANCE", "Số dư khả dụng không đủ.");
         }
         await ownerLedger(tx, {
           walletId: wallet.id,
@@ -1106,7 +1159,7 @@ export async function createWithdrawalForPayee(
         }
       });
       if (!reserved.count) {
-        throw new ApiError(422, "WITHDRAWAL_INSUFFICIENT_BALANCE", "So du kha dung khong du");
+        throw new ApiError(422, "WITHDRAWAL_INSUFFICIENT_BALANCE", "Số dư khả dụng không đủ.");
       }
       await driverLedger(tx, {
         walletId: wallet.id,
@@ -1186,9 +1239,13 @@ export async function reviewWithdrawal(id: string, actorId: string, approve: boo
   return prisma.$transaction(
     async (tx) => {
       const request = await tx.withdrawalRequest.findUnique({ where: { id } });
-      if (!request) throw new ApiError(404, "WITHDRAWAL_NOT_FOUND", "Khong tim thay yeu cau rut tien");
+      if (!request) throw new ApiError(404, "WITHDRAWAL_NOT_FOUND", "Không tìm thấy yêu cầu rút tiền.");
       if (request.status !== "PENDING") {
-        throw new ApiError(409, "WITHDRAWAL_ALREADY_REVIEWED", "Yeu cau da duoc xu ly");
+        throw new ApiError(
+          409,
+          "WITHDRAWAL_ALREADY_REVIEWED",
+          "Yêu cầu đã được xử lý. Vui lòng làm mới danh sách."
+        );
       }
       const claimed = await tx.withdrawalRequest.updateMany({
         where: { id, status: "PENDING" },
@@ -1199,13 +1256,22 @@ export async function reviewWithdrawal(id: string, actorId: string, approve: boo
           reviewedAt: new Date()
         }
       });
-      if (!claimed.count) throw new ApiError(409, "WITHDRAWAL_ALREADY_REVIEWED", "Yeu cau da duoc xu ly");
+      if (!claimed.count)
+        throw new ApiError(
+          409,
+          "WITHDRAWAL_ALREADY_REVIEWED",
+          "Yêu cầu đã được xử lý. Vui lòng làm mới danh sách."
+        );
       const amount = Number(request.amount);
 
       if (request.payeeType === "OWNER" && request.ownerId) {
         const wallet = await tx.ownerWallet.findUniqueOrThrow({ where: { ownerId: request.ownerId } });
         if (Number(wallet.heldBalance) < amount) {
-          throw new ApiError(409, "WITHDRAWAL_BALANCE_CHANGED", "So du dang giu khong con hop le");
+          throw new ApiError(
+            409,
+            "WITHDRAWAL_BALANCE_CHANGED",
+            "Số tiền đang giữ đã thay đổi. Vui lòng kiểm tra lại ví."
+          );
         }
         if (approve) {
           await tx.ownerWallet.update({
@@ -1239,7 +1305,11 @@ export async function reviewWithdrawal(id: string, actorId: string, approve: boo
       } else if (request.driverId) {
         const wallet = await tx.driverWallet.findUniqueOrThrow({ where: { driverId: request.driverId } });
         if (Number(wallet.heldBalance) < amount) {
-          throw new ApiError(409, "WITHDRAWAL_BALANCE_CHANGED", "So du dang giu khong con hop le");
+          throw new ApiError(
+            409,
+            "WITHDRAWAL_BALANCE_CHANGED",
+            "Số tiền đang giữ đã thay đổi. Vui lòng kiểm tra lại ví."
+          );
         }
         if (approve) {
           await tx.driverWallet.update({
@@ -1333,15 +1403,15 @@ export async function listRefunds(query: {
 }
 
 export async function reviewRefund(id: string, actorId: string, approve: boolean, reason?: string) {
-  return prisma.$transaction(
+  const reviewed = await prisma.$transaction(
     async (tx) => {
       const request = await tx.refundRequest.findUnique({
         where: { id },
         include: { payment: true }
       });
-      if (!request) throw new ApiError(404, "REFUND_NOT_FOUND", "Khong tim thay yeu cau hoan tien");
+      if (!request) throw new ApiError(404, "REFUND_NOT_FOUND", "Không tìm thấy yêu cầu hoàn tiền.");
       if (request.status !== "PENDING") {
-        throw new ApiError(409, "REFUND_ALREADY_REVIEWED", "Yeu cau hoan tien da duoc xu ly");
+        throw new ApiError(409, "REFUND_ALREADY_REVIEWED", "Yêu cầu hoàn tiền đã được xử lý.");
       }
       const claimed = await tx.refundRequest.updateMany({
         where: { id, status: "PENDING" },
@@ -1352,7 +1422,12 @@ export async function reviewRefund(id: string, actorId: string, approve: boolean
           rejectionReason: approve ? null : reason
         }
       });
-      if (!claimed.count) throw new ApiError(409, "REFUND_ALREADY_REVIEWED", "Yeu cau da duoc xu ly");
+      if (!claimed.count)
+        throw new ApiError(
+          409,
+          "REFUND_ALREADY_REVIEWED",
+          "Yêu cầu đã được xử lý. Vui lòng làm mới danh sách."
+        );
       const amount = Number(request.amount);
       if (approve) {
         const wallet = await tx.customerWallet.upsert({
@@ -1361,7 +1436,11 @@ export async function reviewRefund(id: string, actorId: string, approve: boolean
           update: {}
         });
         if (Number(wallet.pendingSettlement) < amount) {
-          throw new ApiError(409, "REFUND_PENDING_BALANCE_CHANGED", "So du hoan tien dang cho khong hop le");
+          throw new ApiError(
+            409,
+            "REFUND_PENDING_BALANCE_CHANGED",
+            "Số dư chờ hoàn không khớp. Vui lòng kiểm tra lại ví."
+          );
         }
         await tx.customerWallet.update({
           where: { id: wallet.id },
@@ -1377,7 +1456,7 @@ export async function reviewRefund(id: string, actorId: string, approve: boolean
           availableDelta: amount,
           pendingSettlementDelta: -amount,
           type: "REFUND",
-          description: `Approved refund ${id}`
+          description: `Đã hoàn vào ví ${id}`
         });
         const newRefunded = Number(request.payment.refundedAmount) + amount;
         const otherPending = await tx.refundRequest.count({
@@ -1393,7 +1472,11 @@ export async function reviewRefund(id: string, actorId: string, approve: boolean
       } else {
         const wallet = await tx.customerWallet.findUniqueOrThrow({ where: { userId: request.customerId } });
         if (Number(wallet.pendingSettlement) < amount) {
-          throw new ApiError(409, "REFUND_PENDING_BALANCE_CHANGED", "So du hoan tien dang cho khong hop le");
+          throw new ApiError(
+            409,
+            "REFUND_PENDING_BALANCE_CHANGED",
+            "Số dư chờ hoàn không khớp. Vui lòng kiểm tra lại ví."
+          );
         }
         await tx.customerWallet.update({
           where: { id: wallet.id },
@@ -1405,7 +1488,7 @@ export async function reviewRefund(id: string, actorId: string, approve: boolean
           amount: 0,
           pendingSettlementDelta: -amount,
           type: "RELEASE",
-          description: `Rejected refund ${id}`
+          description: `Từ chối hoàn tiền ${id}`
         });
         const otherPending = await tx.refundRequest.count({
           where: { paymentId: request.paymentId, status: "PENDING", id: { not: id } }
@@ -1430,4 +1513,7 @@ export async function reviewRefund(id: string, actorId: string, approve: boolean
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
   );
+  emitToUser(reviewed.customerId, "payment.updated", { rentalId: reviewed.rentalId });
+  emitAdmin();
+  return reviewed;
 }

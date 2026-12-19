@@ -5,6 +5,7 @@ import { loadOpenApiDocument, openApiDocument } from "../src/openapi";
 
 const HTTP_METHODS = new Set(["get", "post", "put", "patch", "delete", "options", "head", "trace"]);
 const PUBLIC_OPERATIONS = new Set([
+  "GET /api/vehicles/images/{photoId}",
   "GET /api/vehicle-types",
   "GET /api/vehicles/available",
   "GET /api/vehicles/{id}",
@@ -126,8 +127,8 @@ describe("OpenAPI contract", () => {
     const actual = mountedExpressOperations();
     const documented = new Set(documentedOperations(openApiDocument).keys());
 
-    expect(actual.size).toBe(197);
-    expect(documented.size).toBe(197);
+    expect(actual.size).toBe(215);
+    expect(documented.size).toBe(215);
     expect([...actual].filter((operation) => !documented.has(operation))).toEqual([]);
     expect([...documented].filter((operation) => !actual.has(operation))).toEqual([]);
   });

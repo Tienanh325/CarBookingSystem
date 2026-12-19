@@ -1,3 +1,4 @@
+import { actions as fineActions, stages as fineStages } from "./fineLabels";
 import { date, labels, money } from "../types";
 import type { BadgeTone } from "../components/StatusBadge";
 
@@ -10,6 +11,12 @@ export type AuditActionMeta = {
 };
 
 export const AUDIT_ACTION_MAP: Record<string, AuditActionMeta> = {
+  ...Object.fromEntries(
+    Object.entries(fineActions).map(([action, label]) => [
+      "FINE_" + action,
+      { label: "Phạt nguội · " + label, category: "Phạt nguội", tone: "info" as const }
+    ])
+  ),
   ROLE_PERMISSIONS_UPDATED: {
     label: "Cập nhật quyền hạn của vai trò",
     category: "Phân quyền",
@@ -121,12 +128,12 @@ export const AUDIT_ACTION_MAP: Record<string, AuditActionMeta> = {
     tone: "neutral"
   },
   KYC_APPROVED: {
-    label: "Duyệt hồ sơ KYC khách thuê",
+    label: "Duyệt hồ sơ xác minh (KYC) khách thuê",
     category: "Phê duyệt",
     tone: "success"
   },
   KYC_REJECTED: {
-    label: "Từ chối hồ sơ KYC khách thuê",
+    label: "Từ chối hồ sơ xác minh (KYC) khách thuê",
     category: "Từ chối",
     tone: "danger"
   },
@@ -251,7 +258,7 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   DRIVER: "Tài xế",
   VEHICLE: "Phương tiện",
   VEHICLE_TYPE: "Loại phương tiện",
-  CUSTOMER_DOCUMENT: "Giấy tờ KYC khách thuê",
+  CUSTOMER_DOCUMENT: "Giấy tờ xác minh (KYC) khách thuê",
   OPERATING_EXPENSE: "Chi phí vận hành",
   SUPPORT_TICKET: "Phiếu hỗ trợ khách hàng",
   FINANCE_REPORT: "Báo cáo tài chính"
@@ -356,6 +363,17 @@ export function formatAuditMetadata(action: string, rawMetadata: unknown): strin
   const meta = asRecord(rawMetadata);
   if (!meta || Object.keys(meta).length === 0) {
     return ["Không có thông tin bổ sung"];
+  }
+
+  if (action.startsWith("FINE_")) {
+    const result = [
+      "Hồ sơ phạt nguội · " + shortId(asString(meta.fineId)),
+      "Lần cập nhật " + asNumber(meta.version) + " · " + (fineStages[asString(meta.status)] ?? "Đã cập nhật"),
+      "Số tiền · " + money(asNumber(meta.amount))
+    ];
+    if (meta.customerLedgerId) result.push("Giao dịch ví khách thuê · " + asString(meta.customerLedgerId));
+    if (meta.ownerLedgerId) result.push("Giao dịch ví chủ xe · " + asString(meta.ownerLedgerId));
+    return result;
   }
 
   switch (action) {

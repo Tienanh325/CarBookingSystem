@@ -168,7 +168,7 @@ export function LoginPage() {
                 <div className="p-3.5 rounded-xl bg-white/5 backdrop-blur-sm flex items-start gap-3">
                   <span className="material-symbols-outlined text-secondary-fixed text-[20px]">shield</span>
                   <div>
-                    <div className="font-title-md text-sm font-bold text-white">Ký quỹ Escrow an toàn</div>
+                    <div className="font-title-md text-sm font-bold text-white">Ký quỹ an toàn</div>
                     <div className="text-xs text-on-primary-container">
                       Minh bạch từng khoản cọc và hoàn trả VietQR 24/7.
                     </div>
@@ -216,7 +216,7 @@ export function LoginPage() {
                     : mode === "reset"
                       ? "Đặt lại mật khẩu mới"
                       : portalTab === "ADMIN"
-                        ? "Đăng nhập Quản trị Admin"
+                        ? "Đăng nhập quản trị viên"
                         : "Đăng nhập Khách hàng & Thành viên"}
               </h2>
             </div>
@@ -260,7 +260,7 @@ export function LoginPage() {
                     }`}
                   >
                     <span className="material-symbols-outlined text-[18px]">admin_panel_settings</span>
-                    <span>Quản trị Admin</span>
+                    <span>Quản trị viên</span>
                   </button>
                 </div>
 
@@ -268,7 +268,7 @@ export function LoginPage() {
                   <div className="text-on-surface-variant">
                     {portalTab === "ADMIN" ? (
                       <span>
-                        TK Admin mẫu: <strong className="mono text-on-surface">admin</strong> (hoặc{" "}
+                        Tài khoản quản trị mẫu: <strong className="mono text-on-surface">admin</strong> (hoặc{" "}
                         <span className="mono">0900000000</span>) · MK:{" "}
                         <strong className="mono text-on-surface">Admin@123456</strong>
                       </span>

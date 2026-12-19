@@ -75,3 +75,18 @@ export function storageReference(key: string) {
     ? `s3://${env.objectStorageBucket}/${key}`
     : `https://placehold.co/800x480/png?text=${encodeURIComponent(key.split("/").pop() ?? "document")}`;
 }
+export async function putEvidence(key: string, data: Buffer, mimeType: string) {
+  try {
+    const response = await fetch(await signedUploadUrl(key, mimeType, data.length), {
+      method: "PUT",
+      headers: { "Content-Type": mimeType, "If-None-Match": "*" },
+      body: new Uint8Array(data),
+      redirect: "error",
+      signal: AbortSignal.timeout(20000)
+    });
+    await response.body?.cancel();
+    if (!response.ok) throw new Error();
+  } catch {
+    throw new ApiError(503, "UPLOAD_FAILED", "Không lưu được tệp vào kho lưu trữ. Vui lòng thử lại.");
+  }
+}

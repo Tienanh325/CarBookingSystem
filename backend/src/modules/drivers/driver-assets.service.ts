@@ -12,7 +12,7 @@ import { createNotification } from "../notifications/notification.service";
 
 async function profile(userId: string) {
   const driver = await prisma.driverProfile.findUnique({ where: { userId } });
-  if (!driver) throw new ApiError(404, "DRIVER_NOT_FOUND", "Khong tim thay ho so tai xe");
+  if (!driver) throw new ApiError(404, "DRIVER_NOT_FOUND", "Không tìm thấy hồ sơ tài xế.");
   return driver;
 }
 
@@ -48,7 +48,7 @@ export async function createDocumentUpload(
 export async function documentDownload(userId: string, id: string, staff = false) {
   const document = await prisma.driverDocument.findUnique({ where: { id }, include: { driver: true } });
   if (!document || (!staff && document.driver.userId !== userId))
-    throw new ApiError(404, "DOCUMENT_NOT_FOUND", "Khong tim thay tai lieu");
+    throw new ApiError(404, "DOCUMENT_NOT_FOUND", "Không tìm thấy giấy tờ.");
   if (!document.objectKey || !isObjectStorageConfigured()) {
     return { url: document.fileUrl, expiresInSeconds: 300 };
   }
@@ -176,7 +176,7 @@ export async function reviewDocument(
   input: { status: "APPROVED" | "REJECTED"; reason?: string }
 ) {
   const document = await prisma.driverDocument.findUnique({ where: { id }, include: { driver: true } });
-  if (!document) throw new ApiError(404, "DOCUMENT_NOT_FOUND", "Khong tim thay tai lieu");
+  if (!document) throw new ApiError(404, "DOCUMENT_NOT_FOUND", "Không tìm thấy giấy tờ.");
   if (input.status === "APPROVED") await verifyUploadedDocument(document);
   const updated = await prisma.driverDocument.update({
     where: { id },
@@ -197,6 +197,12 @@ export async function reviewDocument(
   return updated;
 }
 
+export async function vehicleDocumentDownload(id: string) {
+  const doc = await prisma.vehicleDocument.findUnique({ where: { id } });
+  if (!doc?.objectKey) throw new ApiError(404, "DOCUMENT_NOT_FOUND", "Chưa có tệp gốc của giấy tờ này.");
+  return { url: await signedDownloadUrl(doc.objectKey) };
+}
+
 export async function reviewVehicleDocument(
   id: string,
   actorId: string,
@@ -206,9 +212,31 @@ export async function reviewVehicleDocument(
     where: { id },
     include: { vehicle: { include: { owner: true } } }
   });
-  if (!doc) throw new ApiError(404, "DOCUMENT_NOT_FOUND", "Khong tim thay giay to xe");
+  if (!doc) throw new ApiError(404, "DOCUMENT_NOT_FOUND", "Không tìm thấy giấy tờ xe.");
+  if (input.status === "REJECTED" && !input.reason?.trim())
+    throw new ApiError(422, "REASON_REQUIRED", "Hãy ghi rõ lý do từ chối giấy tờ.");
+  if (input.status === "APPROVED") {
+    if (
+      !doc.objectKey ||
+      !doc.objectKey.startsWith("vehicles/" + doc.vehicleId + "/") ||
+      !doc.objectKey.includes("/" + doc.type + "/")
+    )
+      throw new ApiError(422, "FILE_REQUIRED", "Phải có tệp gốc trước khi duyệt.");
+    if (
+      (doc.expiresAt && doc.expiresAt <= new Date()) ||
+      (doc.type !== "VEHICLE_REGISTRATION" && !doc.expiresAt)
+    )
+      throw new ApiError(422, "DOCUMENT_EXPIRED", "Giấy tờ hết hạn hoặc thiếu ngày hết hạn.");
+    await verifyUploadedDocument(doc);
+  }
+  const latest = await prisma.vehicleDocument.findFirst({
+    where: { vehicleId: doc.vehicleId, type: doc.type },
+    orderBy: { createdAt: "desc" }
+  });
+  if (latest?.id !== id || doc.status !== "PENDING")
+    throw new ApiError(409, "DOCUMENT_REVIEWED", "Chỉ xử lý bản mới nhất đang chờ duyệt.");
   const updated = await prisma.vehicleDocument.update({
-    where: { id },
+    where: { id, status: "PENDING" },
     data: {
       status: input.status,
       rejectionReason: input.reason,
@@ -220,23 +248,59 @@ export async function reviewVehicleDocument(
     await createNotification({
       userId: doc.vehicle.owner.userId,
       title: input.status === "APPROVED" ? "Giấy tờ xe đã được duyệt" : "Giấy tờ xe bị từ chối",
-      body: `${doc.vehicle.plateNumber} · ${doc.type}`,
+      body: `${doc.vehicle.plateNumber} · ${input.reason ?? "Đã duyệt giấy tờ"}`,
       push: true
     });
   }
   return updated;
 }
 
-export async function reviewVehicle(id: string, status: "APPROVED" | "REJECTED" | "SUSPENDED") {
+export async function reviewVehicle(
+  id: string,
+  status: "APPROVED" | "REJECTED" | "SUSPENDED",
+  actorId: string,
+  reason?: string
+) {
   const vehicle = await prisma.vehicle.findUnique({
     where: { id },
-    include: { owner: true }
+    include: { owner: true, images: true, documents: { orderBy: { createdAt: "desc" } } }
   });
-  if (!vehicle) throw new ApiError(404, "VEHICLE_NOT_FOUND", "Khong tim thay phuong tien");
-  const updated = await prisma.vehicle.update({
-    where: { id },
-    data: { registrationStatus: status, ...(status === "REJECTED" ? { isActive: false } : {}) }
-  });
+  if (!vehicle) throw new ApiError(404, "VEHICLE_NOT_FOUND", "Không tìm thấy xe.");
+  if (status === "APPROVED" && vehicle.ownershipType === "PARTNER") {
+    if (!vehicle.images.some((i) => i.objectKey?.includes("/IMAGE/")))
+      throw new ApiError(422, "IMAGE_REQUIRED", "Chủ xe cần tải ảnh xe trước khi duyệt.");
+    for (const type of ["VEHICLE_REGISTRATION", "INSPECTION", "INSURANCE"]) {
+      const doc = vehicle.documents.find((d) => d.type === type);
+      if (
+        !doc?.objectKey ||
+        doc.status !== "APPROVED" ||
+        (doc.expiresAt ? doc.expiresAt <= new Date() : type !== "VEHICLE_REGISTRATION")
+      )
+        throw new ApiError(
+          422,
+          "DOSSIER_INCOMPLETE",
+          "Cần duyệt đủ đăng ký xe, đăng kiểm và bảo hiểm còn hiệu lực."
+        );
+    }
+  }
+  const [updated] = await prisma.$transaction([
+    prisma.vehicle.update({
+      where: { id },
+      data: {
+        registrationStatus: status,
+        ...(status === "REJECTED" ? { isActive: false } : status === "APPROVED" ? { isActive: true } : {})
+      }
+    }),
+    prisma.auditLog.create({
+      data: {
+        entityId: id,
+        entityType: "VEHICLE",
+        actorId,
+        action: "VEHICLE_REVIEW",
+        metadata: { status, reason: reason ?? null }
+      }
+    })
+  ]);
   if (vehicle.owner) {
     await createNotification({
       userId: vehicle.owner.userId,
@@ -246,7 +310,7 @@ export async function reviewVehicle(id: string, status: "APPROVED" | "REJECTED" 
           : status === "SUSPENDED"
             ? "Phương tiện bị tạm ngưng"
             : "Phương tiện bị từ chối",
-      body: vehicle.plateNumber,
+      body: reason ? vehicle.plateNumber + " · " + reason : vehicle.plateNumber,
       push: true
     });
   }

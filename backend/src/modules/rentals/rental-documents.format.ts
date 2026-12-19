@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 
-export type DocumentSection = { title: string; rows: { label: string; value: string }[] };
+export type DocumentSection = {
+  kind?: "contract" | "handover" | "return" | "invoice";
+  title: string;
+  rows: { label: string; value: string }[];
+};
 export const documentNotice =
   "Hồ sơ nghiệp vụ GoRent. Xác nhận đã đọc không phải chữ ký số. Chứng từ tổng hợp chưa phải hóa đơn điện tử do cơ quan thuế hoặc nhà cung cấp phát hành.";
 

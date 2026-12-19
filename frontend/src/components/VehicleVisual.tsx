@@ -1,3 +1,4 @@
+import { ratingText } from "../types";
 import { useState } from "react";
 import {
   Bike,
@@ -45,11 +46,10 @@ export function VehicleThumbnail({ vehicle, height = 168 }: { vehicle: Vehicle; 
       )}
       <div className="vehicle-thumb-badges">
         <span className={`vehicle-source-badge ${vehicle.ownershipType === "PLATFORM" ? "platform" : ""}`}>
-          {vehicle.ownershipType === "PLATFORM" ? "Đội xe GoRent" : "Đối tác P2P"}
+          {vehicle.ownershipType === "PLATFORM" ? "Đội xe GoRent" : "Đối tác (P2P)"}
         </span>
         <span className="vehicle-rating-pill">
-          <Star size={11} fill="currentColor" /> {Number(vehicle.ratingAvg).toFixed(1)} (
-          {vehicle.totalRentals})
+          <Star size={11} fill="currentColor" /> {ratingText(vehicle)}
         </span>
       </div>
     </div>
@@ -198,8 +198,7 @@ export function VehicleDetailModal({
             </div>
             <div className="surface-card" style={{ padding: 12, background: "var(--surface-subtle)" }}>
               <small style={{ color: "var(--muted)", lineHeight: 1.5, display: "block" }}>
-                💡 <strong>Lưu ý:</strong> Tiền cọc thế chấp sẽ được hệ thống hoàn trả 100% về Ví GoRent ngay
-                sau khi hai bên ký biên bản bàn giao trả xe (Check-out) không phát sinh sự cố.
+                Tiền cọc tài sản được đối soát khi trả xe. Số tiền hoàn phụ thuộc vào kết quả quyết toán.
               </small>
             </div>
           </div>
@@ -235,8 +234,8 @@ export function VehicleDetailModal({
                 </strong>
               </div>
               <div className="quote-breakdown-row">
-                <span>Hóa đơn VAT & Thuế</span>
-                <strong>Xuất VAT điện tử 10% theo quy định</strong>
+                <span>Hóa đơn thuế giá trị gia tăng (VAT)</span>
+                <strong>Xuất hóa đơn thuế giá trị gia tăng (VAT) điện tử 10% theo quy định</strong>
               </div>
             </div>
           </div>

@@ -103,7 +103,7 @@ export function resolvePointFromAddress(
   return { ...fallback, matched: false };
 }
 
-function deliveryPoint(point: { address: string; lat?: number; lng?: number }) {
+export function deliveryPoint(point: { address: string; lat?: number; lng?: number }) {
   if (point.lat !== undefined || point.lng !== undefined) {
     if (
       typeof point.lat !== "number" ||
@@ -113,7 +113,11 @@ function deliveryPoint(point: { address: string; lat?: number; lng?: number }) {
       Math.abs(point.lat) > 90 ||
       Math.abs(point.lng) > 180
     ) {
-      throw new ApiError(422, "DELIVERY_COORDINATES_INVALID", "Vui long nhap day du toa do hop le");
+      throw new ApiError(
+        422,
+        "DELIVERY_COORDINATES_INVALID",
+        "Vui lòng nhập đầy đủ vĩ độ và kinh độ hợp lệ."
+      );
     }
     return { lat: point.lat, lng: point.lng, precise: true };
   }
@@ -122,7 +126,7 @@ function deliveryPoint(point: { address: string; lat?: number; lng?: number }) {
     throw new ApiError(
       422,
       "DELIVERY_LOCATION_UNRESOLVED",
-      "Chua xac dinh duoc dia chi giao xe. Vui long nhap toa do"
+      "Chưa xác định được địa chỉ. Vui lòng nhập tọa độ của điểm này."
     );
   return { ...resolved, precise: false };
 }
@@ -141,7 +145,7 @@ export function calculateTwoPointDeliveryDistanceKm(
     throw new ApiError(
       422,
       "DELIVERY_LOCATION_AMBIGUOUS",
-      "Hai dia chi cung khu vuc. Vui long nhap toa do de tinh phi giao xe"
+      "Hai địa chỉ cùng khu vực. Vui lòng nhập tọa độ để tính phí giao xe."
     );
   }
 

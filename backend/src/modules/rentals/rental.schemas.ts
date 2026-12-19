@@ -1,3 +1,5 @@
+import { inspectionPhotoSchema } from "../../integrations/evidence";
+import { deliveryPoint } from "../../utils/geo";
 import { z } from "zod";
 import { paginationSchema } from "../../utils/pagination";
 
@@ -42,11 +44,24 @@ const baseEstimateRentalSchema = z.object({
 });
 
 export const estimateRentalSchema = baseEstimateRentalSchema.superRefine((data, ctx) => {
+  if (data.rentalMode === "DRIVER_ONLY" || data.pickupMethod === "DELIVERY") {
+    const point =
+      data.deliveryPoint ?? (data.deliveryAddress ? { address: data.deliveryAddress } : undefined);
+    if (!point)
+      ctx.addIssue({ code: "custom", path: ["deliveryPoint"], message: "Vui lòng chọn điểm nhận xe." });
+    else {
+      try {
+        deliveryPoint(point);
+      } catch (error) {
+        ctx.addIssue({ code: "custom", path: ["deliveryPoint"], message: (error as Error).message });
+      }
+    }
+  }
   if (data.rentalMode !== "DRIVER_ONLY" && !data.vehicleId) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: ["vehicleId"],
-      message: "Vui long chon xe de thue"
+      message: "Vui lòng chọn xe để thuê"
     });
   }
 });
@@ -101,10 +116,7 @@ export const rentalHistoryQuerySchema = paginationSchema.extend({
 });
 
 export const confirmCheckInSchema = z.object({
-  pin: z
-    .string()
-    .regex(/^\d{4}$/)
-    .optional()
+  pin: z.string().regex(/^\d{4}$/, "Nhập mã bàn giao gồm 4 chữ số.")
 });
 
 export const checkInPayloadSchema = z.object({
@@ -115,15 +127,7 @@ export const checkInPayloadSchema = z.object({
     .string()
     .regex(/^\d{4}$/)
     .optional(),
-  photos: z
-    .array(
-      z.object({
-        angle: z.string().trim().min(2).max(40).default("EXTERIOR"),
-        fileUrl: z.string().trim().url()
-      })
-    )
-    .max(12)
-    .default([])
+  photos: z.array(inspectionPhotoSchema).min(1, "Cần ít nhất một ảnh hiện trạng xe.").max(12)
 });
 
 export const extraChargeInputSchema = z.object({
@@ -144,19 +148,12 @@ export const extraChargeInputSchema = z.object({
 });
 
 export const checkOutPayloadSchema = z.object({
+  legSequence: z.number().int().positive().optional(),
   odometerKm: z.number().int().min(0).max(2_000_000),
   fuelLevelPct: z.number().int().min(0).max(100),
   actualReturnAt: z.coerce.date().optional(),
   conditionNotes: z.string().trim().max(2000).optional(),
-  photos: z
-    .array(
-      z.object({
-        angle: z.string().trim().min(2).max(40).default("EXTERIOR"),
-        fileUrl: z.string().trim().url()
-      })
-    )
-    .max(12)
-    .default([]),
+  photos: z.array(inspectionPhotoSchema).min(1, "Cần ít nhất một ảnh hiện trạng xe.").max(12),
   extraCharges: z.array(extraChargeInputSchema).max(20).default([])
 });
 
@@ -167,15 +164,25 @@ export const requestExtensionSchema = z.object({
 
 export const disputeRentalSchema = z.object({
   reason: z.string().trim().min(5).max(500),
-  chargeIds: z.array(z.string().uuid()).optional()
+  chargeIds: z.array(z.string().uuid()).min(1).optional()
 });
 
 export const cancelRentalSchema = z.object({
+  expectedFee: z.number().int().nonnegative().optional(),
   reason: z.string().trim().min(3).max(191)
 });
 
-export const rateRentalSchema = z.object({
-  vehicleScore: z.number().int().min(1).max(5),
-  serviceScore: z.number().int().min(1).max(5).default(5),
-  comment: z.string().trim().max(500).optional()
-});
+const ratingScore = z.number().int().min(1).max(5).optional();
+const ratingNote = z.string().trim().max(500).optional();
+export const rateRentalSchema = z
+  .object({
+    vehicleScore: ratingScore,
+    ownerScore: ratingScore,
+    driverScore: ratingScore,
+    comment: ratingNote,
+    ownerComment: ratingNote,
+    driverComment: ratingNote
+  })
+  .strict()
+  .refine((data) => data.vehicleScore || data.ownerScore || data.driverScore, "Vui lòng chọn số sao.");
+export type RatingInput = z.infer<typeof rateRentalSchema>;
